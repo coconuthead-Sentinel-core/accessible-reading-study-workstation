@@ -113,6 +113,11 @@ measurement of the finished product, not a build item.
 | 18 | Field observation, review Delete: 18 `ftb-review: DELETE claimed` breadcrumbs on 2026-11-17 01:13–02:48 — 2 cleared on today, 16 refused across nine past dates, five of those days re-pressed inside 1.3 s. Code inspected: `_review_remove_from_toolbar` breadcrumbs **and** speaks its refusal, so punch #5's law is honored in the letter. Open question is whether the status line registered | 2026-11-17 board-clearing walk, from his own run | OPEN — **not yet a defect.** One owner answer decides: working-as-designed, or a 🔴 invisible-state recurrence (class at 10 marks). Triage N3 |
 | 23 | Goals room ignored the gate you walked through: the list query had **no `WHERE` clause** and `life_area` was **write-only** (3 statements in 28,877 lines), so every gate showed the same unfiltered list headed by the highest id — reported as *"it always shows the first goal for the mental gate"*. Second half: the purple weak-areas button was wired straight to the screen switch, handing over a stale form **still carrying the loaded goal's row id**, so the next Save was an UPDATE of an old goal — *"the gate's goal shows up in a different goal"* | owner report 2026-11-28, from his own run | **FIXED IN THE TREE, UNCOMMITTED, OWNER UAT OUTSTANDING.** Scope `docs/SCOPE_GOALS_AREA_FILTER.md` (baselined 2026-11-28), blueprint `docs/BLUEPRINT_GOALS_AREA_FILTER.md`. Filter is pure and unit-tested (`lyceum.goals.list_query`); both doors now enter through one `EnterGoalsRoom` contract; `exportselection=False` added (Law 6 item 1); the whole path breadcrumbs (it emitted **zero** before — grep of the live 43 KB `qa_debug.log` for `goal`/`area`/`gate`/`prefill` returned nothing, so **Law 1 could not be satisfied** and the diagnosis is source-measured, not log-confirmed). The old gate `test_wheel_buttons_wired_to_goals_prefill` was a **string match that never ran a line** and stayed green throughout — removed, replaced by two suites that execute the behaviour. **A7 demonstrated:** deleting the `WHERE` turns the suite red. Suite **593** green, `OK (skipped=14)`. Acceptance **A1, A2, A5, A6 are the owner's run on the real screen** — Law 6: headless probes have passed here while real clicks failed. **PRELIMINARY UAT 2026-11-28 (owner, at work): PASS so far.** His screenshot shows the Spiritual gate with `Showing: 🙏 Spiritual` under *Your goals*, the badge reading Spiritual, and the list holding only that gate's goal — **A1 and A2 evidenced.** **A5 (listbox selection not stolen) and A6 (worded empty state) were NOT exercised**, and the filter was seen on one gate, not two, so this line stays **OPEN**: preliminary is evidence, not acceptance. Full walk deferred to his next session; shipped to all four stations at `0ededcd` on his instruction ahead of it |
 | 24 | Laptop station still points at the **pre-rename** remote: `C:\Users\sbrya\Desktop\Sentinel personal Development` has `origin` = `sentinel-forge-personal-development`, while the live install and `Desktop\Sentinel-Forge` both carry the current `accessible-reading-study-workstation`. It fetches and pushes correctly **only because GitHub redirects a renamed repository** — a redirect the owner can remove at any time, and one that hides which repo a station is really talking to | measured 2026-11-28 while filing #23 | OPEN — one `git remote set-url` on that station fixes it; the owner's word, not the foreman's, since it touches a station. *Note: while checking this the foreman first suspected the slug in `Development-Workflow.md` §1 was stale. It is not — the doc is correct and the laptop is the odd one out. Recorded so the wrong suspicion does not get re-derived later* |
+| 25 | Worksheet text boxes scroll silently with no affordance: the Obstacles field held four lines, showed the last two, and gave no scrollbar, fade or any other sign there was more above. Content is reachable, but nothing tells you it exists | paired QA walk 2026-11-29 | OPEN — **real defect, not a nit, and it has already caused harm in the shop**: the foreman read a clipped screenshot and reported two lines MISSING that the owner had in fact typed; the owner nearly retyped them. If it can mislead the two people who built it inside five minutes, a stranger has no chance. Sibling of the red-plum *clipped/unreachable controls* class and arguably nastier — unreachable content looks broken, silently-scrolled content looks complete. Recommended fix: **auto-grow** each field to its content, capped around 10 lines, then a scrollbar past the cap. The worksheet already lives in a scrolling canvas, so a taller box is free; five scrollbars on one form is clutter, and seeing the whole answer at once suits the owner's reading |
+| 26 | 📅 *Add next step to calendar on* sits at the very bottom below a long worksheet, pre-fills with **today**, and nothing echoes the chosen date back until after the task is committed | paired QA walk 2026-11-29 | OPEN, low severity — **the mechanism itself is correct** (see the #21 note below). The trap is layout: a user who fills the form top-to-bottom sets the goal's *target date* up top, never reaches the bottom field, and silently gets today. The owner previously reported this as a bug; it was the trap, not the code. A mistake that happens reliably is a design fault, not a user fault. Cheap fix: echo the chosen date beside 💾 Save, or scroll the field into view |
+| 27 | Deleting a goal writes **no breadcrumb**. `DELETE FROM goals WHERE id=?` is the only destructive statement against the table, it confirms first, and it leaves no trace in `qa_debug.log` | paired QA walk 2026-11-29 | OPEN — **it cost 40 minutes tonight.** The foreman measured `goals` at zero rows with 48 orphaned `goal_checkins` surviving, could not account for it, invoked the data-loss stop condition and halted the walk. The owner had simply deleted them himself before the session for a clean slate. **One log line per delete and the question answers itself in ten seconds.** Law 3's letter is satisfied (the dialog tells) but the instrument is blind to the one operation that destroys user data |
+| 28 | Walking through a gate **silently discards an unsaved worksheet** — no warning, no undo | paired QA walk 2026-11-29 | OPEN — **the largest find of the walk.** The owner filled Why, Obstacles, Skills, People and a four-line plan for the Financial gate, was told by the foreman to click the Mental gate before saving, and lost all of it to one click. `_clear_form()` fires unconditionally inside `EnterGoalsRoom`. **Foreman's own contribution, stated for the record:** the gates already discarded before the 2026-11-28 one-door change; that change extended the same behaviour to the 🎯 *Set goals on weak areas* button. It was made consistent — consistently dangerous. Fix: dirty-check the form and ask *"Discard this worksheet?"* before clearing |
+| 29 | Nothing restates the life area at the moment of saving. The badge sits mid-form and `Saved goal: <title>` does not name the area | paired QA walk 2026-11-29 | OPEN — demonstrated live: the rebuilt Financial worksheet was pasted while the Mental gate was open and saved as `life_area='mental'`. The app did exactly the right thing with what it was told; the owner had no cue at commit time. **Third silent default to decide something important in one session** (#26 the date, #29 the area, and the Target slider below). Fix: name the area in the save confirmation |
 
 **EISENHOWER WALK 2026-11-17 (proprietor's order: "make sure that
 everything on the board is cleared"):** every open line above now carries a
@@ -131,6 +136,63 @@ landed this session, and a walk is not a fix.
 | 22 | City Gates list is cut off — only gates 1–3 (Mental, Spiritual, Physical) reachable. Family, Financial, Career and Social fall below the fold with no way to scroll to them. Blocks the walk after the first gate | owner's daily use, 2026-11-19 | OPEN — **ROOT CAUSE CONFIRMED IN SOURCE, and it is not the amount of text.** `sentinel_personal_development.py:13286`: `ss_frames[key] = tk.Frame(content, bg=BG_DARK)` — the Session Start panels are **plain Frames with no Canvas + Scrollbar**, so anything taller than the window is simply unreachable. On a ~1097×617 display the header art plus the gate rows exhaust the height by gate three. **The fix already exists in this codebase:** the dashboard at `:646–672` uses exactly the right scaffold — `dash_canvas` + `dash_vsb` + `yscrollcommand` + a `<Configure>` handler setting `scrollregion=bbox("all")`. Wrap the Session Start panels in that same pattern. **Gate owed:** extend the bottom-first test so it asserts every scrollable panel HAS a scroll container, not merely that the last row packed |
 
 **Workarounds available today, before the fix lands (#22).** 1) Press **A−** in the toolbar to shrink the font — more rows fit the same height. 2) Maximize or **Undock** the window. 3) **Route around the gate buttons entirely:** the purple **🎯 Set goals on weak areas** button opens the Goals panel directly, where **Life area** can be set by hand. The walk can continue on any gate using this route. *Updated 2026-11-28 (#23): that button now enters by the same contract as the gates — it clears the worksheet and shows **every area**, where a named gate shows only its own. So the route still works, but it is no longer equivalent to walking through the gate: set **Life area** by hand and expect the unfiltered list.*
+
+## B2. Paired QA walk — 2026-11-29 (owner driving, foreman reading the log)
+
+Method chosen by the proprietor before the walk: **go through everything,
+log everything, fix nothing**, with two stop conditions — a blocker, or
+anything eating real data. The data-loss condition fired once (see #27)
+and the walk was stopped as agreed; it turned out to be the owner's own
+housekeeping, not a defect.
+
+**Punch #23 — the goals area filter — is one criterion from being struck.**
+Measured tonight, not asserted:
+
+| | Criterion | Result |
+| --- | --- | --- |
+| A1 | each gate lists only its own area | **PASS** — one goal saved, visible in exactly one gate, the other six showing their empty-state sentence |
+| A2 | gate click lands on a blank worksheet with that badge | **PASS** — 18+ breadcrumbs, `badge` matches `area` every time, `form=cleared` every time |
+| A3 | Save creates a goal, never edits an existing one | **PASS** — `goals` count 0 → 1, new row id=1 |
+| A4 | the path breadcrumbs | **PASS** — `goals-enter:` lines throughout; it emitted nothing at all two days ago |
+| A6 | worded empty state | **PASS** — `No goals behind the 💰 Financial gate yet.` seen on all seven gates |
+| A7 | the gate fails when the filter is deleted | **PASS** — demonstrated 2026-11-28 |
+| **A5** | listbox keeps its selection when the title field takes focus | **NOT TESTED** — needs a saved goal to select, which now exists |
+
+**Two older items did not reproduce:**
+
+- **#21** (calendar date accepted then discarded): typed `2026-12-01`,
+  status line, planner view and the `planner_tasks` row all agree on
+  `day=2026-12-01`. The handler reads the field, validates `YYYY-MM-DD`
+  and rejects anything else. See #26 for what the owner actually hit.
+- **#22** (City Gates unreachable below gate 3): all seven gates rendered
+  and were clickable at the owner's window size. It was always a
+  short-window clip, so this is a non-reproduction, not a fix.
+
+**Observations logged, not yet boarded as items:**
+
+- The Wheel readout paints a **decline** green — `Baseline 4.7 → now 4.3 ▼
+  (target 8) — 0% of the way` in the same colour as success. The F6 colour
+  law reserves red for stop/delete, so red is unavailable; green is still
+  wrong. Owner's judgement call.
+- Possible label collision on the roundness chart: `target 8` and
+  `base 4.7` appear stacked at the right edge.
+- 📸 **Save snapshot writes no breadcrumb** on success or failure. A failed
+  save raises a dialog, so it speaks, but the instrument never sees it —
+  the half-measure version of #27.
+- The goal check-in graph's target line **does not follow the Target
+  slider**: slider read 4 while the legend still read `target 10`. The
+  graph redraws on resize, clear, load and check-in, but not on a slider
+  change.
+- Arithmetic verified by hand: the Wheel mean (7+5+7+2+2+2+5)/7 = 4.286 →
+  4.3, and the lowest-gate detector correctly named all three 2s.
+
+**Where the walk stopped.** Goal id=1 is saved under `life_area='mental'`
+with an empty `target_date` and sliders at defaults. The next move is the
+**edit path, which has never been tested**: load it from the Mental list,
+change the badge to 💰 Financial, set the date to `2026-12-06` and the
+sliders to 1 / 2 / 4, Save, and confirm it leaves Mental, follows the view
+to Financial, and **updates id=1 rather than creating a second row**. A5
+can be closed in the same pass.
 
 ## C. How a line moves
 
