@@ -100,6 +100,74 @@ and nothing is changed on the strength of it.
 
 ---
 
+### QA-05 · Topics · the compose pane is the only one in the app that does not wrap
+**Severity: HIGH — a note-taking feature where the note cannot be read back**
+**Found:** 2026-12-01, by the owner, from a screenshot. His find, not the
+foreman's; the foreman was looking at the dialog above it and missed this.
+
+The Topics read/write pane is built with `wrap=tk.NONE`. A long line runs
+off the right edge and is reachable only by dragging a horizontal slider.
+Reopen the entry weeks later and the view sits wherever it was left, so
+what he sees is the middle of his own sentence:
+
+    at you can use to write yourself a personal note for a new task
+
+The opening words are off-screen to the LEFT. He wrote it; he cannot read
+it.
+
+**The count settles whether this is design or drift.** One pane in the
+shell uses `wrap=tk.NONE`. Thirty-three use `wrap=tk.WORD`. The app's own
+convention is to wrap, and this pane is the lone exception.
+
+**How it survived a previous pass.** The comment at line ~3303 reads:
+"keep its wrap=NONE, since its bottom horizontal slider is how the user
+brings long lines into view." That has the causality backwards. The
+slider is not a feature the wrap setting protects; the slider exists
+BECAUSE the pane does not wrap. A workaround was mistaken for the design
+and then defended in a comment, which is how it got through the A-/A+
+fix that touched these same lines.
+
+**And A-/A+ cannot rescue it.** A smaller font fits more characters per
+line but never introduces a line break, so a sufficiently long note is
+unreadable at EVERY font size. The owner pressed A- expecting the text to
+fit and was right to expect it.
+
+**Candidate fix (NOT applied):** `wrap=tk.WORD`, drop the horizontal
+scrollbar that only existed to serve the defect, and keep the A-/A+ font
+scaling that already works. Then re-read an existing long entry to
+confirm old rows reflow rather than needing migration.
+
+**For the blueprint index when the sweep closes:** "horizontal scrolling
+for prose" is not recorded as a trap anywhere. It is one. Prose wraps;
+code and tables scroll. The owner's memory ("6 months later, we had a
+similar problem") was the only record this had bitten before.
+
+---
+
+### QA-06 · Topics · there is no subtopic, though the owner believes there is
+**Severity: MEDIUM — model mismatch, not a crash**
+**Found:** 2026-12-01.
+
+The owner described the list as "the main topic and a subtopic". The
+table has no parent:
+
+    CREATE TABLE topics (
+        id INTEGER PRIMARY KEY,
+        title TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL
+    )
+
+The two rows are siblings. Nothing in the schema, the list widget or the
+entries pane expresses containment.
+
+This matters more than a cosmetic defect because he is about to build a
+FILING HABIT on a hierarchy that does not exist — and filing habits are
+expensive to undo once there are hundreds of rows. Either the app grows
+a parent (additive migration, `parent_id INTEGER NULL`, indent in the
+list) or the owner knows it is flat and names topics accordingly.
+
+Architect's call. Nothing changes until he rules.
+
 ## Areas still to walk
 
 - [ ] Study Notes
