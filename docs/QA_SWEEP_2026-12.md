@@ -101,7 +101,8 @@ and nothing is changed on the strength of it.
 ---
 
 ### QA-05 · Topics · the compose pane is the only one in the app that does not wrap
-**Severity: HIGH — a note-taking feature where the note cannot be read back**
+**Severity: HIGH — and ESCALATED 2026-12-01: it blocks the app's own
+designed workflow, not merely a long line**
 **Found:** 2026-12-01, by the owner, from a screenshot. His find, not the
 foreman's; the foreman was looking at the dialog above it and missed this.
 
@@ -210,6 +211,46 @@ owner asked whether it counts as classroom computer science and it does.
 No named "law" is cited here because none was verified; nested-scroll
 avoidance is well-established practice, and dressing it in a fake
 citation would be worse than stating it plainly.
+
+### QA-08 · Reader · the one-click path to Topics is in the menu and was not seen
+**Severity: LOW-MEDIUM — discoverability, and it left the real feature untested**
+**Found:** 2026-12-01, from the owner's own account of how he filed a
+book paragraph.
+
+He did it the long way, and it worked: open the book, scroll to the
+chapter, select a paragraph, right-click Copy, navigate to Topics, click
+the pane, right-click Paste, press Save. Seven steps, correct result,
+and the entry is in the database.
+
+The reader's right-click menu he opened to reach Copy already contains,
+three lines down:
+
+    🖍  Highlight selection
+    📌  Add to topic…
+    📝  Add to Study Notes
+
+`add_selection_to_topic` does steps 4-7 in one action — pick or create
+the topic, text copied in, reader keeps its copy. He opened the menu
+holding it and did not see it. That is a statement about the menu, not
+about him.
+
+**The consequence matters more than the convenience.** He has now proven
+the MANUAL WORKAROUND works. The built-in path — the one the feature was
+designed around — remains unexercised. The sweep has tested the detour
+and not the road.
+
+**Next test, written out so it can be handed in:** highlight a paragraph
+in the reader, right-click, 📌 Add to topic…, choose `Personal
+Development Library test`, and confirm the count moves (1) -> (2) and
+the new entry holds the right text.
+
+**Why QA-05 was escalated today.** This workflow IS the design: book ->
+paragraph -> topic. A book paragraph is precisely the content a
+`wrap=tk.NONE` pane cannot display. The feature and the defect are in
+direct conflict, so the wrap setting does not merely inconvenience a
+long line — it defeats the use case the Topics tab exists to serve. The
+owner reached that conclusion himself and stated it plainly: turn wrap
+on and you can save a whole paragraph and read it.
 
 ## Areas still to walk
 
