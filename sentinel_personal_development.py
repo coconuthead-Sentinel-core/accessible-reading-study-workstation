@@ -25764,8 +25764,8 @@ class BookReader:
                     if landed and planned:
                         self.set_status(
                             f"⚔ Carried → Do Now + today's Planner: "
-                            f"“{carry}”. Sort the rest: defer / "
-                            "delegate / schedule.")
+                            f"“{carry}”. Sort the rest: schedule / "
+                            "delegate / eliminate.")
                     elif landed and dup:
                         self.set_status(
                             f"⚔ Carried into Do Now: “{carry}” — "

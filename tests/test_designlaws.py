@@ -7,6 +7,8 @@ constructor-tuple-pad crash that was swept project-wide.
 Run from the repo root:   python -m unittest discover -s tests
 """
 import os
+import pathlib
+import re
 import unittest
 
 from lyceum import lint_designlaws as lint
@@ -66,3 +68,93 @@ class LiveSourceRegressionTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EisenhowerQuadrantVocabularyTest(unittest.TestCase):
+    """The app may only offer quadrant KEYS the app actually has.
+
+    2026-12-01. Falcon One described the matrix as "do now, defer,
+    schedule, and delegate". The foreman corrected him to "eliminate"
+    off the schema -- and the correction was wrong. The shell labels
+    that quadrant **"⏳ Do Later"** with the help text "Lower priority /
+    can wait". He was reading the screen accurately; the schema key is
+    the odd one out.
+
+    Two separate things turned up, and only one is a defect:
+
+    1. DEFECT, fixed in this commit. One status message read "Sort the
+       rest: defer / delegate / schedule." ``defer`` is not a key, not a
+       label, and not anywhere else in the shell -- it offered a bucket
+       that does not exist in any form. Now reads schedule / delegate /
+       eliminate.
+
+    2. OPEN DESIGN QUESTION, not touched. The key ``eliminate`` means
+       DELETE in Eisenhower's own matrix; the label "Do Later" means
+       DEFER. Those are different decisions about the same task, and
+       which one this app should offer is Falcon One's call as architect,
+       not a thing to silently "correct" in either direction. Logged for
+       him rather than changed. A personal-development tool may well
+       want the gentler bucket on purpose.
+
+    This gate polices KEYS only. It deliberately does not police English
+    labels, because the label is a design decision and a test that
+    enforces one would freeze a question that is still open.
+    """
+
+    #: The only four. Source of truth is the column comment on the
+    #: matrix tables in lyceum/db/study_db.py.
+    QUADRANTS = ("do", "schedule", "delegate", "eliminate")
+
+    #: Keys that look real and are not. These are what a status message
+    #: written from memory reaches for.
+    IMPOSTOR_KEYS = ("defer", "deferred", "postpone", "discard")
+
+    def _shell_source(self):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        return (root / "sentinel_personal_development.py").read_text(
+            encoding="utf-8", errors="replace")
+
+    def test_no_impostor_key_is_offered_beside_real_quadrant_keys(self):
+        src = self._shell_source()
+        offenders = []
+        for n, line in enumerate(src.splitlines(), 1):
+            low = line.lower()
+            # Only lines that are talking about quadrants at all.
+            if sum(q in low for q in ("delegate", "schedule", "eliminate")) < 2:
+                continue
+            for bad in self.IMPOSTOR_KEYS:
+                if re.search(rf"{bad}", low):
+                    offenders.append(f"line {n}: {bad!r} in {line.strip()[:80]}")
+        self.assertEqual(offenders, [], nl_join(offenders))
+
+    def test_the_four_real_quadrants_are_what_the_schema_stores(self):
+        from lyceum.db import study_db
+        schema = getattr(study_db, "SCHEMA", "") or ""
+        if "quadrant" not in schema:
+            self.skipTest("quadrant column not in the exported schema string")
+        for q in self.QUADRANTS:
+            self.assertIn(q, schema)
+
+    def test_the_label_and_the_key_disagree_and_that_is_recorded(self):
+        """Not an assertion about which is right -- a tripwire.
+
+        If someone later renames the key or the label so the two agree,
+        this test fails and whoever did it must say so in the commit
+        message. That is the point: the disagreement is KNOWN, and it
+        should not resolve itself quietly in either direction.
+        """
+        src = self._shell_source()
+        self.assertIn("Do Later", src,
+                      "the 'Do Later' label is gone -- was the open design "
+                      "question in this class's docstring decided? Say so.")
+        self.assertIn("eliminate", src,
+                      "the 'eliminate' key is gone -- was the open design "
+                      "question in this class's docstring decided? Say so.")
+
+
+def nl_join(items):
+    """Join with a newline. Built via chr(10) on purpose: this
+    file is written by generated Python, and a literal backslash-n
+    in generated source is exactly the trap that broke it once.
+    """
+    return chr(10).join(items)

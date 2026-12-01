@@ -468,6 +468,33 @@ dashboards.
   pass, privacy policy, MSIX, WACK, one-time-price listing; subscriptions
   and mobile explicitly OUT). Awaiting Falcon One sign-off; no code
   moves until the baseline is signed.
+- ✅ 2026-12-01 — SCOPE CHANGE SIGNED (scope-first §2 log line): the
+  **optional owner-triggered web lookup** is now IN scope, recorded in
+  `SCOPE.md` §1 (last bullet) with §2 amended to point at it. Caught by
+  Falcon One in conversation: he stated the scope correctly from memory
+  ("it can't do web searches, trying to keep it in scope") while the code
+  had already shipped `lyceum/web_query.py` and the 🌐 wiring against it.
+  That is drift, and the foreman caused it — the feature was built and
+  pushed without a decision line, which is the one thing scope-first
+  forbids. Resolution chosen by Falcon One: KEEP the feature, amend the
+  baseline, log it here. Bounds written into §1 so the carve-out cannot
+  be read as a general licence to add network features.
+- ⏳ 2026-12-01 — OPEN DESIGN QUESTION for Falcon One (no code moves
+  until he rules). The fourth Eisenhower quadrant is stored under the key
+  `eliminate` and shown on screen as **"⏳ Do Later — lower priority /
+  can wait"**. Those are different decisions: Eisenhower's fourth
+  quadrant DELETES the task; "Do Later" DEFERS it. He described the
+  matrix as "do now, defer, schedule, delegate" and the foreman corrected
+  him off the schema — the correction was wrong, he was reading the label
+  accurately. Three ways out, his call: (a) keep the gentler label and
+  rename the key to `later`, an additive migration; (b) keep true
+  Eisenhower and relabel the tile "🗑 Eliminate"; (c) leave both and
+  document that this app deliberately departs from the textbook matrix.
+  Option (c) is defensible for a neurodivergent-first tool and is the
+  cheapest, but it must be WRITTEN DOWN, or the next person to read the
+  schema repeats the foreman's mistake. Tripwire in
+  `tests/test_designlaws.py::EisenhowerQuadrantVocabularyTest` fails if
+  either name changes without a commit message saying which option won.
 - (empty — Shannon or the assistant may append instructions here; the
   next README check executes them)
 

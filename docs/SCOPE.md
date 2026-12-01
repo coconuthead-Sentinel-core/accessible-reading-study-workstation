@@ -26,12 +26,25 @@ _Baselined: 2026-07-13 · Owner: Shannon Brian Kelley · Maintainers: owner
   the system's control loop, three-way mirror (laptop / OneDrive / GitHub).
 - Evidence-based behavioral features **only after** passing
   `clinical-science-gate`; study features per `learning-science`.
+- **One optional outbound lookup** (added by logged scope change
+  2026-12-01, Falcon One signed): an owner-triggered DuckDuckGo query from
+  the AI chat, reached only by an explicit trigger phrase or `/web`, which
+  prints the query it actually sent. Bounded on purpose — no account, no
+  key, no telemetry, no background traffic, nothing cached, and every
+  other feature works with the network unplugged. It fetches RESULTS for
+  the owner to read and file himself; the local 3B model is not asked to
+  read a page, which it cannot do (measured 2026-12-01). If the lookup
+  fails it says so out loud rather than answering from the model's
+  training data.
 
 ## 2. Out of scope (explicit)
 
 - **Cloud services, accounts, telemetry, or any network dependency** for
   core function (the localhost platform link is optional and degrades
-  gracefully).
+  gracefully). Amended 2026-12-01 by logged decision (`Assistant-Notes.md`
+  §5) to carve out ONE optional outbound lookup: see §1, last bullet. The
+  bar is unchanged for everything else — no accounts, no telemetry, no
+  feature that stops working when the laptop is offline.
 - **Multi-user, sync-server, or mobile** versions.
 - **macOS / Linux ports** (declared descope for v1.0; Tk keeps the door
   open, nothing is built for it).
