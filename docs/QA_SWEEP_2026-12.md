@@ -168,6 +168,49 @@ list) or the owner knows it is flat and names topics accordingly.
 
 Architect's call. Nothing changes until he rules.
 
+### QA-07 · Topics · nested scrolling — four vertical bars, three stacked in one column
+**Severity: MEDIUM — structural, and it makes the wheel unpredictable**
+**Found:** 2026-12-01, by the owner, from a zoomed crop of the right edge.
+He could not name it and asked the right question anyway: "what happens
+if you remove the two small sliding bars and shorten the longer bar?"
+
+The tab wraps its whole content in a scrolling `tk.Canvas`
+(`panel_scrollbar`) and then gives three children their own vertical
+scrollbars inside it — the topics list (`tsb`), the entries list (`sb`),
+and the compose pane (`cvbar`, plus `chbar` horizontally). Four vertical
+bars on one tab, three of them inside a ~40px column at the right edge.
+
+**The visible stacking is the symptom; nested scrolling is the defect.**
+A scroll region containing scroll regions on the SAME axis leaves the
+mouse wheel with no unambiguous target — which pane it drives depends on
+where the pointer happens to sit. The owner felt this before he had
+words for it.
+
+**Costing his proposal, because it is cheaper than it looks:**
+
+- `chbar` (horizontal) — **free.** It exists only to serve QA-05's
+  `wrap=tk.NONE`. Turn wrapping on and it has nothing to scroll.
+- outer canvas — real work. Removing it means the tab stops being a
+  scrolling page and the panes take the height directly. This is the
+  "shorten the long bar to meet the left one" idea, correctly stated.
+- `tsb` and `sb` — **keep.** Honest bars over genuinely overflowing
+  lists. Deleting a scrollbar does not delete the overflow; it hides
+  the handle and strands the content.
+
+**The test that settles whether the outer canvas earns its place:** at
+his real window size, does the tab's content exceed the viewport? If the
+scrollregion equals the viewport the bar is inert and the canvas is pure
+cost. From the screenshot the thumb nearly fills its track, which
+suggests very little range — but a screenshot is not a measurement and
+this must be checked in the running app before the canvas is removed.
+
+**Discipline note.** This is Human-Computer Interaction, a standard
+knowledge area in the ACM/IEEE computing curricula and in SWEBOK — the
+owner asked whether it counts as classroom computer science and it does.
+No named "law" is cited here because none was verified; nested-scroll
+avoidance is well-established practice, and dressing it in a fake
+citation would be worse than stating it plainly.
+
 ## Areas still to walk
 
 - [ ] Study Notes
