@@ -398,3 +398,63 @@ class ContextTest(unittest.TestCase):
         out = gc.context([card("A1", "Just a title")], "title")
         self.assertIn("[A1]", out)
         self.assertIn("Just a title", out)
+
+
+class SingleCardByAddressTest(unittest.TestCase):
+    """Asking for ONE card by address hands over the whole card.
+
+    2026-12-01, the owner's question: "I might have to copy and paste it
+    from the note card and then ask the model to summarize it."
+
+    He was right that he had to. He had filed an 800-word article on A1,
+    and a word search hands each hit a 120-word share of the budget --
+    correct when four cards are competing, wrong when he has named the
+    one card he means. The model saw the opening paragraph and he was
+    left carrying his own data across a gap inside one application.
+
+    An address is not a search term. It is a pointer.
+    """
+
+    def _long_card(self, cell="A1", words=700):
+        body = " ".join(f"word{i}" for i in range(words))
+        return [gc.new_card(cell, "Long article", body=body, created_at="2026-12-01T00:00:00")]
+
+    def test_asking_by_address_is_not_truncated_to_the_shared_share(self):
+        cards = self._long_card()
+        got = gc.context(cards, "A1")
+        self.assertGreater(len(got.split()), gc.MAX_WORDS_PER_CARD * 2)
+
+    def test_the_end_of_a_long_card_actually_reaches_the_model(self):
+        cards = self._long_card(words=700)
+        self.assertIn("word699", gc.context(cards, "A1"))
+
+    def test_a_word_search_still_gets_the_shared_share(self):
+        # The widening is for addresses only. A word search may match
+        # several cards, and one long card must not crowd out the rest.
+        cards = self._long_card()
+        got = gc.context(cards, "article")
+        self.assertLessEqual(len(got.split()),
+                             gc.MAX_WORDS_PER_CARD + 40)
+
+    def test_a_single_card_still_has_a_ceiling(self):
+        # Unbounded would overflow num_ctx and silently push his question
+        # out of the window -- a worse failure than a short answer.
+        cards = self._long_card(words=5000)
+        self.assertLessEqual(len(gc.context(cards, "A1").split()),
+                             gc.MAX_WORDS_SINGLE_CARD + 40)
+
+    def test_the_ceiling_leaves_room_for_the_question_and_the_reply(self):
+        # 2,048-token window, 512 reserved for the reply. ~1.3 tokens per
+        # word, so the card must stay under roughly 1,100 words.
+        self.assertLess(gc.MAX_WORDS_SINGLE_CARD, 1100)
+
+    def test_an_address_matching_two_cards_does_not_widen(self):
+        # Defensive: if a future change ever lets an address match more
+        # than one card, "this one" is no longer unambiguous and the
+        # shared budget is the safe answer.
+        cards = (self._long_card("A1")
+                 + [gc.new_card("A2", "A1 in the title", body="x", created_at="2026-12-01T00:00:00")])
+        got = gc.context(cards, "A1")
+        if len(gc.find(cards, "A1")) > 1:
+            self.assertLessEqual(len(got.split()),
+                                 gc.MAX_WORDS_PER_CARD * 2 + 40)

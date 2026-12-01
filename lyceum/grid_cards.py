@@ -420,6 +420,18 @@ MAX_CARDS_IN_CONTEXT = 4
 #: as though it read the whole thing.
 MAX_WORDS_PER_CARD = 120
 
+#: When he names ONE card by its address, he is not searching the grid --
+#: he is saying "this one". A single card gets the budget four would
+#: have shared, so "summarize A1" can actually see A1 rather than its
+#: opening paragraph. ~900 words is about 1,200 tokens, which still
+#: leaves room for his question and the model's reply inside 2,048.
+#:
+#: Without this he would have to open the card, copy it, and paste it
+#: back into the chat -- carrying his own data across a gap inside one
+#: application, which is not a workflow, it is a defect with a manual
+#: workaround.
+MAX_WORDS_SINGLE_CARD = 900
+
 
 def context(card_rows, query, limit=MAX_CARDS_IN_CONTEXT,
             words=MAX_WORDS_PER_CARD):
@@ -433,9 +445,13 @@ def context(card_rows, query, limit=MAX_CARDS_IN_CONTEXT,
     Returns "" when nothing matches, so an empty result costs the
     context window nothing rather than announcing itself.
     """
-    hits = find(card_rows, query)[:max(0, int(limit))]
+    hits = find(card_rows, query)
     if not hits:
         return ""
+    # Named by address: he means THAT card, so give it the whole budget.
+    if is_cell(query) and len(hits) == 1:
+        limit, words = 1, MAX_WORDS_SINGLE_CARD
+    hits = hits[:max(0, int(limit))]
     out = ["The user's own note cards, most relevant first. "
            "Cite the cell address when you use one."]
     for card in hits:
