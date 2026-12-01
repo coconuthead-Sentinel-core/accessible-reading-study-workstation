@@ -32,6 +32,7 @@ from lyceum.db.study_db import (
     transaction as _db_transaction,
 )
 from lyceum import grid_cards
+from lyceum import web_query
 from lyceum.db import study_db
 from lyceum.metrics import wheel_progress, progress_pct
 from lyceum.text_norm import normalize_for_speech
@@ -4815,7 +4816,41 @@ class BookReader:
             if not brain.available:
                 _append_msg("Sentinel", f"Offline. {brain.last_error}")
             else:
-                _append_msg("Sentinel", f"Hello, Shannon. I am online and running on {brain.model}. Just ask me to \"search the web for …\" and I'll look it up online. Check ☁ OneDrive and I can also search every readable document in your OneDrive. (🌐 Web search forces a web search for every message.)")
+                # What this assistant is FOR, said plainly on arrival.
+                # The old greeting advertised web research -- the one thing
+                # it is worst at -- and that invitation cost the owner two
+                # QA rounds chasing a model doing what it was never shaped
+                # to do. A control that promises what it cannot deliver is
+                # a defect wearing words instead of pixels.
+                #
+                # Sourcing discipline: exactly ONE claim here is cited, and
+                # it is quoted from the paper rather than paraphrased. The
+                # rest is labelled as what WE have seen on this machine,
+                # because the task-suitability lists common in practitioner
+                # advice are not, as far as a 2026-12-01 check could find,
+                # established in the literature. Saying "we have found"
+                # where the evidence is local is the whole point.
+                _append_msg("Sentinel", (
+                    f"I am {brain.model}, running on your laptop."
+                    "\n\n"
+                    "BEST RESULTS — hand me text and ask me to change it: "
+                    "tidy a sentence, title a note, pull out the key points, "
+                    "suggest a zone. Short input, one job."
+                    "\n\n"
+                    "BE CAREFUL — research, current events, and anything "
+                    "factual that costs money if it is wrong: bills, "
+                    "insurance, medical. I can sound confident and still be "
+                    "wrong, and you cannot tell which from the answer."
+                    "\n\n"
+                    "WHY: Wei et al. (2022) found smaller models produce "
+                    "\"fluent but illogical\" reasoning. That matches what we "
+                    "have seen here. Their work used older models, so treat "
+                    "it as a warning rather than a measurement of me."
+                    "\n\n"
+                    "\U0001F310 pulls in web results and names what it "
+                    "searched for — read those sources yourself. "
+                    "☁ OneDrive searches your own documents."
+                ))
         except Exception as e:
             brain = None
             _append_msg("Error", f"Could not load AI module: {e}")
@@ -4860,22 +4895,20 @@ class BookReader:
                 return "break"
             use_web = bool(web_var.get())
             use_onedrive = bool(onedrive_var.get())
-            web_query = content
+            # The query is EXTRACTED, not the whole message. Sending the
+            # entire text was the 2026-12-01 defect: a careful, structured
+            # prompt became a ninety-word DuckDuckGo query and returned
+            # nothing, so the better the owner's prompt the more certainly
+            # the search failed. Rules live in lyceum/web_query.py.
+            web_query_text = web_query.extract(content)
             lower = content.lower()
             if lower.startswith("/web "):
                 use_web = True
-                web_query = content[5:].strip() or content
             elif not use_web:
-                # Natural-language triggers: asking the assistant to search
-                # should just WORK — no slash command or checkbox required.
-                # Over-triggering is cheap (extra grounded context); a
-                # missed search reads like a broken feature.
-                for phrase in ("search the web", "search the internet",
-                               "search online", "web search",
-                               "look online", "look it up online",
-                               "look this up", "look up online",
-                               "check the internet", "check online",
-                               "google ", "on the internet"):
+                # One list, shared with the extractor, so the phrases that
+                # FIRE a search and the phrases STRIPPED from it can never
+                # drift apart.
+                for phrase in web_query.TRIGGERS:
                     if phrase in lower:
                         use_web = True
                         break
@@ -4927,8 +4960,15 @@ class BookReader:
                                               f"'{att['name']}':\n{body}")
 
                     web_context = ""
+                    web_note = ""
                     if use_web:
-                        web_context = self._ai_web_search_context(web_query)
+                        web_context = self._ai_web_search_context(web_query_text)
+                        # Provenance: say what was ACTUALLY searched for,
+                        # and whether anything came back. Without this the
+                        # owner cannot tell a broken pipe from a bad model,
+                        # which is precisely what cost him two QA rounds.
+                        hits = web_context.count(chr(10) + chr(10)) if web_context else 0
+                        web_note = web_query.describe(web_query_text, hits)
                     onedrive_context = ""
                     if use_onedrive:
                         onedrive_context = self._ai_onedrive_context(content)
@@ -4941,6 +4981,8 @@ class BookReader:
 
                     reply = brain.ask(content, context=combined_context)
                     reply = reply if reply else "I'm sorry, I couldn't reach the backend."
+                    if use_web:
+                        reply = reply + chr(10) + chr(10) + web_note
                 except Exception as ex:
                     reply = f"Error: {ex}"
                 
