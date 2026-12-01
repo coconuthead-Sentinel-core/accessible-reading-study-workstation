@@ -323,3 +323,78 @@ class SchemaRoundTripTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ContextTest(unittest.TestCase):
+    """What the local assistant is actually handed.
+
+    Sizing is the whole point here. The chat gives the model ~1,536
+    tokens of input, shared with the planner, library, attachments,
+    OneDrive and the web. Cards get a share, not the lot.
+    """
+
+    def setUp(self):
+        self.grid = [
+            card("H5", "The box model", "padding border margin"),
+            card("A1", "Flexbox", "a box that flexes"),
+            card("B2", "Specificity", "ids beat classes"),
+        ]
+
+    def test_every_passage_is_named_by_its_address(self):
+        # So an answer can say "H5 says" and he goes straight there.
+        out = gc.context(self.grid, "box model")
+        self.assertIn("[H5]", out)
+        self.assertIn("The box model", out)
+
+    def test_the_model_is_told_to_cite_the_cell(self):
+        self.assertIn("cell address", gc.context(self.grid, "box"))
+
+    def test_the_most_relevant_card_comes_first(self):
+        out = gc.context(self.grid, "box model")
+        self.assertLess(out.index("[H5]"), out.index("[A1]"))
+
+    def test_no_match_costs_the_window_nothing(self):
+        self.assertEqual(gc.context(self.grid, "quantum tunnelling"), "")
+        self.assertEqual(gc.context([], "anything"), "")
+
+    def test_at_most_four_cards_reach_the_model(self):
+        """Four at 120 words is about 640 tokens; the question still fits.
+
+        Handing it ten cards would fill the window with material and
+        leave no room for the thing it was asked.
+        """
+        many = [card(f"A{i}", f"Card {i}", "box") for i in range(1, 12)]
+        out = gc.context(many, "box")
+        self.assertEqual(out.count("["), gc.MAX_CARDS_IN_CONTEXT)
+
+    def test_a_long_card_is_truncated_and_SAYS_so(self):
+        """Silent truncation is the danger.
+
+        A model handed half a note with no sign of the cut answers as
+        though it read the whole thing, and the owner cannot tell.
+        """
+        long_card = card("Z9", "Long one", " ".join(["word"] * 300))
+        out = gc.context([long_card], "Long")
+        self.assertIn("more words on this card", out)
+        self.assertLessEqual(len(out.split()), gc.MAX_WORDS_PER_CARD + 40)
+
+    def test_a_short_card_is_not_marked_as_cut(self):
+        out = gc.context([card("A1", "Short", "three words here")], "Short")
+        self.assertNotIn("more words", out)
+
+    def test_an_800_word_card_is_flagged_as_too_long(self):
+        """The owner's first instinct was 800-word cards.
+
+        One of those is ~1,070 tokens and would crowd out the question
+        it was meant to answer. A card is a handle, not a filing
+        cabinet, and the kernel can say so while he is writing it.
+        """
+        self.assertTrue(gc.too_long_for_context(
+            card("A1", "Essay", " ".join(["word"] * 800))))
+        self.assertFalse(gc.too_long_for_context(
+            card("A1", "Note", " ".join(["word"] * 50))))
+
+    def test_a_card_with_no_body_still_offers_its_title(self):
+        out = gc.context([card("A1", "Just a title")], "title")
+        self.assertIn("[A1]", out)
+        self.assertIn("Just a title", out)

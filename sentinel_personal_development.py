@@ -4959,6 +4959,18 @@ class BookReader:
                             attach_context = (f"From the attached file "
                                               f"'{att['name']}':\n{body}")
 
+                    # The owner's own note cards. They rank just behind the
+                    # file he has literally just handed over: he wrote them,
+                    # addressed them, and kept them, so they outrank a web
+                    # snippet and a document indexed months ago. Read from
+                    # the store every turn, so a card filed a moment ago is
+                    # findable in the very next message.
+                    cards_context = ""
+                    try:
+                        cards_context = grid_cards.context(
+                            study_db.grid_cards_all(), content)
+                    except Exception:
+                        pass   # a grid we cannot read must not stop the chat
                     web_context = ""
                     web_note = ""
                     if use_web:
@@ -4975,7 +4987,7 @@ class BookReader:
                     combined_context = "\n\n".join(
                         part for part in
                         (planner_context, local_context, attach_context,
-                         onedrive_context, web_context)
+                         cards_context, onedrive_context, web_context)
                         if part
                     )
 
@@ -24064,6 +24076,16 @@ class BookReader:
             self._grid_status_var.set("Could not file it: %s" % exc)
             return
         verb = "Updated" if existing else "Filed"
+        # Say it NOW, while he is looking at the card he just wrote. The
+        # assistant only ever sees the first MAX_WORDS_PER_CARD words, and
+        # learning that later -- from an answer built on half a note --
+        # is learning it too late.
+        if grid_cards.too_long_for_context(card):
+            seen = grid_cards.MAX_WORDS_PER_CARD
+            over = len(card["body"].split()) - seen
+            verb += (" (long: the assistant sees only the first "
+                     + str(seen) + " words; " + str(over)
+                     + " will not reach it. Consider splitting it.)")
         self._grid_cell_var.set("")
         self._grid_title_var.set("")
         self._grid_body_widget.delete("1.0", tk.END)

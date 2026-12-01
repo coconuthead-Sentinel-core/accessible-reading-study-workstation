@@ -344,3 +344,67 @@ def validate(cards, links):
                 f"link {link.get('src')}->{link.get('dst')}: "
                 f"bad relation {link.get('relation')!r}")
     return problems
+
+
+# ---------------------------------------------------------------------------
+# What the local assistant is allowed to see.
+#
+# Sizing, worked out rather than guessed (2026-12-01). The chat gives the
+# model num_ctx=2048 with num_predict=512 reserved for its reply, so about
+# 1,536 tokens of input -- and the planner, library, attachments, OneDrive
+# and web results all compete for the same budget. Cards get a share, not
+# the lot.
+#
+# At roughly 1.33 tokens per word: four cards at 120 words is ~640 tokens,
+# which leaves room for everything else and for the owner's question. A
+# single 800-word card would be ~1,070 tokens and crowd out the question
+# it was meant to answer -- the card would be in the window and the point
+# of it would not.
+#
+# So: a card is a HANDLE, not a filing cabinet. Long material belongs in
+# the library, with a card pointing at it.
+# ---------------------------------------------------------------------------
+
+#: How many cards may reach the model at once.
+MAX_CARDS_IN_CONTEXT = 4
+
+#: How much of each card's body is shown. Truncation is MARKED, never
+#: silent: a model handed half a note with no sign of the cut will answer
+#: as though it read the whole thing.
+MAX_WORDS_PER_CARD = 120
+
+
+def context(card_rows, query, limit=MAX_CARDS_IN_CONTEXT,
+            words=MAX_WORDS_PER_CARD):
+    """The best few cards for this question, as grounding text.
+
+    Each passage is named by its ADDRESS, so an answer can say "H5 says"
+    and the owner can go straight there. A passage quoted without a
+    coordinate is one he has to hunt for, which is the failure the grid
+    exists to prevent.
+
+    Returns "" when nothing matches, so an empty result costs the
+    context window nothing rather than announcing itself.
+    """
+    hits = find(card_rows, query)[:max(0, int(limit))]
+    if not hits:
+        return ""
+    out = ["The user's own note cards, most relevant first. "
+           "Cite the cell address when you use one."]
+    for card in hits:
+        body = str(card.get("body") or "").split()
+        shown = " ".join(body[:words])
+        if len(body) > words:
+            shown += f" … [{len(body) - words} more words on this card]"
+        line = f"[{card.get('cell')}] {card.get('title')}"
+        out.append(line + (f" — {shown}" if shown else ""))
+    return "\n".join(out)
+
+
+def too_long_for_context(card, words=MAX_WORDS_PER_CARD):
+    """Is this card longer than the assistant will ever see?
+
+    So the UI can say so while he is writing it, rather than leaving him
+    to wonder later why the model answered from half a note.
+    """
+    return len(str(card.get("body") or "").split()) > words
