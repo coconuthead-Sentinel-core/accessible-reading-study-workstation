@@ -37,6 +37,7 @@ them be tested without either.
 """
 from __future__ import annotations
 
+import math
 import re
 
 from lyceum import util
@@ -319,8 +320,30 @@ def find(cards, query, order=ROW_MAJOR):
         hay = set(re.split(r"\W+",
                            (str(card.get("title", "")) + " "
                             + str(card.get("body", ""))).lower()))
-        score = sum(1 for w in words if w in hay)
-        if score:
+        # Two more corrections, from the owner running his OWN cards
+        # through this on 2026-12-01.
+        #
+        # 1. STEM, loosely. "plumber" found nothing while the card said
+        #    "Plumbers". He will type the singular; the card will hold
+        #    the plural. A four-character prefix either way covers
+        #    plumber/plumbers and electrician/electrical without
+        #    matching "car" to "carpet".
+        # 2. NORMALISE FOR LENGTH. His 643-word article card won
+        #    "phone number for Toyota" over the 24-word card that
+        #    actually held the number, because a long card simply has
+        #    more words to hit. Volume is not relevance: a long card
+        #    must now earn its place proportionally.
+        matched = 0
+        for w in words:
+            if w in hay:
+                matched += 1
+            elif len(w) >= 4 and any(
+                    h.startswith(w) or w.startswith(h)
+                    for h in hay if len(h) >= 4):
+                matched += 1
+        if matched:
+            size = max(1, len(hay))
+            score = matched / (1.0 + math.log10(size))
             hits.append((score, card))
     hits.sort(key=lambda pair: (-pair[0], sort_key(pair[1], order)))
     return [card for _score, card in hits]

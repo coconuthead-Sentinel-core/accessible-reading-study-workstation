@@ -241,3 +241,68 @@ class FixtureSanityTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class OwnersRealCardsTest(unittest.TestCase):
+    """The owner's own 2026-12-01 run, turned into regressions.
+
+    He filed five real cards from his own DuckDuckGo research -- a
+    plumber, a Toyota dealer, a mobile-home park, a parts shop, and a
+    643-word news article -- then asked whether the assistant could
+    retrieve each one. Two defects fell out of that, and these are the
+    cases that caught them. His test, kept.
+    """
+
+    REAL = [
+        _card("A1", "Anthropic mathematician proves Riemann hypothesis",
+              " ".join(["Levent Alpoge mathematician Anthropic proven famous "
+                        "problem number theory phone numbers appear often in "
+                        "a long article about numbers"] * 12)),
+        _card("B1", "AutoNation Toyota South Austin",
+              "AutoNation Toyota South Austin, 4800 South Interstate 35 "
+              "Frontage Road, Austin TX 78745. Phone 512 518 6000."),
+        _card("C1", "Plumbers available in Kingsland TX",
+              "S and S Plumbing, rating 5, Plumbing, 2242 W Ranch Road 1431, "
+              "325 388 2691. They arrived very quickly."),
+        _card("E1", "Northtown Mobile Home and RV Parts Kingsland",
+              "Phone 325 388 2100. 4301 Ranch Rd 1431, Kingsland TX 78639."),
+    ]
+
+    def top(self, question):
+        hits = gc.find(self.REAL, question)
+        return hits[0]["cell"] if hits else None
+
+    def test_a_long_card_does_not_win_on_volume(self):
+        """The defect his own cards exposed.
+
+        "phone number for Toyota" returned the 643-word Riemann article,
+        because a long card simply has more words to hit. Volume is not
+        relevance, and the card holding the actual phone number is the
+        one he needed at the time he asked.
+        """
+        self.assertEqual(self.top("phone number for Toyota"), "B1")
+
+    def test_the_singular_finds_the_plural(self):
+        """He typed "plumber"; the card said "Plumbing" and "Plumbers".
+
+        He will always type the word he is thinking, not the word the
+        website happened to print.
+        """
+        self.assertEqual(self.top("plumber"), "C1")
+        self.assertEqual(self.top("plumbing"), "C1")
+
+    def test_each_business_is_reachable_by_its_own_name(self):
+        for question, expected in (("Toyota", "B1"), ("AutoNation", "B1"),
+                                   ("Northtown", "E1"), ("Riemann", "A1")):
+            with self.subTest(question=question):
+                self.assertEqual(self.top(question), expected)
+
+    def test_a_word_on_no_card_returns_nothing(self):
+        # "landlord" appears on none of his cards -- the park card says
+        # "Owner". Nothing is the correct answer, and far better than a
+        # confident wrong one.
+        self.assertIsNone(self.top("landlord"))
+
+    def test_his_overlong_card_would_be_flagged_on_filing(self):
+        # A1 is 643 words in his real grid; the assistant sees 120.
+        self.assertTrue(gc.too_long_for_context(self.REAL[0]))
