@@ -19892,12 +19892,40 @@ class BookReader:
         # vertical and a horizontal scrollbar. wrap=NONE so the bottom bar can
         # SLIDE a long line into view; A−/A+ resize this pane too.
         compose = tk.Frame(rsplit, bg=BG_DARK)
-        tk.Label(compose,
-                 text="Read / write below · right-click to paste · slide the "
-                      "bottom bar to bring text into view · A− / A+ resize · "
-                      "Save (toolbar) keeps it",
-                 bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9),
-                 anchor=tk.W).pack(fill=tk.X, padx=2, pady=(0, 2))
+        # Falcon One, QA, 2026-12-01, from a screenshot: this line clipped at
+        # "· Save (to" on his real pane width, so the ONE instruction that
+        # answers "which Save button?" was the part that fell off the right
+        # edge -- while he sat looking at an unsaved entry wondering exactly
+        # that. Two changes, and the order matters more than the wrapping:
+        # the Save instruction now LEADS the line, because the front of a
+        # label is the part that survives every width.
+        hint = tk.Label(compose,
+                        text="💾 Save (toolbar) keeps what you type "
+                             "below · right-click to paste · slide the bottom "
+                             "bar to bring a long line into view · "
+                             "A− / A+ resize",
+                        bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9),
+                        anchor=tk.W, justify=tk.LEFT)
+        hint.pack(fill=tk.X, padx=2, pady=(0, 2))
+
+        def _wrap_hint(event, w=hint):
+            """Wrap to the pane's ACTUAL width, re-measured on every resize.
+
+            A fixed wraplength is a guess about a window the owner resizes;
+            this measures instead. The guard is the Tk trap: re-wrapping
+            changes the label's requested HEIGHT, which fires <Configure>
+            again, which re-wraps -- an unbounded loop that presents as the
+            window shuddering. Only touch it when the width really moved.
+            """
+            want = max(120, event.width - 8)
+            try:
+                have = int(w.cget("wraplength") or 0)
+            except (ValueError, tk.TclError):
+                have = 0
+            if abs(have - want) > 4:
+                w.config(wraplength=want)
+
+        hint.bind("<Configure>", _wrap_hint)
         cwrap = tk.Frame(compose, bg=BG_DARK)
         cwrap.pack(fill=tk.BOTH, expand=True)
         self._topic_compose = tk.Text(
