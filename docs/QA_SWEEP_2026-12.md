@@ -101,8 +101,14 @@ and nothing is changed on the strength of it.
 ---
 
 ### QA-05 · Topics · the compose pane is the only one in the app that does not wrap
-**Severity: HIGH — and ESCALATED 2026-12-01: it blocks the app's own
-designed workflow, not merely a long line**
+**Severity: HIGH — ESCALATED TWICE on 2026-12-01. It blocks the app's
+own designed workflow, and it breaks a BINDING scope requirement
+(SCOPE.md §1, neurodivergent-first laws). See QA-09.**
+
+> **Measured ceiling, from the owner:** it is not long paragraphs
+> that overflow. **One and a half sentences** already runs off the
+> right edge at his window size. Whatever was assumed about this
+> pane's capacity, that is the real number.
 **Found:** 2026-12-01, by the owner, from a screenshot. His find, not the
 foreman's; the foreman was looking at the dialog above it and missed this.
 
@@ -251,6 +257,68 @@ direct conflict, so the wrap setting does not merely inconvenience a
 long line — it defeats the use case the Topics tab exists to serve. The
 owner reached that conclusion himself and stated it plainly: turn wrap
 on and you can save a whole paragraph and read it.
+
+### QA-09 · Topics · read-aloud walks off the frame while it is still speaking
+**Severity: HIGH — defeats the accommodation the app is built around**
+**Found:** 2026-12-01, by the owner: "even whenever you click on the read
+button and it reads it for you, it's still out of frame."
+
+Confirmed in code. The floating toolbar's 🔊 Read highlights the spoken
+range and calls:
+
+    target.tag_add("ftb_reading", start_idx, end_idx)
+    target.see(start_idx)
+
+`.see()` brings the START of the spoken range into view. In a
+`wrap=tk.NONE` pane the rest of the line continues past the right edge,
+so the highlight advances off-screen while the voice keeps reading. The
+user hears words they cannot see.
+
+`_ftb_read_toggle` reads "the widget the user was last typing or
+dictating into", so the Topics compose pane is a legitimate target and
+this is reachable in normal use, not a corner case.
+
+**Why this outranks a layout complaint.** SCOPE.md §1 lists the
+neurodivergent-first design laws as **binding requirements, not
+preferences**. Read-aloud with follow-along highlighting IS the dyslexia
+accommodation — the owner is the user it was written for. Text that
+leaves the frame while being read does not degrade the accommodation, it
+cancels it. This is therefore a scope violation and not only a defect.
+
+**Root cause is shared with QA-05.** Fixing `wrap` fixes this: wrapped
+text has no horizontal dimension to escape through, and `.see()` then
+does what it was always meant to do. No separate fix is expected, but
+this must be RE-TESTED on its own after the wrap change — a shared root
+cause is a hypothesis until the second symptom is confirmed gone.
+
+**Test to hand in:** paste two sentences, press 🔊 Read, and watch
+whether the highlight stays visible for the whole reading.
+
+---
+
+### QA-10 · Reader · "📌 Add to topic…" is present and the owner cannot find it
+**Severity: MEDIUM — discoverability, now reported twice**
+**Found:** 2026-12-01. Follows QA-08 and upgrades it from an inference.
+
+He stated, after being told where it is: "There's no way to directly
+paste it into topics that I can see." The item is verified present on
+`_build_text_context_menu`, the reader's own right-click menu, three
+lines below the Copy he uses:
+
+    🖍  Highlight selection
+    📌  Add to topic…
+    📝  Add to Study Notes
+
+Two independent reports from the only user, one of them AFTER being told
+the item exists, is no longer a guess about discoverability. Either the
+item is conditionally hidden in the state he is in, or the menu is too
+dense to read at a glance.
+
+**Settle it before fixing it:** open the reader with a paragraph
+selected, screenshot the right-click menu, and see whether the item is
+actually drawn. If it is drawn, this is a legibility problem in the
+menu. If it is not, there is a condition hiding it and that is a
+different and larger defect.
 
 ## Areas still to walk
 
