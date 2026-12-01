@@ -145,3 +145,37 @@ class ProvenanceTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PunctuationAfterTriggerTest(unittest.TestCase):
+    """The owner's third QA run, 2026-12-01.
+
+    His message asked "can you conduct a web search?" and the topic
+    followed. The trigger matched, but the very next character was "?",
+    so the sentence-end cut chopped at position zero and returned "".
+    The search never ran, and he was told nothing looked like a topic
+    when the topic was the next word.
+    """
+
+    def test_a_trigger_that_ends_a_question_still_finds_the_topic(self):
+        self.assertEqual(
+            web_query.extract(
+                "Can you conduct a web search? Riemann hypothesis 2026"),
+            "Riemann hypothesis 2026")
+
+    def test_every_sentence_ender_is_survived(self):
+        for mark in ("?", ".", "!", ":", ",", " -", " --"):
+            with self.subTest(mark=mark):
+                q = web_query.extract(f"do a web search{mark} rent assistance")
+                self.assertEqual(q, "rent assistance")
+
+    def test_a_trigger_with_genuinely_nothing_after_it_still_yields_nothing(self):
+        # Stripping punctuation must not invent a topic out of an empty
+        # tail. "No search ran" is the correct answer here.
+        self.assertEqual(web_query.extract("can you do a web search?"), "")
+
+    def test_the_no_topic_message_tells_him_what_to_do(self):
+        # Honest is not enough; it has to be actionable, or he is left
+        # guessing which part of his message to change.
+        line = web_query.describe("", 0).lower()
+        self.assertIn("/web", line)

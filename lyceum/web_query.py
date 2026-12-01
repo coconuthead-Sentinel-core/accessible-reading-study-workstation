@@ -98,7 +98,17 @@ def extract(message: str, max_words: int = MAX_WORDS) -> str:
 
 
 def _trim(tail: str, max_words: int) -> str:
-    """The first clause of ``tail``, cleaned and capped."""
+    """The first clause of ``tail``, cleaned and capped.
+
+    Leading punctuation is stripped BEFORE the sentence-end cut, not
+    after. A trigger that ends a question -- "can you conduct a web
+    search? Riemann hypothesis" -- leaves "?" as the very first
+    character, and cutting at the first sentence end then returned the
+    empty string. The search never ran, and the owner was told nothing
+    in his message looked like a topic when in fact the topic was the
+    next word (found 2026-12-01, on his third QA run).
+    """
+    tail = tail.strip().lstrip(":,-?!.—- ").strip()
     tail = _LEAD_NOISE.sub("", tail.strip().lstrip(":,-").strip())
     # Stop at the first line break: in a structured prompt the topic is
     # on line one and the instructions are below it.
@@ -119,7 +129,12 @@ def describe(query: str, found: int) -> str:
     defect would have been caught in minutes instead of two QA rounds.
     """
     if not query:
-        return "🌐 No search ran — nothing in the message looked like a topic."
+        # Actionable, not just honest: tell him the one thing that always
+        # works. "Nothing looked like a topic" alone leaves him guessing
+        # what to change.
+        return ("🌐 No search ran — I could not tell what to look "
+                "up. Put the topic on its own, or start the message with "
+                "/web followed by the topic.")
     if found <= 0:
         return f"🌐 Searched the web for: {query} — no results came back."
     return (f"🌐 Searched the web for: {query} — "
