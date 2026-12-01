@@ -48,8 +48,22 @@ TRIGGERS = (
     "check the internet",
     "check online",
     "on the internet",
-    "google",
+    # Bare "google" was a trigger until 2026-12-01 and it was far too
+    # loose: the owner pasted an article containing "a visiting
+    # researcher at Google DeepMind", which fired a web search for
+    # "DeepMind, says". A company mentioned inside quoted text is not an
+    # instruction. These forms only appear when he means it as one.
+    "google it",
+    "google for",
+    "google:",
 )
+
+#: How far into a message a trigger may appear and still count as an
+#: INSTRUCTION. Past this, it is almost certainly a mention inside text
+#: he pasted -- an instruction comes at the start, a quotation does not.
+#: Measured against his real traffic: his own requests put the trigger
+#: within the first line; the false fire was 2,700 characters deep.
+TRIGGER_WINDOW = 200
 
 #: Filler that follows a trigger and carries no search value.
 _LEAD_NOISE = re.compile(r"^(?:for|about|on|regarding|re)\b[:,]?\s*", re.I)
@@ -85,7 +99,10 @@ def extract(message: str, max_words: int = MAX_WORDS) -> str:
     best = None
     for phrase in TRIGGERS:
         at = low.find(phrase)
-        if at != -1 and (best is None or at < best[0]):
+        # Only near the START. A trigger buried deep in pasted text is a
+        # mention, not a request, and acting on it sends a nonsense query
+        # while telling him a search ran.
+        if at != -1 and at <= TRIGGER_WINDOW and (best is None or at < best[0]):
             best = (at, phrase)
     if best is None:
         # No trigger: the message itself is the subject. Take its first

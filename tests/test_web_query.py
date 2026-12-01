@@ -179,3 +179,36 @@ class PunctuationAfterTriggerTest(unittest.TestCase):
         # guessing which part of his message to change.
         line = web_query.describe("", 0).lower()
         self.assertIn("/web", line)
+
+
+class TriggerInPastedTextTest(unittest.TestCase):
+    """A company named inside pasted text is not an instruction.
+
+    2026-12-01: the owner pasted a news article containing "a visiting
+    researcher at Google DeepMind". Bare "google" was a trigger, so the
+    app searched for "DeepMind, says" and told him a search had run.
+    An instruction comes at the start of a message; a quotation does not.
+    """
+
+    def test_a_company_mentioned_deep_in_a_paste_does_not_fire(self):
+        pasted = ("Levent Alpoge, a mathematician at Anthropic, claimed "
+                  + "filler " * 400
+                  + "a visiting researcher at Google DeepMind, says")
+        self.assertNotIn("DeepMind", web_query.extract(pasted))
+
+    def test_bare_google_is_no_longer_a_trigger(self):
+        self.assertNotIn("google", web_query.TRIGGERS)
+        for real in ("google it", "google for", "google:"):
+            self.assertIn(real, web_query.TRIGGERS)
+
+    def test_google_it_still_works_as_an_instruction(self):
+        self.assertEqual(web_query.extract("google it: car insurance Austin"),
+                         "car insurance Austin")
+
+    def test_a_trigger_past_the_window_is_ignored(self):
+        late = "x " * 300 + "search the web for rent help"
+        self.assertNotEqual(web_query.extract(late), "rent help")
+
+    def test_a_trigger_at_the_start_still_fires(self):
+        self.assertEqual(
+            web_query.extract("search the web for rent help"), "rent help")
