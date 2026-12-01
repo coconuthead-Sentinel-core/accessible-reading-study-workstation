@@ -52,6 +52,16 @@ ZONES = ("GREEN", "YELLOW", "RED")
 LOAD_MIN = 1
 LOAD_MAX = 10
 
+#: Words too common to carry meaning in a search. Kept deliberately
+#: small: an over-eager list throws away real terms, and a card about
+#: "the Riemann hypothesis" must stay findable. These are the words the
+#: retrieval evaluation showed scoring on nearly every card.
+STOPWORDS = frozenset(
+    "a an and are as at be by do does for from had has have how i if in "
+    "is it its me my of on or so than that the their them then there "
+    "these they this to was what when where which who why will with "
+    "you your".split())
+
 ROW_MAJOR = "ROW_MAJOR"
 COLUMN_MAJOR = "COLUMN_MAJOR"
 ORDERS = (ROW_MAJOR, COLUMN_MAJOR)
@@ -290,11 +300,25 @@ def find(cards, query, order=ROW_MAJOR):
         want = format_cell(*parse_cell(text))
         return [c for c in cards or () if c.get("cell") == want]
     words = [w for w in re.split(r"\W+", text.lower()) if w]
+    # Two corrections found by the retrieval evaluation, 2026-12-01:
+    #
+    # 1. Match WHOLE WORDS, not substrings. "call" was matching
+    #    "recall", so a question about calling the landlord ranked the
+    #    car-service card first. Worse, a bare "i" matched every card
+    #    containing the letter i, which is all of them.
+    # 2. Drop stopwords. "the", "about", "do", "i" scored on nearly
+    #    every card and drowned the one word carrying the meaning.
+    #
+    # Both were invisible until the questions were written down and the
+    # answers counted. That is what an evaluation is for.
+    words = [w for w in words if w not in STOPWORDS and len(w) > 1]
     if not words:
         return []
     hits = []
     for card in cards or ():
-        hay = f"{card.get('title', '')} {card.get('body', '')}".lower()
+        hay = set(re.split(r"\W+",
+                           (str(card.get("title", "")) + " "
+                            + str(card.get("body", ""))).lower()))
         score = sum(1 for w in words if w in hay)
         if score:
             hits.append((score, card))
