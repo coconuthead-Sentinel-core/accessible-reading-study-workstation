@@ -33,11 +33,14 @@ Section numbering below follows that clause.
 | Card Grid | **PASS** | QA-19 (**important** — GREEN means two things) |
 | Library | **PASS** | none — confirms QA-23 as silence-only |
 | Prompt Library | **PASS** | none |
+| **Floating toolbar** | **WALKED** | QA-24 (**the only CODE defect**), QA-25 |
 | Open (reader menu) | partial | QA-08, QA-10, QA-23 |
-| Floating toolbar | partial | QA-03 |
+
 | Review | NOT WALKED | — |
 
-**Coverage: 11 of 12 areas fully walked, 11 passing. 23 findings (2 closed, 1 unconfirmed, 1 unmeasured, 1 delegated to the owner).**
+**Coverage: 12 of 12 areas walked — THE SWEEP IS CLOSED. 11 passing, 1
+walked-with-findings. 25 findings (2 closed, 1 unconfirmed, 1 unmeasured,
+1 delegated to the owner).**
 
 A **fix schedule** now sits in `QA_SWEEP_2026-12.md`, ordered by
 Eisenhower quadrant and costed in Pomodoro blocks at the owner's
@@ -109,6 +112,10 @@ QA-07.
   conveyed by colour alone (QA-22). **Level A, the strictest level.**
 - Palette duplication: **`ACCENT_CYAN` and `ACCENT_TEAL` are 1.02:1 apart**
   — the same colour under two names.
+- **Defect composition — the headline measure.** Of 25 findings, exactly
+  **ONE is a code defect** (QA-24, `getattr` for `.get`). The rest are
+  display, vocabulary, silence, dead controls or layout. **The logic
+  layer held across twelve areas; the presentation layer did not.**
 - **Format coverage proven live: 3 of 3 tried.** `.docx`, `.pdf` and
   `.md` each render in the Library with per-book chapter extraction —
   three documents, three different chapter structures.

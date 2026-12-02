@@ -878,6 +878,7 @@ Things that lose data, mislead the reader, or fail a textbook check.
 | **QA-23** | **Open says nothing when the book is already filed** | **1** | **silent decline; nearly cost a working feature** |
 | QA-09 | read-aloud walks off frame while speaking | 1 | he hit this live; accessibility |
 | **QA-22** | **active-tab colour IS the Open button's colour** | **2** | **WCAG 1.4.1 LEVEL A — the floor, not the target** |
+| **QA-24** | **`getattr` where `.get` was meant — dock host always "main"** | **2** | **the sweep's only real CODE defect; needs a test** |
 
 ### 🗓 Scheduled — Important, Not Urgent · 4+ blocks, after decisions
 | # | What | Blocks | Blocked on |
@@ -899,6 +900,7 @@ same dead control. A single pass over the shell is cheaper than six.
 | QA-03 | toolbar labels wider than controls | dead control |
 | QA-15 | horizontal scrollbar that cannot scroll | dead control |
 | QA-16 | preview computed to 36 chars, shows ~20 | knows / never says |
+| QA-25 | undocked toolbar window 830×36, hides its own controls | layout |
 | QA-08 | one-click path to Topics hidden in a menu | knows / never says |
 | QA-10 | "📌 Add to topic…" present, unfindable | knows / never says |
 | QA-11 | auto-title leaves a dangling separator | cosmetic |
@@ -1465,6 +1467,112 @@ speaker label into its first line rather than a rendering fault, since
 the preamble above it prints once. **Not entered as a defect without a
 clean reproduction.**
 
+### Floating toolbar — WALKED, and it yielded the sweep's only code defect
+Walked 2026-12-02. **Seven screenshots covering the complete round trip:**
+docked at the main dashboard (the default home at the City Gates), the
+Study workspace open with NO toolbar, the ⬉ Undock control, the floating
+`Toolbar` window with its own titlebar, the ⬊ Dock ▼ control, and finally
+the Study workspace WITH the toolbar docked.
+
+**That is the hardest thing in this application to test**, because it has
+states rather than contents, and he tested it by photographing every
+state in order rather than the endpoints. The sequence doubles as
+reproduction steps — which is exactly what it turned out to be.
+
+**Verified passes:**
+
+- undock detaches into a real `Toplevel` with its own window controls
+- the Dock ▼ menu enumerates live hosts: Main Dashboard, Study Workspace,
+  Session Start, Session End, Library, Planning Hub, Prompt Library,
+  After-Action Review, Time Check
+- docking to the Study workspace works, confirmed in image 7
+- the toolbar's controls operate in every window walked this sweep —
+  Study Notes, AI Chat, Topics, Glossary, Commentary, Journal, Matrix,
+  Planner, Card Grid, Library, Prompt Library
+- closing the floating window re-docks rather than destroying it
+  (`win.protocol("WM_DELETE_WINDOW", self._floating_toolbar_dock)`) —
+  a thoughtful guard, recorded as a pass
+
+---
+
+### QA-24 · Toolbar · `getattr` where `.get` was meant — the remembered dock host is ALWAYS "main"
+**Severity: important — THE ONLY REAL CODE DEFECT IN THIS ENTIRE SWEEP**
+**Found:** 2026-12-02. Every other finding on this board is display,
+vocabulary, silence or layout. **This one is a wrong expression.**
+
+`sentinel_personal_development.py:1681`
+
+    self._save_floating_toolbar_state(
+        target_host=getattr(self._load_handoff_state() or {},
+                            "floating_toolbar", {}).get("host", "main"))
+
+`_load_handoff_state()` is typed `-> dict | None` and returns
+`json.load(f)` — a plain dict. **`getattr` on a dict looks for an
+ATTRIBUTE, not a key.** A dict has no attribute `floating_toolbar`, so
+the call returns its default `{}` on every invocation, and `.get("host",
+"main")` on `{}` returns `"main"`.
+
+**The entire expression is a hardcoded `"main"`.** The
+`_load_handoff_state()` call is evaluated and discarded.
+
+**The proof that it is a mistake and not a choice: nine other call sites
+in the same file use the correct pattern.**
+
+    (self._load_handoff_state() or {}).get(...)
+        lines 909, 929, 1223, 1617, 2601, 2708, 3363, 4015, 4026
+
+    getattr(self._load_handoff_state() or {}, ...)
+        line 1681 — the ONLY one
+
+**One outlier against nine. `getattr` where `.get` was meant.**
+
+**Field consequence, and the owner photographed it.** Every undock writes
+`host: "main"` regardless of where the bar actually was, so the toolbar
+never remembers it was in the Study workspace. That is precisely the
+journey images 3 → 7 document: open Study, no toolbar, go back, undock,
+Dock ▼, choose Study Workspace. **His seven screenshots are this bug's
+reproduction steps, recorded before either of us knew what they showed.**
+
+**Fix:** `(self._load_handoff_state() or {}).get("floating_toolbar", {})
+.get("host", "main")`. One expression. **A test must accompany it** —
+this class of error is silent by construction, which is how it survived
+in a file with nine correct neighbours.
+
+---
+
+### QA-25 · Toolbar · the undocked window is too small for its own contents
+**Severity: medium**
+**Found:** 2026-12-02.
+
+    geo = "830x36+240+180"
+    win.geometry(geo)
+    win.minsize(160, 30)
+
+**830 × 36 pixels.** The docked toolbar renders as TWO full rows spanning
+the window — Quality / Voice / Read / Entire text / Yellow / Windows /
+Normal / A− / A+ on one, and ADHD focus / ✚ Add / 💾 Save / 🗑 Delete /
+Tour / Undock on the other. **Thirty-six pixels cannot contain two rows.**
+
+Image 5 confirms it from the field: the floating window shows
+`Quality: Accurate | Voice` and then jumps straight to `Tour | Dock ▼`.
+**Read, the highlight-colour picker, the voice picker, A− / A+, and the
+ENTIRE green/yellow/red traffic light are absent.**
+
+**The controls the toolbar exists for are the ones that vanish when it is
+undocked.** And `minsize(160, 30)` permits shrinking it further still.
+
+Sits alongside QA-20 and QA-22 as part of the toolbar's layout work
+rather than as a separate repaint.
+
+---
+
+### Observed, not graded
+The owner describes the main dashboard as the toolbar's default home and
+the Study workspace as requiring a manual move. That is accurate and it
+is a direct consequence of QA-24 — not a design decision. **Once QA-24 is
+fixed, confirm whether the described behaviour disappears on its own
+before treating the journey as a separate usability finding.**
+
 ### QA-21 · Button target size — NOT MEASURED
 **Severity: unknown. Deliberately ungraded.**
 WCAG 2.2 **2.5.8 Target Size (Minimum)** is 24×24 CSS px at AA;
@@ -1505,7 +1613,8 @@ and explicitly NOT given a severity.
 - [x] **Card Grid** — **PASSES** the §3 bar; QA-19 (**green means two
       different things in one app**) — the owner's question found it
 - [ ] Review
-- [ ] Floating toolbar (Add / Save / Delete, Tour, Undock)
+- [x] **Floating toolbar** — **WALKED**; QA-24 (the only real CODE
+      defect in the sweep) and QA-25 (undocked window too small) (Add / Save / Delete, Tour, Undock)
       — *partially touched:* QA-03 (label overflow)
 
 ## When the sweep closes
