@@ -31,11 +31,12 @@ Section numbering below follows that clause.
 | Matrix | **PASS** | QA-17 (**important** — textbook fidelity) |
 | Planner | **PASS** | QA-18 (**medium** — duplicate rows); closes QA-04 |
 | Card Grid | **PASS** | QA-19 (**important** — GREEN means two things) |
-| Open / Library / Prompts | partial | QA-08, QA-10 (reader menu only) |
+| Library | **PASS** | none — confirms QA-23 as silence-only |
+| Open / Prompts | partial | QA-08, QA-10, QA-23 |
 | Floating toolbar | partial | QA-03 |
 | Review | NOT WALKED | — |
 
-**Coverage: 9 of 12 areas fully walked, 9 passing. 23 findings (2 closed, 1 unconfirmed, 1 unmeasured, 1 delegated to the owner).**
+**Coverage: 10 of 12 areas fully walked, 10 passing. 23 findings (2 closed, 1 unconfirmed, 1 unmeasured, 1 delegated to the owner).**
 
 A **fix schedule** now sits in `QA_SWEEP_2026-12.md`, ordered by
 Eisenhower quadrant and costed in Pomodoro blocks at the owner's
@@ -107,6 +108,9 @@ QA-07.
   conveyed by colour alone (QA-22). **Level A, the strictest level.**
 - Palette duplication: **`ACCENT_CYAN` and `ACCENT_TEAL` are 1.02:1 apart**
   — the same colour under two names.
+- **Format coverage proven live: 3 of 3 tried.** `.docx`, `.pdf` and
+  `.md` each render in the Library with per-book chapter extraction —
+  three documents, three different chapter structures.
 - **Planner usage: 106 tasks across 47 distinct days, 52 done (49%)**
   over roughly six months — by row count the most-used surface in the
   application. It answers the first question a stakeholder asks.

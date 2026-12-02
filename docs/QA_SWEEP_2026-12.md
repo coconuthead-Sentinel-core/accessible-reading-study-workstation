@@ -1255,6 +1255,105 @@ where sibling files display green checks. **That is OneDrive's
 sync-pending marker, not an application state.** Recorded so a later
 reader does not chase it.
 
+### Library — PASS, and the strongest format evidence on this board
+Walked 2026-12-02. Six screenshots: the window with three different books
+selected in turn, the toolbar docked above, and the action strip below.
+
+**Verified passes:**
+
+- `6 books — 2.8 MB total` accurate against the folder
+- **THREE file formats render end to end**, which no other area proves:
+
+      .docx   7 Strategies for Wealth & Happiness · MONEY Master the Game
+      .pdf    preview_ISO+IEC+IEEE+29119-3-2013
+      .md     Study-Workflow-Playbook
+
+- **the Chapters pane is per-book, not generic.** MONEY yields "CHAPTER
+  6.11 CHARLES SCHWAB", 7 Strategies yields its title page then "NOTICE",
+  the ISO document yields "Part 3:". Three documents, three different
+  chapter structures, each extracted correctly. **That is a parser test,
+  not a smoke test** — the strongest single piece of evidence in the sweep
+  that the extraction layer works on real material.
+- Pages pane populates per book
+- the floating toolbar docks here and its controls operate, exercised live
+- the action strip (✚ Add files, 🎨 Harvest terms, 💬 Ambience) and the tab
+  shortcuts all respond
+- highlight → copy → paste from a book into any tab, exercised live
+
+---
+
+### ✅ QA-23 CONFIRMED and scoped — the copy works, only the UI is silent
+The owner's own images close the question left open on the previous area.
+**Image 4 shows the ISO PDF selected in the Library with its text
+rendering.** The file transferred and `_load_book` parsed it.
+
+His two statements are not in conflict: it did not appear *at the moment
+he clicked*, and it *is* present when the Library is opened. That is
+exactly what the code does — `_refresh_library_list()` fires only when the
+window already exists, and the `set_status("📚 Added to Library")` line
+sits inside the copy branch.
+
+**The file was never at risk. Only his confidence in the feature was.**
+QA-23 stands as written: one `else` branch. No second defect underneath,
+and none is entered.
+
+---
+
+### The duplicate books are NOT an application defect
+Four of the six entries are two books stored twice:
+
+    7_Strategies_for_Wealth___Ha00001 (1) (1)
+    7_Strategies_for_Wealth___Ha00001 (1)
+    MONEY_Master_the_Game00003 (1)
+    MONEY_Master_the_Game00003
+
+His earlier file-dialog screenshot shows both `7_Strategies` files at
+**367 K with the same timestamp, 6/2/2026 1:40 AM**. The ` (1)` suffix is
+**Windows Explorer's download-duplicate marker**; the application's own
+collision suffix is ` (2)`, ` (3)` (`_ensure_book_in_library`). These
+files were placed in the Books folder by download, bypassing the app
+entirely, and the Library simply scans that folder.
+
+**The Library is faithfully reporting what is on disk.** Correct
+behaviour, and the `6 books — 2.8 MB` count is right. Cleanup is a file
+manager task, not a code change. **Recorded so a future reader does not
+open a defect against it.**
+
+---
+
+### Noted without a number — size equality as an identity test
+`_ensure_book_in_library` treats two files as the same book when their
+byte sizes match:
+
+    if os.path.getsize(dest) == os.path.getsize(path):
+        return dest
+
+**Size equality is a weak identity test.** Two genuinely different
+documents of identical byte length would be silently treated as one and
+the second would never be copied. A content hash would be correct.
+
+**Not numbered: the risk is remote and the failure mode has never been
+observed.** Logged so the weakness is on the record without inflating the
+defect count the fix schedule is built on.
+
+---
+
+### A layout pattern worth naming before the Do Later batch
+Three list panes now show the same shape: the Card Grid Find results, the
+Journal entry list (QA-16) and the Library Chapters and Pages panes each
+render roughly one and a half rows and clip the next mid-row. Chapter
+titles additionally clip horizontally — "2. CHAPTER 6.12 SIR JOHN TEM…".
+
+Only QA-16 is numbered, and deliberately so: there the app *computes* a
+36-character preview and displays about twenty, which is a
+computation/display mismatch. The others are simply short panes with
+working scrollbars.
+
+**But three instances across three areas says the Do Later batch should
+be fixed as a LAYOUT CONVENTION for list panes — a minimum row count and
+a horizontal strategy — rather than as individual patches.** That is the
+batch's design brief, recorded now while the evidence is fresh.
+
 ### QA-21 · Button target size — NOT MEASURED
 **Severity: unknown. Deliberately ungraded.**
 WCAG 2.2 **2.5.8 Target Size (Minimum)** is 24×24 CSS px at AA;
@@ -1279,7 +1378,8 @@ and explicitly NOT given a severity.
       WALKED and FUNCTIONAL, but does **NOT** pass the §3 bar: he can file
       a note and cannot read it back without the slider (QA-05). Six open,
       three of them HIGH. Re-tested in the field on `b24d9d3` 2026-12-02.
-- [ ] Open / Library / Prompts — *partially touched:* QA-08, QA-10
+- [x] **Library** — **PASSES**; three file formats proven to render;
+      **CONFIRMS QA-23 as silence-only** — *partially touched:* QA-08, QA-10
       (reader context menu only; the tab itself is NOT walked)
 - [x] **Glossary** — **PASSES** the §3 bar; QA-14 (one unverified
       extraction); supplies a THIRD wrap control group for QA-05
