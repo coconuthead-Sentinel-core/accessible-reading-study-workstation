@@ -27,11 +27,12 @@ Section numbering below follows that clause.
 | AI Chat | **PASS** | QA-13 |
 | Glossary | **PASS** | QA-14 (unconfirmed, owner's check) |
 | Commentary | **PASS** | QA-15 (dead control, cosmetic) |
+| Journal | **PASS** | QA-16 (cosmetic) |
 | Open / Library / Prompts | partial | QA-08, QA-10 (reader menu only) |
 | Floating toolbar | partial | QA-03 |
-| Journal · Matrix · Planner · Card Grid · Review | NOT WALKED | — |
+| Matrix · Planner · Card Grid · Review | NOT WALKED | — |
 
-**Coverage: 5 of 12 areas fully walked, 5 passing. 15 findings (1 closed, 1 unconfirmed).**
+**Coverage: 6 of 12 areas fully walked, 6 passing. 16 findings (1 closed, 1 unconfirmed).**
 
 Automated verification independent of this sweep: **651 tests green, 1
 skipped**, across 56 test files (run 2026-12-01, build `8f60879`).
@@ -56,7 +57,8 @@ skipped**, across 56 test files (run 2026-12-01, build `8f60879`).
 **The finding that characterises this build:** the defect population has
 a single signature. Sorted by mechanism —
 
-- *the app knows something and never says it*: QA-01, QA-08, QA-10, QA-13
+- *the app knows something and never says it*: QA-01, QA-08, QA-10,
+  QA-13, QA-16 — **5 instances across 5 areas, the dominant class**
 - *information exists and cannot be seen*: QA-02, QA-03, QA-05, QA-09
 - structural: QA-06, QA-07 · cosmetic: QA-11, QA-12 · unconfirmed: QA-04
 
@@ -83,7 +85,7 @@ QA-07.
   the tester's real window size — measured, not estimated.
 - Wrap convention across the shell: **33 panes `wrap=tk.WORD`, 1
   `wrap=tk.NONE`.** Three sibling panes — Study Notes, AI Chat,
-  Glossary, Commentary — observed wrapping live, isolating the one
+  Glossary, Commentary, Journal — observed wrapping live, isolating the one
   outlier against both the count and the behaviour.
 - Dead controls found: **2** (QA-03, QA-15), both horizontal scrollbars
   on panes that cannot scroll horizontally. Enough to treat as a

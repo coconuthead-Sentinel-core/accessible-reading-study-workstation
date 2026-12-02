@@ -608,6 +608,85 @@ time rather than two separate patches.
 - Add / Save / Delete on a commentary entry — the toolbar is visible in
   both screenshots; only reading was exercised.
 
+### Journal — PASS, and a successful consolidation found in the source
+Walked 2026-12-02. Two screenshots: `2026-12-02` selected with an empty
+body, then `2026-12-01` selected showing its text. The owner exercised
+the full path live — green ✚ to stamp the date, paste, 💾 Save from the
+floating toolbar, 🗑 Delete, and 🔊 Read.
+
+**Live rows, read-only, matching the screenshots exactly:**
+
+    id=2  date=2026-12-02  chars=0   body=''
+    id=1  date=2026-12-01  chars=46  body='Just checking to see if this is going to work.'
+
+**Verified passes:**
+
+- ✚ stamps the date automatically; the owner never types it
+- **newest-first ordering is real**, not a label:
+  `ORDER BY entry_date DESC, id DESC` in `_refresh_tab_journal`
+- **the body WRAPS** — `scrolledtext.ScrolledText(right, wrap=tk.WORD, ...)`
+- **`undo=True`** is set on the journal body, so Ctrl+Z works there.
+  Worth telling the owner; it is not advertised anywhere on screen.
+- floating-toolbar Save, Delete and Read all reach this pane, confirmed
+  live rather than inferred
+- entry count accurate (2 entries, 2 rendered)
+
+**FIFTH wrap control group for QA-05.**
+
+**A consolidation that worked, and said so.** The Journal's own Save, 🎤
+Voice and 🔊 Read buttons were deliberately removed, each replaced by a
+source comment naming the reason — the floating toolbar provides them
+globally now. The owner then confirmed live that the toolbar does the
+job in this tab. A removal, its reason, and its replacement verified in
+the field. Recorded as a pass, not a gap.
+
+---
+
+### A near-miss, recorded because checking it was the point
+The journal body configures its read-along highlight at construction
+time to a hardcoded Yellow:
+
+    background=self.HIGHLIGHT_COLORS.get("Yellow", "#fde047")
+
+That reads like the floating toolbar's colour picker failing to reach
+this pane — and it is not. Line 5372 reconfigures the `reading` tag from
+`_ftb_read_color_var` when reading actually begins, so the construction
+value is only a default. Change the toolbar to green and the Journal
+follows.
+
+**No defect. Logged anyway.** A sweep that records only what it found
+hides how often it looked. This is the second time on this board that
+reading one line further turned a suspicion into nothing.
+
+---
+
+### QA-16 · Journal · the list computes a preview it cannot display
+**Severity: cosmetic**
+**Found:** 2026-12-02.
+
+    preview = " ".join((body or "").split())[:36]   # computes 36 chars
+    paned.add(left, minsize=200, stretch="never")   # pane renders ~20
+
+The owner's screenshot shows `2026-12-01  Just`. The app built a
+36-character preview and displayed four of them. The left pane is
+`stretch="never"`, so widening the window does not help.
+
+**Same family as QA-01, QA-08, QA-10 and QA-13** — *the app knows
+something and never says it.* That is now five instances across five
+areas, and it is the dominant defect class on this board.
+
+**Does not block use.** The date is the identifier here and the date is
+fully visible.
+
+---
+
+### Journal — observed behaviour, not graded
+An entry with a zero-length body persists (`id=2`, 0 chars). That follows
+from the design the owner described: ✚ stamps a date first and the body
+arrives afterwards, so an empty row is a legitimate intermediate state.
+Nothing prunes one that is never filled in. Recorded as behaviour so a
+later reader does not mistake it for corruption.
+
 ## Areas still to walk
 
 - [x] **Study Notes** — QA-11, QA-12; **PASSES** the §3 acceptance bar
@@ -624,7 +703,8 @@ time rather than two separate patches.
       extraction); supplies a THIRD wrap control group for QA-05
 - [x] **Commentary** — **PASSES** the §3 bar; QA-15 (a dead
       horizontal scrollbar); supplies a FOURTH wrap control group
-- [ ] Journal
+- [x] **Journal** — **PASSES** the §3 bar; QA-16 (a preview it
+      computes and cannot show); FIFTH wrap control group
 - [ ] Matrix
 - [ ] Planner
 - [ ] Card Grid
