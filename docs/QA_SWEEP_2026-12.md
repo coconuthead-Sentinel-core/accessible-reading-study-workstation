@@ -324,16 +324,18 @@ different and larger defect.
 
 - [ ] Study Notes
 - [ ] AI Chat
-- [x] Topics — QA-01 … QA-04
+- [x] **Topics** — QA-01, QA-02, QA-04, QA-05, QA-06, QA-07, QA-09
+- [ ] Open / Library / Prompts — *partially touched:* QA-08, QA-10
+      (reader context menu only; the tab itself is NOT walked)
 - [ ] Glossary
 - [ ] Commentary
 - [ ] Journal
 - [ ] Matrix
 - [ ] Planner
 - [ ] Card Grid
-- [ ] Open / Library / Prompts
 - [ ] Review
 - [ ] Floating toolbar (Add / Save / Delete, Tour, Undock)
+      — *partially touched:* QA-03 (label overflow)
 
 ## When the sweep closes
 
