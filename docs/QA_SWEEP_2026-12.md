@@ -18,7 +18,13 @@ when he opened the sweep, and it is the correct one.
 testing impossible, not merely annoying. A blocker is fixed, the fix is
 recorded here, and **the affected area is re-tested from the top.**
 
-**Build under test:** `8f60879` — the build running on the owner's laptop.
+**Build under test:** `b24d9d3` **as of 2026-12-02** (was `8f60879`).
+The owner restarted Sentinel, which the board had asked him not to do
+mid-sweep. Recorded rather than scolded: the restart produced a FIELD
+VERIFICATION that no amount of local testing could, and the deviation
+is logged in the completion report §7.4.2. Findings QA-01 and QA-03
+…QA-13 were raised on `8f60879`; every one of them has been re-seen
+or is unaffected, except where noted per finding. — the build running on the owner's laptop.
 
 > ⚠️ **The foreman already broke this rule once.** `b24d9d3` (compose-pane
 > hint clipping) was committed on 2026-12-01 while the sweep was open. The
@@ -57,7 +63,7 @@ the lesson of `b24d9d3`: the front of a label survives every width.
 ---
 
 ### QA-02 · Topics · compose-pane text not saved, instruction clipped
-**Severity: MEDIUM — root cause already fixed, NOT yet verified by owner**
+**Severity: MEDIUM — ✅ CLOSED 2026-12-02, VERIFIED IN THE FIELD**
 **Found:** 2026-12-01.
 
 Both live topics hold **0 entries** though the owner typed into the
@@ -66,8 +72,19 @@ compose pane twice. The hint that names the correct Save control reads
 width, removing the only instruction that answered his actual question.
 
 Fixed in `b24d9d3` (Save instruction moved to the FRONT of the line; the
-label now wraps to measured width). **Unverified in the field** — the
-owner has not restarted and must not until this sweep closes.
+label now wraps to measured width).
+
+**✅ VERIFIED CLOSED 2026-12-02.** The owner restarted and screenshotted
+the running app. The hint now reads "💾 Save (toolbar) keeps what you
+type below · right-click to paste · slide the bottom bar to bring a long
+line into view · A− / A+ resize" and **wraps onto two lines** at his real
+pane width. Nothing is clipped. First finding on this board closed by
+field evidence rather than by a passing test.
+
+**And the same screenshot re-confirmed QA-05 as OPEN** on the new build:
+the compose pane below still reads "When I turned twenty-five, I had been
+working for six years, s(" with the remainder off the right edge. One
+frame, one fix verified and one defect re-confirmed.
 
 ---
 
@@ -457,7 +474,10 @@ model's mistakes cannot be trusted on the app.
       (and supplies the control group that proves QA-05)
 - [x] **AI Chat** — QA-13; **PASSES** the §3 acceptance bar
       (live-tested with the Message in a Bottle document, 2026-12-02)
-- [x] **Topics** — QA-01, QA-02, QA-04, QA-05, QA-06, QA-07, QA-09
+- [x] **Topics** — QA-01, ~~QA-02~~, QA-04, QA-05, QA-06, QA-07, QA-09
+      WALKED and FUNCTIONAL, but does **NOT** pass the §3 bar: he can file
+      a note and cannot read it back without the slider (QA-05). Six open,
+      three of them HIGH. Re-tested in the field on `b24d9d3` 2026-12-02.
 - [ ] Open / Library / Prompts — *partially touched:* QA-08, QA-10
       (reader context menu only; the tab itself is NOT walked)
 - [ ] Glossary
