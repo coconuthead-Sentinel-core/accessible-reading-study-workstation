@@ -30,11 +30,12 @@ Section numbering below follows that clause.
 | Journal | **PASS** | QA-16 (cosmetic) |
 | Matrix | **PASS** | QA-17 (**important** — textbook fidelity) |
 | Planner | **PASS** | QA-18 (**medium** — duplicate rows); closes QA-04 |
+| Card Grid | **PASS** | QA-19 (**important** — GREEN means two things) |
 | Open / Library / Prompts | partial | QA-08, QA-10 (reader menu only) |
 | Floating toolbar | partial | QA-03 |
-| Card Grid · Review | NOT WALKED | — |
+| Review | NOT WALKED | — |
 
-**Coverage: 8 of 12 areas fully walked, 8 passing. 18 findings (2 closed, 1 unconfirmed, 1 delegated to the owner).**
+**Coverage: 9 of 12 areas fully walked, 9 passing. 19 findings (2 closed, 1 unconfirmed, 1 delegated to the owner).**
 
 A **fix schedule** now sits in `QA_SWEEP_2026-12.md`, ordered by
 Eisenhower quadrant and costed in Pomodoro blocks at the owner's

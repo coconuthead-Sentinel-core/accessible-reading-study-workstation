@@ -880,6 +880,7 @@ Things that lose data, mislead the reader, or fail a textbook check.
 ### 🗓 Scheduled — Important, Not Urgent · 4+ blocks, after decisions
 | # | What | Blocks | Blocked on |
 |---|---|---|---|
+| **QA-19** | **GREEN means two things across tabs** | **4** | **schema CHECK + load map + stored rows** |
 | QA-07 | nested scrolling, four vertical bars | 3 | layout rework, needs a design pass |
 | QA-06 | no subtopic hierarchy | ? | **his decision** — `parent_id` or not |
 | — | `eliminate` vs "Do Later" key/label | 1 | **his decision**, Assistant-Notes §5 |
@@ -918,6 +919,103 @@ finding of the sweep, not an accident of the table.
 
 ---
 
+### Card Grid — PASS, and a question that found a vocabulary collision
+Walked 2026-12-02. Four screenshots: the filing form with the Find
+results, then the Zone selector set to GREEN, YELLOW and RED in turn.
+
+**Verified passes:**
+
+- `5 filed · next free F1` — the next-free pointer is computed, and
+  row-major filling puts F1 after A1–E1
+- Zone selector offers exactly the three stored zones
+- Find returns scored matches; `describe()` renders `cell — title · zone`
+- Cell / Title / Note / Zone / Load form fields all present, Clear form
+  and File it both reachable
+
+---
+
+### QA-19 · GREEN means two different things in one application
+**Severity: important — vocabulary collision across tabs**
+**Found:** 2026-12-02, **prompted by the owner's own question.** He asked
+whether the Card Grid should have a SCHEDULE zone. Answering it required
+reading `zone_for_load`, and that is where this surfaced.
+
+`lyceum/util.py:12`
+
+    def zone_for_load(load) -> str:
+        """Cognitive-load (1-10) -> GREEN/YELLOW/RED reading zone."""
+        if load >= 7:  return "GREEN"     # the HARDEST cards
+        if load >= 4:  return "YELLOW"
+        return "RED"                      # the EASIEST cards
+
+**Load 7–10, the heaviest material, files as GREEN. Load 1–3 files as
+RED.** His own screenshot bears it out: A1 is "Riemann hypothesis, most
+famous problem in all of math" — about as high-load as a card gets — and
+it is filed `green`.
+
+Set against the Priority Matrix walked earlier the same day:
+
+| | GREEN means | RED means |
+|---|---|---|
+| Priority Matrix | Do Now — urgent & important | Delegate — hand it off |
+| Card Grid | **hardest to read** | **easiest to read** |
+
+**Green is "go" in one tab and "hardest" in another.** Same species as
+QA-17 — a fidelity error found by comparing two screens of one
+application — but materially bigger. The grid docstring argues for "one
+vocabulary, not two" and achieves it *within* the reading surfaces
+(cards, excerpts and memory cards all share the scale). The collision is
+with the Matrix, which the docstring never considers.
+
+**Not a one-string fix.** A schema `CHECK (zone IN ('GREEN','YELLOW',
+'RED'))`, the load mapping, every stored row, and the selector. Filed to
+**Scheduled**, not Do Now: it is important and it is not urgent, and
+rushing a rename across stored data is how data gets lost.
+
+---
+
+### Answered for the record — the owner's two questions
+**"Should we have a zone for schedule?"** — **No, and the question is
+itself evidence for QA-19.** Zones are cognitive-load tiers on a 1–10
+scale, constrained in the schema. "Schedule" is a TIME axis; "load" is a
+DIFFICULTY axis. One column cannot hold both, so a card that is RED and
+also scheduled has nowhere to go. Scheduling already has a home in the
+Planner, which the Matrix feeds. That the question felt natural is
+exactly what shared colour names do to two unrelated systems.
+
+**"Can this be used as archival short-term memory for the assistant?"** —
+**Yes as memory, no as TIERED memory.** `grid_cards.context()` already
+feeds `cards_context`, one of six context sources in AI Chat, so the cards
+are reachable. But `zone` appears in only two places outside storage:
+validation on write (`grid_cards.py:164`) and the structural checker
+(`:378`). **Nothing filters or ranks by it.** `find()` matches on cell
+address or word overlap only, and the zone reaches the model as nothing
+more than the word `green` appended by `describe()`.
+
+So the assistant cannot be asked for "only the green cards." Adding a zone
+filter to `find()` is roughly five lines — **a feature, not a fix**, and
+one that should wait for QA-19, because filtering on a colour that means
+two things would deepen the confusion rather than pay it off.
+
+**Neither answer was available from the screenshots.** Both took reading
+the kernel. The screens display zones prominently enough that assuming
+they filter is a reasonable inference, which is worth noting: the UI
+implies a capability the code does not have.
+
+---
+
+### Deliberately NOT numbered
+The Find results pane renders about one and a half rows of a five-card
+list. It has a working scrollbar, so nothing is unreachable — it is a
+short pane, not a broken one, and a pane that happens to cut a row in
+half is ugly rather than defective.
+
+**Recorded without a QA number on purpose.** This board already carries
+five instances of *the app knows something and never says it* and two
+dead controls; adding a sixth on thin grounds would inflate the cluster
+that the fix schedule is built on. A defect count is only useful if
+entries have to earn their place.
+
 ## Areas still to walk
 
 - [x] **Study Notes** — QA-11, QA-12; **PASSES** the §3 acceptance bar
@@ -940,7 +1038,8 @@ finding of the sweep, not an accident of the table.
       names the wrong quadrant) — the owner's screenshots found it
 - [x] **Planner** — **PASSES** the §3 bar; QA-18 (no duplicate
       guard on insert); **CLOSES QA-04**; most-used surface in the app
-- [ ] Card Grid
+- [x] **Card Grid** — **PASSES** the §3 bar; QA-19 (**green means two
+      different things in one app**) — the owner's question found it
 - [ ] Review
 - [ ] Floating toolbar (Add / Save / Delete, Tour, Undock)
       — *partially touched:* QA-03 (label overflow)
