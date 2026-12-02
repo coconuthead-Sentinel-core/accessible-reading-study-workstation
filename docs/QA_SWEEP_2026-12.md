@@ -320,9 +320,86 @@ actually drawn. If it is drawn, this is a legibility problem in the
 menu. If it is not, there is a condition hiding it and that is a
 different and larger defect.
 
+### QA-05 CONTROL GROUP — established 2026-12-02, settles the argument
+**This is not a new finding. It is the evidence that closes QA-05 to debate.**
+
+Walking Study Notes produced the experiment nobody designed. Two note
+panes, same application, same job — accept typed prose and show it back:
+
+    Study Notes editor :  scrolledtext.ScrolledText(right, wrap=tk.WORD)
+    Topics compose     :  tk.Text(cwrap, wrap=tk.NONE)
+
+The owner's Study Notes entry wraps to a second line on screen and is
+fully readable. His Topics entry, one and a half sentences long, is not.
+
+QA-05 can therefore no longer be defended as a deliberate choice. The
+sibling pane, written by the same hand for the same purpose, does it the
+other way, and the app's wider convention agrees with the sibling (33
+panes `wrap=tk.WORD`, 1 `wrap=tk.NONE`). The comment guarding the
+outlier — "keep its wrap=NONE, since its bottom horizontal slider is how
+the user brings long lines into view" — now stands alone against the
+whole house.
+
+---
+
+### QA-11 · Study Notes · auto-title leaves a dangling separator
+**Severity: LOW — cosmetic, but it is the app not finishing its sentence**
+**Found:** 2026-12-02, in the database behind his screenshot.
+
+    title = 'Mon Nov 16, 2026 · 21:23 —'
+
+The template appends " — " expecting a user-supplied title. When none is
+typed the dash is left hanging. The app offers a slot, the owner declines
+it, and the punctuation is not cleaned up. Same family as QA-03: the
+interface says more than it means to.
+
+**Candidate fix (NOT applied):** strip trailing separator characters when
+the user portion is empty.
+
+---
+
+### QA-12 · Study Notes · two timestamps for one note, disagreeing by 46 minutes
+**Severity: LOW-MEDIUM — probably correct behaviour, entirely unexplained**
+**Found:** 2026-12-02.
+
+    title      says  21:23
+    created_at says  22:09:30
+    updated_at says  2026-12-01T12:21:40
+
+The likely explanation is benign: the title is stamped when **+ New** is
+pressed and `created_at` when **Save** is pressed, so the gap is just how
+long he spent writing. That is defensible — arguably useful, since it
+records when a thought started as well as when it was filed.
+
+**But nothing in the app says so.** A user comparing the two sees one
+note claiming two different times and no account of which is which. For
+a tool whose whole promise is "file it today, trust it in three weeks",
+an unexplained timestamp discrepancy is corrosive out of proportion to
+its size.
+
+**Settle before fixing:** confirm the stamping points in code. If the
+split is intentional, LABEL it (started / saved) rather than removing it.
+If it is accidental, the title should carry the save time.
+
+---
+
+### Study Notes — what PASSED, recorded because a sweep that only logs failures lies
+Walked 2026-12-02. Against SCOPE.md §3 ("the owner can perform each
+shipped workflow on his real display"), Study Notes **passes**:
+
+- a note was created, titled, bodied, saved, and is in `study_note_entries`
+- it survived from 2026-11-16 to 2026-12-01 across sessions and reboots
+- **the body wraps and is fully readable** — the thing Topics cannot do
+- the archive list on the left shows the saved entry
+- the owner's own verdict: "can the human use this? Yes, it can be used."
+
+Two LOW/LOW-MEDIUM cosmetic findings against a working workflow. This is
+what a healthy area looks like on this board, and it is the first one.
+
 ## Areas still to walk
 
-- [ ] Study Notes
+- [x] **Study Notes** — QA-11, QA-12; **PASSES** the §3 acceptance bar
+      (and supplies the control group that proves QA-05)
 - [ ] AI Chat
 - [x] **Topics** — QA-01, QA-02, QA-04, QA-05, QA-06, QA-07, QA-09
 - [ ] Open / Library / Prompts — *partially touched:* QA-08, QA-10
