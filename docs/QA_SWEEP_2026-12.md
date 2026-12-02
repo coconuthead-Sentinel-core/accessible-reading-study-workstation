@@ -538,6 +538,76 @@ Not failures. Simply not exercised, and the pass is scoped accordingly:
   that is the expected number or whether extraction stopped early. Worth
   one comparison run against a second document before trusting the yield.
 
+### Commentary — PASS, and the manual authoring path proven
+Walked 2026-12-02. Two screenshots: the tab on open (titles left, empty
+right pane) and the same tab after selecting `John Templeton`, body
+rendered with the selection highlighted in the list.
+
+**Live row, read-only:**
+
+    id=1  title='John Templeton'  body_chars=1645
+    source=''  created=2026-12-01T12:06:16
+
+`source` is empty. **The owner wrote this entry himself** — he did not
+harvest it. Set against the Glossary, where all three terms carried a
+Harvest source, both authoring paths into the study store are now proven
+on real content.
+
+**Verified passes:**
+
+- select a title, body renders in the right pane; selection highlighted
+- **the body WRAPS** — `tk.Text(carea_frame, wrap=tk.WORD, ...)`
+- read-aloud over the rendered body, followed along with the scrollbar,
+  exercised live by the owner
+- the pane is `state=tk.DISABLED`, correct for a read surface, and Tk
+  still permits select-and-copy from it — which is exactly the
+  highlight → right-click → copy → paste-into-notes route he described
+- entry count accurate (1 entry, 1 rendered)
+
+**FOURTH wrap control group for QA-05.** Study Notes, AI Chat, Glossary,
+Commentary. Four sibling read panes wrap. The Topics compose pane is now
+the only `wrap=tk.NONE` surface in a shell of 34.
+
+**A documented design decision, recorded as a pass rather than a
+finding.** `commentaries.title` is deliberately NOT unique, unlike
+`glossary.term`, and the schema comment says why: several commentaries
+may share a similar title. The reasoning is written down beside the
+constraint it explains. That is what the paperwork is for.
+
+---
+
+### QA-15 · Commentary · a horizontal scrollbar that cannot scroll
+**Severity: cosmetic — a dead control, not a broken one**
+**Found:** 2026-12-02 by reading `sentinel_personal_development.py:22721`.
+
+    self.commentary_area = tk.Text(carea_frame, wrap=tk.WORD, ...)
+    chsb = tk.Scrollbar(carea_frame, orient=tk.HORIZONTAL,
+                        command=self.commentary_area.xview)
+    chsb.pack(side=tk.BOTTOM, fill=tk.X)      # packed unconditionally
+
+With `wrap=tk.WORD` no line ever exceeds the pane width — Tk falls back
+to character wrapping even for a single word too long to fit — so
+`xview` stays pinned at 0.0–1.0 and the bar has no range to travel.
+A full-width control sits at the bottom of the pane doing nothing.
+
+**This is the same family as QA-03**, the sliding bars the owner
+questioned in Topics. He was reading the screen correctly then, and this
+is the second instance of the pattern found by reading the source.
+`classroom-code` states it plainly: a control that does nothing is a
+defect. Two instances make it a pattern worth a shell-wide check at fix
+time rather than two separate patches.
+
+**Does not block use.** Nothing about Commentary fails because of it.
+
+---
+
+### Commentary — tested gaps
+- **the Search box** — present, never typed into. Second area running.
+  Worth one deliberate search pass across Glossary and Commentary
+  together when the sweep reaches its fix phase.
+- Add / Save / Delete on a commentary entry — the toolbar is visible in
+  both screenshots; only reading was exercised.
+
 ## Areas still to walk
 
 - [x] **Study Notes** — QA-11, QA-12; **PASSES** the §3 acceptance bar
@@ -552,7 +622,8 @@ Not failures. Simply not exercised, and the pass is scoped accordingly:
       (reader context menu only; the tab itself is NOT walked)
 - [x] **Glossary** — **PASSES** the §3 bar; QA-14 (one unverified
       extraction); supplies a THIRD wrap control group for QA-05
-- [ ] Commentary
+- [x] **Commentary** — **PASSES** the §3 bar; QA-15 (a dead
+      horizontal scrollbar); supplies a FOURTH wrap control group
 - [ ] Journal
 - [ ] Matrix
 - [ ] Planner

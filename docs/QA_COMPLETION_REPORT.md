@@ -26,11 +26,12 @@ Section numbering below follows that clause.
 | Study Notes | **PASS** | QA-11, QA-12 (both cosmetic) |
 | AI Chat | **PASS** | QA-13 |
 | Glossary | **PASS** | QA-14 (unconfirmed, owner's check) |
+| Commentary | **PASS** | QA-15 (dead control, cosmetic) |
 | Open / Library / Prompts | partial | QA-08, QA-10 (reader menu only) |
 | Floating toolbar | partial | QA-03 |
-| Commentary · Journal · Matrix · Planner · Card Grid · Review | NOT WALKED | — |
+| Journal · Matrix · Planner · Card Grid · Review | NOT WALKED | — |
 
-**Coverage: 4 of 12 areas fully walked, 4 passing. 14 findings (1 closed, 1 unconfirmed).**
+**Coverage: 5 of 12 areas fully walked, 5 passing. 15 findings (1 closed, 1 unconfirmed).**
 
 Automated verification independent of this sweep: **651 tests green, 1
 skipped**, across 56 test files (run 2026-12-01, build `8f60879`).
@@ -82,8 +83,11 @@ QA-07.
   the tester's real window size — measured, not estimated.
 - Wrap convention across the shell: **33 panes `wrap=tk.WORD`, 1
   `wrap=tk.NONE`.** Three sibling panes — Study Notes, AI Chat,
-  Glossary — observed wrapping live, isolating the one outlier against
-  both the count and the behaviour.
+  Glossary, Commentary — observed wrapping live, isolating the one
+  outlier against both the count and the behaviour.
+- Dead controls found: **2** (QA-03, QA-15), both horizontal scrollbars
+  on panes that cannot scroll horizontally. Enough to treat as a
+  shell-wide pattern rather than two isolated patches.
 - Glossary provenance: **3 of 3 terms carry a source document**
   (100%), recorded automatically by 🧠 Harvest rather than typed.
 - Local model ceiling: **~900 words in** per addressed card, **~380 words
