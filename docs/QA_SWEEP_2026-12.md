@@ -876,11 +876,14 @@ Things that lose data, mislead the reader, or fail a textbook check.
 | QA-17 | Do Later subtitle names the wrong quadrant | 1 | **a professor would circle it**; one string |
 | QA-13 | prompt score survives the text it described | 1 | shows a number about text that is gone |
 | QA-09 | read-aloud walks off frame while speaking | 1 | he hit this live; accessibility |
+| **QA-22** | **active-tab colour IS the Open button's colour** | **2** | **WCAG 1.4.1 LEVEL A — the floor, not the target** |
 
 ### 🗓 Scheduled — Important, Not Urgent · 4+ blocks, after decisions
 | # | What | Blocks | Blocked on |
 |---|---|---|---|
 | **QA-19** | **GREEN means two things across tabs** | **4** | **schema CHECK + load map + stored rows** |
+| **QA-20** | **10 of 16 button colours fail WCAG 1.4.3 AA** | **5** | **must satisfy 1.4.3 AND 1.4.11 together** |
+| QA-21 | measure real button target sizes | 1 | needs the app running |
 | QA-07 | nested scrolling, four vertical bars | 3 | layout rework, needs a design pass |
 | QA-06 | no subtopic hierarchy | ? | **his decision** — `parent_id` or not |
 | — | `eliminate` vs "Do Later" key/label | 1 | **his decision**, Assistant-Notes §5 |
@@ -1015,6 +1018,172 @@ five instances of *the app knows something and never says it* and two
 dead controls; adding a sixth on thin grounds would inflate the cluster
 that the fix schedule is built on. A defect count is only useful if
 entries have to earn their place.
+
+### QA-20 · Shell-wide · ten of sixteen button colours fail WCAG 1.4.3 AA
+**Severity: important — measured against an external standard**
+**Found:** 2026-12-02. **The owner raised this**, asking whether the
+similar blues were a defect and whether button colour and size met the
+guidance Britain, Scotland and Germany publish for dyslexia, ADHD,
+dysgraphia and autism. He called it "maybe cosmetic." It is not.
+
+**Measured, not estimated.** Ratios computed from the sRGB relative
+luminance formula in WCAG 2.1 against the constants at
+`sentinel_personal_development.py:283–309`.
+
+**1.4.3 Contrast (Minimum), white label on button fill.** AA requires
+4.5:1, or 3:1 for large text (≥18pt regular / ≥14pt bold). The shell's
+buttons use `("Segoe UI", 11, "bold")`, and the TAB BAR uses 9pt bold
+— **both are BELOW the 14pt
+bold threshold**, so 4.5:1 is the applicable figure, not 3:1.
+
+    ACCENT_MIC     #0ea5e9   2.77:1   FAILS AT ANY SIZE
+    ACCENT_GOLD    #ca8a04   2.94:1   FAILS AT ANY SIZE
+    ACCENT_LIME    #65a30d   3.09:1   fails at 11pt
+    ACCENT_AMBER   #d97706   3.19:1   fails at 11pt
+    ACCENT_GREEN   #16a34a   3.30:1   fails at 11pt
+    ACCENT_ORANGE  #ea580c   3.56:1   fails at 11pt
+    ACCENT_CYAN    #0891b2   3.68:1   fails at 11pt
+    ACCENT_TEAL    #0d9488   3.74:1   fails at 11pt
+    ACCENT_EMERALD #059669   3.77:1   fails at 11pt
+    ACCENT_SKY     #0284c7   4.10:1   fails at 11pt
+    ---- passing ----
+    ACCENT_PINK    #db2777   4.60:1
+    ACCENT_RED     #dc2626   4.83:1
+    ACCENT_PURPLE  #7c3aed   5.70:1
+    ACCENT_INDIGO  #4f46e5   6.29:1
+    ACCENT_SLATE   #475569   7.58:1
+
+**Ten of sixteen fail at the size actually shipped.** `ACCENT_MIC` is the
+worst surface in the application; at 2.77:1 it fails even the relaxed
+large-text floor.
+
+**1.4.11 Non-text Contrast, button against page background (needs 3:1):**
+
+    BG_PANEL      #1e293b   1.22:1   FAIL
+    ACCENT_SLATE  #475569   2.36:1   FAIL
+    ACCENT_INDIGO #4f46e5   2.84:1   FAIL
+
+Note the trap: INDIGO passes 1.4.3 at 6.29:1 and fails 1.4.11 at 2.84:1.
+A colour can be safe for its own label and still vanish against the page.
+Raising one ratio lowers the other, so **a fix must satisfy both at once**
+or it will merely move the failure.
+
+---
+
+### The owner's blues, counted and measured
+He asked how many blues there are and whether Card Grid should look
+different. **Five, and three of them are inside 1.11:1 of one another:**
+
+    CYAN   vs TEAL    1.02:1     (1.00 = identical)
+    SKY    vs TEAL    1.09:1
+    CYAN   vs SKY     1.11:1
+    CYAN   vs MIC     1.33:1
+    TEAL   vs INDIGO  1.68:1
+
+**`ACCENT_CYAN` and `ACCENT_TEAL` at 1.02:1 are the same colour under two
+names.** The palette carries a duplicate it does not know about.
+
+---
+
+### 1.4.1 Use of Color — PASSES for identity, **FAILS for state**
+Colour must never be the ONLY means of conveying information. **Every tab
+carries an icon AND a text label**, so Card Grid is distinguishable from
+Open by reading the word. **Colour here is redundant encoding, which is
+correct practice** — and it is precisely the criterion that would have
+blocked a colourblind or dyslexic reader had it been got wrong.
+
+**CORRECTION, entered 2026-12-02.** An earlier line on this board said
+1.4.1 passes, full stop. That is only half true, and the wrong half.
+Identity passes. **State does not** — see QA-22. The scribe called the
+pass before checking what the active-tab highlight actually does.
+
+**Reading surfaces pass comfortably and should not be touched:**
+
+    body text  #f1f5f9 on #0f172a   16.30:1   (needs 4.5)
+    muted text #94a3b8 on #0f172a    6.96:1
+
+This is a button problem, not a text problem. Reading is what the
+application is FOR, and reading is the part that is right.
+
+---
+
+### What binds this application — stated honestly
+| Standard | What it is | Binds Sentinel? |
+|---|---|---|
+| WCAG 2.1 / 2.2 AA | the real, testable standard | **no law — but it is what an employer tests against** |
+| UK Equality Act 2010 + PSBAR 2018 | accessibility regulations | **public sector only** |
+| Scotland | the same UK-wide law | public sector only |
+| Germany BITV 2.0 | federal public bodies | no |
+| Germany BFSG, in force 28 June 2025 | EU Accessibility Act implementation | consumer products placed on market — **not software written for oneself** |
+
+**No law binds a personal desktop tool.** The board will not claim
+otherwise. WCAG 2.2 AA is still the right bar, for a different reason:
+it is the bar a QA role hands you on day one.
+
+**A warning recorded because the owner named dyslexia specifically: do
+NOT add a "dyslexia font."** OpenDyslexic and its relatives have weak to
+no empirical support; it is a neuromyth and a reviewer who knows the
+literature will mark it down. What *does* have support is spacing, line
+length and contrast — and contrast is exactly what these numbers
+indict. His instinct reached the right place by another road.
+
+---
+
+---
+
+### QA-22 · Tab bar · the "you are here" colour is another button's identity
+**Severity: important — WCAG 1.4.1 Use of Color, LEVEL A**
+**Found:** 2026-12-02 **by the owner, from a screenshot.** He asked
+whether the Card Grid button "should look differently" and how many blues
+there were. Reading the tab bar to answer him is how this was found. The
+contrast arithmetic the scribe ran first did NOT catch it.
+
+    # the ACTIVE tab, _show_study_tab() line 19566:
+    self._study_tab_buttons[key].configure(bg=ACCENT_CYAN, fg="white")
+
+    # the Open button, permanently, line 18694:
+    tk.Button(tabbar, text="📂 Open", ..., bg=ACCENT_CYAN, fg="white", ...)
+
+**`ACCENT_CYAN` is simultaneously the "you are here" signal and the Open
+button's permanent identity colour.** Same constant, same white label,
+same `padx=6, pady=5`.
+
+**And Card Grid is the LAST tab in the `tabs` list**, so it is the one
+that ends up directly adjacent to Open. With Study Notes active the two
+cyans sit far apart and nobody notices. With **Card Grid** active they
+touch and become indistinguishable — which is precisely the screenshot
+the owner sent.
+
+**Two failures, not one:**
+
+1. **1.4.1 Use of Color, Level A.** `configure(bg=ACCENT_CYAN,
+   fg="white")` is the ENTIRE active-state indicator. No border, no
+   underline, no weight change, no marker. **Colour alone conveys which
+   tab you are on.** Level A is the floor, not the AA target, which makes
+   this the most serious accessibility finding on this board.
+2. **State/identity collision.** Even for a reader with perfect colour
+   vision, two adjacent identical buttons give no way to tell "current
+   location" from "opens a file."
+
+**Fix shape, so the fix phase does not merely repaint.** The active tab
+needs a NON-COLOUR indicator — a bottom border, a leading marker glyph,
+or a weight change — and Open needs a constant that is not the active
+colour. Repainting Open a different blue fixes the collision and leaves
+the Level A failure untouched. **Both halves, or neither.**
+
+### QA-21 · Button target size — NOT MEASURED
+**Severity: unknown. Deliberately ungraded.**
+WCAG 2.2 **2.5.8 Target Size (Minimum)** is 24×24 CSS px at AA;
+**2.5.5 Enhanced** is 44×44 at AAA. The shell's buttons use
+`padx=14, pady=6` with 11pt text, which *arithmetic* puts near 27px tall
+— probably passing AA, probably failing AAA.
+
+**That is an estimate from padding, not a measurement, and it is not
+good enough to log as a finding.** The real figure comes from
+`winfo_height()` / `winfo_width()` on live buttons, which needs the
+application running and is therefore a task for the fix phase, not the
+sweep. Recorded as an open measurement so it is not quietly forgotten,
+and explicitly NOT given a severity.
 
 ## Areas still to walk
 

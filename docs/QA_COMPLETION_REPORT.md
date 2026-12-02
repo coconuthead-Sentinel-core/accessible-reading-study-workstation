@@ -35,7 +35,7 @@ Section numbering below follows that clause.
 | Floating toolbar | partial | QA-03 |
 | Review | NOT WALKED | — |
 
-**Coverage: 9 of 12 areas fully walked, 9 passing. 19 findings (2 closed, 1 unconfirmed, 1 delegated to the owner).**
+**Coverage: 9 of 12 areas fully walked, 9 passing. 22 findings (2 closed, 1 unconfirmed, 1 unmeasured, 1 delegated to the owner).**
 
 A **fix schedule** now sits in `QA_SWEEP_2026-12.md`, ordered by
 Eisenhower quadrant and costed in Pomodoro blocks at the owner's
@@ -97,6 +97,14 @@ QA-07.
 - Dead controls found: **2** (QA-03, QA-15), both horizontal scrollbars
   on panes that cannot scroll horizontally. Enough to treat as a
   shell-wide pattern rather than two isolated patches.
+- **WCAG 2.1 contrast audit, shell-wide:** 10 of 16 accent colours fail
+  1.4.3 AA at the shipped 11pt-bold label size; 3 fail 1.4.11 against the
+  page background. Reading surfaces pass at **16.30:1** body and
+  **6.96:1** muted. 1.4.1 Use of Color **passes** — every tab carries an
+  icon and a label — but **1.4.1 FAILS for active-tab STATE**, which is
+  conveyed by colour alone (QA-22). **Level A, the strictest level.**
+- Palette duplication: **`ACCENT_CYAN` and `ACCENT_TEAL` are 1.02:1 apart**
+  — the same colour under two names.
 - **Planner usage: 106 tasks across 47 distinct days, 52 done (49%)**
   over roughly six months — by row count the most-used surface in the
   application. It answers the first question a stakeholder asks.
