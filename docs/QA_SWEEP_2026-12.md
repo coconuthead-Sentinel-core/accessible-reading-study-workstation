@@ -396,11 +396,67 @@ shipped workflow on his real display"), Study Notes **passes**:
 Two LOW/LOW-MEDIUM cosmetic findings against a working workflow. This is
 what a healthy area looks like on this board, and it is the first one.
 
+### QA-13 · AI Chat · the prompt score survives the text it was describing
+**Severity: LOW-MEDIUM — the app stating something that stopped being true**
+**Found:** 2026-12-02, in the owner's screenshot: "Prompt quality: 100/100
+· Excellent — Great prompt — all the key parts are here" displayed above
+an EMPTY input box.
+
+Full mechanism confirmed in code, both ends:
+
+    line 4724  chat_input.bind("<KeyRelease>", ... _ai_update_coach)
+    line 4916  chat_input.delete("1.0", tk.END)      # Send clears the box
+
+`_ai_update_coach` handles empty text correctly — `if not text:
+var.set("")` — and the kernel scores "" as 0. The logic is right. It is
+simply never asked: the only trigger is `<KeyRelease>`, and a
+PROGRAMMATIC clear fires no key event. So Send empties the box and the
+score for the message he just sent stays on screen, now describing
+nothing.
+
+That `100/100` is the Study Workflow Playbook's score, still displayed
+after the playbook left the box.
+
+**Family.** This is the house signature again, inverted. Elsewhere the app
+knows something and does not say it (QA-01, QA-08/10). Here it says
+something it no longer knows. Both are the status line and the state
+disagreeing.
+
+**Candidate fix (NOT applied):** call `_ai_update_coach()` after the
+clear at 4916, or bind to `<<Modified>>` instead of `<KeyRelease>` so
+programmatic edits are seen too. The second is the real repair; the first
+patches this one call site and leaves the next one to be found.
+
+---
+
+### AI Chat — what PASSED, live-tested
+Walked 2026-12-02. The owner tested it the hard way, with real work: he
+pasted the Study Workflow Playbook in, took the model's reply, and
+brought both back for grading. Against SCOPE.md §3 it **passes**:
+
+- the model loaded, answered, and identified itself honestly
+  ("I am llama3.2:3b, running on your laptop")
+- the greeting states its real strengths and limits, with the Wei et al.
+  caveat marked as a warning rather than a measurement
+- the prompt coach scored a real prompt and offered ✨ Improve
+- 🌐 Web search and ☁ OneDrive toggles present; 📄 Draft present
+- Clear Chat present
+- the reply WRAPPED and was fully readable — unlike Topics
+- the owner's verdict: "it works well enough to where it can be used"
+
+**And the model's own failure is recorded where it belongs, not here:**
+the FSRS / "Feynman Style Questions" fabrication is a MODEL limit, not a
+Sentinel defect. The app delivered the text faithfully and the reply
+faithfully. The rule it earned lives in `docs/MESSAGE_IN_A_BOTTLE.md`.
+Keeping those separate is the point: a sweep that blames the app for the
+model's mistakes cannot be trusted on the app.
+
 ## Areas still to walk
 
 - [x] **Study Notes** — QA-11, QA-12; **PASSES** the §3 acceptance bar
       (and supplies the control group that proves QA-05)
-- [ ] AI Chat
+- [x] **AI Chat** — QA-13; **PASSES** the §3 acceptance bar
+      (live-tested with the Message in a Bottle document, 2026-12-02)
 - [x] **Topics** — QA-01, QA-02, QA-04, QA-05, QA-06, QA-07, QA-09
 - [ ] Open / Library / Prompts — *partially touched:* QA-08, QA-10
       (reader context menu only; the tab itself is NOT walked)
