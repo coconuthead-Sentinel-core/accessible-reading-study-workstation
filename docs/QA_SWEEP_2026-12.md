@@ -770,6 +770,154 @@ well inside the ceiling. Same total work, four turns instead of one. The
 Recorded here rather than as a finding because the app is behaving
 correctly. The plan needed the correction, not the code.
 
+### Planner — PASS, the most-used surface in the app
+Walked 2026-12-02. One screenshot: week of Nov 30 – Dec 06, Wed 12-02
+highlighted as today, two tasks on Tue 12-01, the other six days empty.
+
+**Live store, read-only:**
+
+    rows=106   distinct days=47   done=52 (49%)
+
+**106 tasks across 47 distinct days over roughly six months.** By row
+count this is the most-used surface in Sentinel. Not a demo — a tool the
+owner lives in. Worth stating plainly in the completion report, because
+"does anyone actually use it" is the first question a stakeholder asks.
+
+**Verified passes:**
+
+- the rendered week matches the store exactly. Tue 12-01 holds `id=144`
+  and `id=146`; no rows exist for 11-30 or 12-02, and none are drawn.
+  `id=145` carries day `2026-11-29`, outside this week, and correctly
+  does not appear.
+- today's column highlighted on the correct date
+- Prev / Today / Next present
+- ☐ checkboxes render per task; 52 of 106 are checked in the store
+- **task text WRAPS** — six lines on `id=144` in the screenshot.
+  **SIXTH wrap control group for QA-05.**
+
+---
+
+### ✅ QA-04 CLOSED 2026-12-02 — the doubling is field overlap, not code
+The open question was whether the doubled phrases in goal-linked rows
+were dictation capture or a code echo. **It is neither.** The planner
+stores goal-linked tasks as `🎯 {goal title}: {step}`:
+
+    id=144  '🎯 Keep the home where it sits — written plan on the lot
+             rent: Ask the landlord for a written payment plan on the
+             lot rent'
+             └───── goal title ─────┘  └───── step text ─────┘
+
+The phrase repeats because the owner wrote overlapping wording into both
+the goal and its step. **The concatenation is correct.** The same shape
+appears across `id=43`, `97`, `98`, `99`, `100` and `137`–`143`, always
+with the colon exactly where the two fields meet.
+
+**The keyboard-only experiment logged against QA-04 is no longer needed
+and is withdrawn.** Second finding closed on this board, and this one
+closed by reading the store rather than by a fix.
+
+---
+
+### QA-18 · Planner · no duplicate guard on insert
+**Severity: MEDIUM — the first finding on this board with a DATA
+consequence rather than a display one**
+**Found:** 2026-12-02.
+
+    2026-07-26  x2  gap=09:08:01 -> 09:08:03   ← 2 seconds
+    2026-07-04  x3  gap=00:46:07 -> 00:47:25   ← 78 seconds
+
+Two identical titles on one day **two seconds apart** is a double-click
+on ✚, not a decision. Nothing rejects or warns about it, and the rows are
+now permanent in his planner.
+
+**Scoped honestly: one confirmed instance.** The 78-second triple is
+plausibly deliberate re-entry and is NOT counted as evidence. An earlier
+read of this table by eye suggested five duplicate pairs; running
+`GROUP BY day, title HAVING COUNT(*)>1` found two cases, one of which
+does not qualify. The query is the evidence; the eyeball was wrong.
+
+**Why it matters more than a cosmetic finding.** Every other open item on
+this board either hides information or draws a useless control. This one
+writes a row the owner did not ask for and cannot see is wrong.
+
+---
+
+### Planner — observed, not graded
+`id=51` stores `'pay rent'` with `minutes=1000`. The on-screen hint reads
+*add minutes like "Email (15m)"*; the owner entered 1000 meaning dollars.
+1,000 minutes is 16.7 hours. The field accepts any integer with no sanity
+bound. His entry, his data — recorded because an unbounded `minutes`
+column will eventually matter if anything ever sums it.
+
+`id=80` holds a ~2,000-character QA report pasted into a single task
+title. The field takes unbounded text. Not a defect; it shows the owner
+using the planner as a scratchpad, which the design permits.
+
+## FIX SCHEDULE — ordered by Eisenhower, costed in Pomodoro blocks
+**Authorised by the owner 2026-12-02**, in his words: *"Let's go ahead and
+put it on record that it should be fixed and a time set aside to address
+it… ordered according to the Eisenhower matrix… and then we're setting
+aside Pomodoro cycles and that gives us a schedule to follow."*
+
+**Nothing in this table is worked until the sweep closes.** Five areas
+remain. This is the plan, not the permission.
+
+A block is 25 minutes. Estimates include writing the test, not just the
+edit — a fix without a guard against its own return is not finished.
+
+### 🔥 Do Now — Urgent & Important · 8 blocks (~3.5 h with breaks)
+Things that lose data, mislead the reader, or fail a textbook check.
+
+| # | What | Blocks | Why urgent |
+|---|---|---|---|
+| QA-18 | duplicate guard on planner insert | 2 | **writes rows he did not ask for** |
+| QA-01 | `_prompt_inline` discards input silently | 2 | typed work vanishes with no warning |
+| QA-05 | Topics compose pane does not wrap | 1 | 6 control groups; one keyword |
+| QA-17 | Do Later subtitle names the wrong quadrant | 1 | **a professor would circle it**; one string |
+| QA-13 | prompt score survives the text it described | 1 | shows a number about text that is gone |
+| QA-09 | read-aloud walks off frame while speaking | 1 | he hit this live; accessibility |
+
+### 🗓 Scheduled — Important, Not Urgent · 4+ blocks, after decisions
+| # | What | Blocks | Blocked on |
+|---|---|---|---|
+| QA-07 | nested scrolling, four vertical bars | 3 | layout rework, needs a design pass |
+| QA-06 | no subtopic hierarchy | ? | **his decision** — `parent_id` or not |
+| — | `eliminate` vs "Do Later" key/label | 1 | **his decision**, Assistant-Notes §5 |
+
+### ⏳ Do Later — Not Urgent, Not Important · 6 blocks, one batch
+**Fix these as one sweep, not six patches.** Five of them are the same
+defect — *the app knows something and never says it* — and two are the
+same dead control. A single pass over the shell is cheaper than six.
+
+| # | What | Family |
+|---|---|---|
+| QA-03 | toolbar labels wider than controls | dead control |
+| QA-15 | horizontal scrollbar that cannot scroll | dead control |
+| QA-16 | preview computed to 36 chars, shows ~20 | knows / never says |
+| QA-08 | one-click path to Topics hidden in a menu | knows / never says |
+| QA-10 | "📌 Add to topic…" present, unfindable | knows / never says |
+| QA-11 | auto-title leaves a dangling separator | cosmetic |
+| QA-12 | two timestamps for one note, 46 min apart | cosmetic |
+
+### 👥 Delegate — Urgent, Not Important · the owner's 10 minutes
+| # | What | Who |
+|---|---|---|
+| QA-14 | does the harvested definition match the book? | **the owner** — only he has the .docx |
+
+### Closed
+QA-02 (fixed and field-verified, `b24d9d3`) · QA-04 (resolved by reading
+the store; no fix was needed)
+
+### Why this ordering holds
+The Do Now column is not "the hard ones." It is the six items where the
+app either destroys something, states something false, or fails a check a
+reviewer could make from the screen alone. The Do Later column is seven
+items that are **genuinely not urgent** — nothing breaks, nothing lies,
+and batching them is cheaper than sequencing them. That asymmetry is the
+finding of the sweep, not an accident of the table.
+
+---
+
 ## Areas still to walk
 
 - [x] **Study Notes** — QA-11, QA-12; **PASSES** the §3 acceptance bar
@@ -790,7 +938,8 @@ correctly. The plan needed the correction, not the code.
       computes and cannot show); FIFTH wrap control group
 - [x] **Matrix** — **PASSES** the §3 bar; QA-17 (a subtitle that
       names the wrong quadrant) — the owner's screenshots found it
-- [ ] Planner
+- [x] **Planner** — **PASSES** the §3 bar; QA-18 (no duplicate
+      guard on insert); **CLOSES QA-04**; most-used surface in the app
 - [ ] Card Grid
 - [ ] Review
 - [ ] Floating toolbar (Add / Save / Delete, Tour, Undock)

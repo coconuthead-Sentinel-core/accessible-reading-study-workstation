@@ -29,11 +29,16 @@ Section numbering below follows that clause.
 | Commentary | **PASS** | QA-15 (dead control, cosmetic) |
 | Journal | **PASS** | QA-16 (cosmetic) |
 | Matrix | **PASS** | QA-17 (**important** — textbook fidelity) |
+| Planner | **PASS** | QA-18 (**medium** — duplicate rows); closes QA-04 |
 | Open / Library / Prompts | partial | QA-08, QA-10 (reader menu only) |
 | Floating toolbar | partial | QA-03 |
-| Planner · Card Grid · Review | NOT WALKED | — |
+| Card Grid · Review | NOT WALKED | — |
 
-**Coverage: 7 of 12 areas fully walked, 7 passing. 17 findings (1 closed, 1 unconfirmed).**
+**Coverage: 8 of 12 areas fully walked, 8 passing. 18 findings (2 closed, 1 unconfirmed, 1 delegated to the owner).**
+
+A **fix schedule** now sits in `QA_SWEEP_2026-12.md`, ordered by
+Eisenhower quadrant and costed in Pomodoro blocks at the owner's
+instruction. Nothing is worked until the sweep closes.
 
 Automated verification independent of this sweep: **651 tests green, 1
 skipped**, across 56 test files (run 2026-12-01, build `8f60879`).
@@ -91,6 +96,9 @@ QA-07.
 - Dead controls found: **2** (QA-03, QA-15), both horizontal scrollbars
   on panes that cannot scroll horizontally. Enough to treat as a
   shell-wide pattern rather than two isolated patches.
+- **Planner usage: 106 tasks across 47 distinct days, 52 done (49%)**
+  over roughly six months — by row count the most-used surface in the
+  application. It answers the first question a stakeholder asks.
 - Matrix scoreboard: **`best: 26` computed live over 112 `matrix_task_log`
   rows** as MAX completions per day — an aggregate over real history,
   not a stored or decorative figure.
