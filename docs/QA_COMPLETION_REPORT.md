@@ -28,11 +28,12 @@ Section numbering below follows that clause.
 | Glossary | **PASS** | QA-14 (unconfirmed, owner's check) |
 | Commentary | **PASS** | QA-15 (dead control, cosmetic) |
 | Journal | **PASS** | QA-16 (cosmetic) |
+| Matrix | **PASS** | QA-17 (**important** — textbook fidelity) |
 | Open / Library / Prompts | partial | QA-08, QA-10 (reader menu only) |
 | Floating toolbar | partial | QA-03 |
-| Matrix · Planner · Card Grid · Review | NOT WALKED | — |
+| Planner · Card Grid · Review | NOT WALKED | — |
 
-**Coverage: 6 of 12 areas fully walked, 6 passing. 16 findings (1 closed, 1 unconfirmed).**
+**Coverage: 7 of 12 areas fully walked, 7 passing. 17 findings (1 closed, 1 unconfirmed).**
 
 Automated verification independent of this sweep: **651 tests green, 1
 skipped**, across 56 test files (run 2026-12-01, build `8f60879`).
@@ -90,6 +91,9 @@ QA-07.
 - Dead controls found: **2** (QA-03, QA-15), both horizontal scrollbars
   on panes that cannot scroll horizontally. Enough to treat as a
   shell-wide pattern rather than two isolated patches.
+- Matrix scoreboard: **`best: 26` computed live over 112 `matrix_task_log`
+  rows** as MAX completions per day — an aggregate over real history,
+  not a stored or decorative figure.
 - Glossary provenance: **3 of 3 terms carry a source document**
   (100%), recorded automatically by 🧠 Harvest rather than typed.
 - Local model ceiling: **~900 words in** per addressed card, **~380 words

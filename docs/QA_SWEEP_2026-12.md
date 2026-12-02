@@ -687,6 +687,89 @@ arrives afterwards, so an empty row is a legitimate intermediate state.
 Nothing prunes one that is never filled in. Recorded as behaviour so a
 later reader does not mistake it for corruption.
 
+### Priority Matrix — PASS, and the owner's screenshots beat the database
+Walked 2026-12-02. Four screenshots, one per quadrant: Do Now holding
+content, then Do Later, Delegate and Scheduled each empty.
+
+**Live rows, read-only, matching the screenshots exactly:**
+
+    do         rows=1  chars=1651
+    delegate   rows=1  chars=0
+    eliminate  rows=1  chars=0
+    schedule   rows=1  chars=0
+
+**Verified passes:**
+
+- all four quadrants render with their colour coding and grid positions
+- **the scoreboard is real, not decoration.** `🏆 best: 26` is computed
+  live as the maximum completions in any single day:
+
+      SELECT COALESCE(MAX(c),0) FROM (SELECT COUNT(*) AS c
+      FROM matrix_task_log GROUP BY substr(completed_at,1,10))
+
+  over **112 real log rows**. `today: 0` is honest — nothing checked off
+  yet today. The gamification is backed by his own history.
+- right-click → copy → paste into any quadrant, exercised live
+- ✚ Add line / − Remove line / ✓ Done line all present and reachable
+
+**An architectural fact recorded so nobody mistakes it for a gap.** Each
+quadrant is ONE row — a free-text pane, not a task table. There are no
+per-item records inside a quadrant; items become individual records in
+`matrix_task_log` only once checked off. That is why moving work from
+green to yellow is copy-and-paste rather than drag-and-drop, exactly as
+the owner described it. A design decision, deliberately made. Its one
+consequence: the app cannot answer "how many items are in Delegate."
+
+---
+
+### QA-17 · Matrix · the Do Later subtitle names the wrong quadrant
+**Severity: important — textbook fidelity, one string**
+**Found:** 2026-12-02 **by the owner's four screenshots.** Reading the
+database could not have found this. Only seeing the four subtitles side
+by side could.
+
+`sentinel_personal_development.py:27515`
+
+    ("do",        "🔥 Do Now",    "Urgent  &  Important",      ...)
+    ("eliminate", "⏳ Do Later",  "Lower priority / can wait", ...)
+    ("delegate",  "👥 Delegate",  "Urgent, Not Important",     ...)
+    ("schedule",  "🗓 Scheduled", "Important, Not Urgent",     ...)
+
+Three quadrants state their coordinate on the urgent/important grid. The
+fourth does not. Its missing coordinate is **"Not Urgent, Not
+Important."**
+
+**And it is worse than merely off-pattern.** *"Can wait"* is the
+definition of **Important, Not Urgent** — which is the Scheduled box,
+diagonally opposite. **The subtitle on box 4 describes box 3.** A reader
+checking this screen against Eisenhower or Covey finds two quadrants
+claiming the same ground and one grid position unlabelled.
+
+**This is separate from, and cleaner than, the open `eliminate` vs "Do
+Later" naming decision in Assistant-Notes §5.** Whatever that box ends up
+being called, its subtitle should state its grid coordinate the way the
+other three do. That holds under every option on the table, so it can be
+fixed without waiting for the naming decision.
+
+**One string. No logic, no schema, no key change.**
+
+---
+
+### A scope correction, not a defect — the four-box fill plan
+The owner's stated plan: *"You give it around 800 words. It can give you
+around 200 words to put in each one of these boxes."*
+
+200 words × 4 boxes = **800 words of output**. The measured ceiling is
+**~380 words out** (`num_predict=512`, §7.4.5). The plan does not fit in
+one request; the model will truncate around the second box.
+
+**It fits as four requests** — one quadrant at a time, ~200 words each,
+well inside the ceiling. Same total work, four turns instead of one. The
+800-word input figure is fine; it is the output side that does not fit.
+
+Recorded here rather than as a finding because the app is behaving
+correctly. The plan needed the correction, not the code.
+
 ## Areas still to walk
 
 - [x] **Study Notes** — QA-11, QA-12; **PASSES** the §3 acceptance bar
@@ -705,7 +788,8 @@ later reader does not mistake it for corruption.
       horizontal scrollbar); supplies a FOURTH wrap control group
 - [x] **Journal** — **PASSES** the §3 bar; QA-16 (a preview it
       computes and cannot show); FIFTH wrap control group
-- [ ] Matrix
+- [x] **Matrix** — **PASSES** the §3 bar; QA-17 (a subtitle that
+      names the wrong quadrant) — the owner's screenshots found it
 - [ ] Planner
 - [ ] Card Grid
 - [ ] Review
