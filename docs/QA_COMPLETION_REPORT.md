@@ -25,11 +25,12 @@ Section numbering below follows that clause.
 | Topics | WALKED | QA-01, 02, 04, 05, 06, 07, 09 |
 | Study Notes | **PASS** | QA-11, QA-12 (both cosmetic) |
 | AI Chat | **PASS** | QA-13 |
+| Glossary | **PASS** | QA-14 (unconfirmed, owner's check) |
 | Open / Library / Prompts | partial | QA-08, QA-10 (reader menu only) |
 | Floating toolbar | partial | QA-03 |
-| Glossary · Commentary · Journal · Matrix · Planner · Card Grid · Review | NOT WALKED | — |
+| Commentary · Journal · Matrix · Planner · Card Grid · Review | NOT WALKED | — |
 
-**Coverage: 3 of 12 areas fully walked. 13 findings.**
+**Coverage: 4 of 12 areas fully walked, 4 passing. 14 findings (1 closed, 1 unconfirmed).**
 
 Automated verification independent of this sweep: **651 tests green, 1
 skipped**, across 56 test files (run 2026-12-01, build `8f60879`).
@@ -80,7 +81,11 @@ QA-07.
 - Overflow ceiling, Topics compose pane: **one and a half sentences** at
   the tester's real window size — measured, not estimated.
 - Wrap convention across the shell: **33 panes `wrap=tk.WORD`, 1
-  `wrap=tk.NONE`.**
+  `wrap=tk.NONE`.** Three sibling panes — Study Notes, AI Chat,
+  Glossary — observed wrapping live, isolating the one outlier against
+  both the count and the behaviour.
+- Glossary provenance: **3 of 3 terms carry a source document**
+  (100%), recorded automatically by 🧠 Harvest rather than typed.
 - Local model ceiling: **~900 words in** per addressed card, **~380 words
   out** (`num_predict=512`). Output truncation observed at that ceiling.
 - Retrieval accuracy, graded: **16/20 (80%)**, must-pass group 10/10,
