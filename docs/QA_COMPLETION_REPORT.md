@@ -35,7 +35,7 @@ Section numbering below follows that clause.
 | Floating toolbar | partial | QA-03 |
 | Review | NOT WALKED | — |
 
-**Coverage: 9 of 12 areas fully walked, 9 passing. 22 findings (2 closed, 1 unconfirmed, 1 unmeasured, 1 delegated to the owner).**
+**Coverage: 9 of 12 areas fully walked, 9 passing. 23 findings (2 closed, 1 unconfirmed, 1 unmeasured, 1 delegated to the owner).**
 
 A **fix schedule** now sits in `QA_SWEEP_2026-12.md`, ordered by
 Eisenhower quadrant and costed in Pomodoro blocks at the owner's
@@ -65,7 +65,9 @@ skipped**, across 56 test files (run 2026-12-01, build `8f60879`).
 a single signature. Sorted by mechanism —
 
 - *the app knows something and never says it*: QA-01, QA-08, QA-10,
-  QA-13, QA-16 — **5 instances across 5 areas, the dominant class**
+  QA-13, QA-16, QA-23 — **6 instances, the dominant class by far.**
+  QA-23 is the costliest: the owner proposed DELETING a working
+  feature because it declined silently.
 - *information exists and cannot be seen*: QA-02, QA-03, QA-05, QA-09
 - structural: QA-06, QA-07 · cosmetic: QA-11, QA-12 · unconfirmed: QA-04
 

@@ -875,6 +875,7 @@ Things that lose data, mislead the reader, or fail a textbook check.
 | QA-05 | Topics compose pane does not wrap | 1 | 6 control groups; one keyword |
 | QA-17 | Do Later subtitle names the wrong quadrant | 1 | **a professor would circle it**; one string |
 | QA-13 | prompt score survives the text it described | 1 | shows a number about text that is gone |
+| **QA-23** | **Open says nothing when the book is already filed** | **1** | **silent decline; nearly cost a working feature** |
 | QA-09 | read-aloud walks off frame while speaking | 1 | he hit this live; accessibility |
 | **QA-22** | **active-tab colour IS the Open button's colour** | **2** | **WCAG 1.4.1 LEVEL A — the floor, not the target** |
 
@@ -1170,6 +1171,89 @@ needs a NON-COLOUR indicator — a bottom border, a leading marker glyph,
 or a weight change — and Open needs a constant that is not the active
 colour. Repainting Open a different blue fixes the collision and leaves
 the Level A failure untouched. **Both halves, or neither.**
+
+### QA-23 · Open · a silent decline that nearly cost a working feature
+**Severity: important — a silent decline, per `shop-defect-laws`**
+**Found:** 2026-12-02. **The owner reported it as "those files don't go
+anywhere — can we delete this button?"** He was wrong about the cause and
+right to report it, and asking before acting is the only reason a working
+feature still exists.
+
+**What he saw.** Clicked 📂 Open, picked a document from `Desktop › Books`,
+and nothing visible happened. No new Library entry, no message. He
+concluded Open was a dead end and proposed removing it.
+
+**What the code does.**
+
+    DEFAULT_BOOKS_DIR = r"C:\Users\sbrya\OneDrive\Desktop\Books"
+    LIBRARY_DIR       = DEFAULT_BOOKS_DIR      # the SAME directory
+
+    # _ensure_book_in_library, line 2957:
+    # Already inside the Library? Nothing to copy.
+    if abspath.lower().startswith(lib_abs.lower() + os.sep):
+        return path
+
+**The Library IS the Books folder.** His file picker opened at
+`Desktop › Books`, so every file he could see was already in the Library.
+The function checked, found it present, and correctly returned early.
+**There was nothing to add. The feature worked exactly as designed.**
+
+**The actual defect is the silence.** The confirmation lives inside the
+copy branch only:
+
+    shutil.copy2(path, dest)
+    ...
+    self.set_status(f"📚 Added to Library: {title}")
+
+The early return emits nothing. `_refresh_library_list()` additionally
+runs only when the Library window is already open. So on the
+already-present path the application knows "this is already in your
+Library" and says nothing whatsoever.
+
+**Sixth instance of *the app knows something and never says it*** — and
+`shop-defect-laws` states the rule outright: **a silent decline is a
+defect.** This is the textbook case.
+
+**Fix: one `else`.** `set_status("📚 Already in your Library")` on the
+early-return path. No logic change, no schema, no new control.
+
+---
+
+### DECISION RECORDED — the 📂 Open button is NOT deleted
+The owner asked whether QA testing could justify omitting the control.
+**It cannot, and the opposite is true.** `open_file` is the ONLY path that
+copies an **external** book into the Library. Everything reachable from
+the Library window is already inside `LIBRARY_DIR`; a book living anywhere
+else on the machine can enter the collection only through this button.
+
+**Deleting it would have removed the single import path into the Library**
+while leaving the real defect — the silence — untouched. The symptom and
+the cause pointed at different controls.
+
+**This is the sweep's best argument for its own discipline.** A
+fix-as-you-go session would plausibly have deleted a working feature on a
+confident and wrong diagnosis. He reported the symptom and asked rather
+than acting, which is precisely what `shop-defect-laws` asks for: *read
+the breadcrumbs before diagnosing.*
+
+---
+
+### One observation still open on this area
+Whether `_load_book(path)` placed the document's text into the reading
+pane is **not determinable from the screenshots.** It runs on both
+branches, so the text should have appeared. If it did, QA-23 is the whole
+story and the feature is merely silent. **If the reading pane stayed
+blank, there is a second and more serious defect underneath**, and the
+owner is the only one who can say which.
+
+**Not graded until he answers.** An unverified second defect is not
+entered on this board.
+
+### Not a defect — OneDrive sync state
+`preview_ISO+IEC+IEEE+29119-3-2013.pdf` displays blue circular arrows
+where sibling files display green checks. **That is OneDrive's
+sync-pending marker, not an application state.** Recorded so a later
+reader does not chase it.
 
 ### QA-21 · Button target size — NOT MEASURED
 **Severity: unknown. Deliberately ungraded.**
