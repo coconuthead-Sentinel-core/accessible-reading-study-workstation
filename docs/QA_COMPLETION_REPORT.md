@@ -32,11 +32,12 @@ Section numbering below follows that clause.
 | Planner | **PASS** | QA-18 (**medium** — duplicate rows); closes QA-04 |
 | Card Grid | **PASS** | QA-19 (**important** — GREEN means two things) |
 | Library | **PASS** | none — confirms QA-23 as silence-only |
-| Open / Prompts | partial | QA-08, QA-10, QA-23 |
+| Prompt Library | **PASS** | none |
+| Open (reader menu) | partial | QA-08, QA-10, QA-23 |
 | Floating toolbar | partial | QA-03 |
 | Review | NOT WALKED | — |
 
-**Coverage: 10 of 12 areas fully walked, 10 passing. 23 findings (2 closed, 1 unconfirmed, 1 unmeasured, 1 delegated to the owner).**
+**Coverage: 11 of 12 areas fully walked, 11 passing. 23 findings (2 closed, 1 unconfirmed, 1 unmeasured, 1 delegated to the owner).**
 
 A **fix schedule** now sits in `QA_SWEEP_2026-12.md`, ordered by
 Eisenhower quadrant and costed in Pomodoro blocks at the owner's

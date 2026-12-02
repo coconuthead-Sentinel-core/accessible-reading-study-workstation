@@ -1354,6 +1354,117 @@ be fixed as a LAYOUT CONVENTION for list panes — a minimum row count and
 a horizontal strategy — rather than as individual patches.** That is the
 batch's design brief, recorded now while the evidence is fresh.
 
+### Prompt Library — PASS, no new findings
+Walked 2026-12-02. Six screenshots: the empty form, the prompt pasted in,
+the model's reply pasted into Response, then the saved entry appearing in
+the left-hand list.
+
+**Verified passes:**
+
+- empty-state form renders with all three fields and the action row
+- Title / Prompt / Response all accept and retain pasted text
+- **all three fields are REQUIRED** before an entry records
+  (`checks = (("Title", title), ("Prompt", prompt), ("Response", response))`),
+  so an untitled or half-filled entry cannot be saved. Good design,
+  recorded as a pass.
+- ➕ Add records; the entry then appears in the left list
+- the floating toolbar docks here and its 💾 Save reaches this pane — note
+  the source comment at `_prompt_lib_save_from_toolbar`: *"owner QA find
+  2026-07-20: Save was missing from the dispatch chain, so edits never
+  committed."* **A previous owner QA find, fixed, and still holding.**
+
+---
+
+### ANSWERED — are the three bottom buttons redundant with the toolbar?
+The owner asked whether the bottom row could be dropped, given the
+toolbar already carries the green/yellow/red traffic light.
+
+**One of the three IS a true duplicate. The other two are not.**
+
+    _mk("➕ Add",             self._prompt_lib_record_entry,  ACCENT_GREEN)
+    _mk("+ New",              self._prompt_lib_new,           ACCENT_CYAN)
+    _mk("📋 Paste → Response", self._prompt_lib_paste_response, ACCENT_AMBER)
+
+    def _prompt_lib_add_from_toolbar(self):
+        self._prompt_lib_record_entry()      # the SAME function
+
+- **➕ Add** — genuinely duplicates the toolbar ✚: same function, same
+  validation.
+- **+ New** — `_prompt_lib_new` CLEARS the form for a fresh entry. The
+  toolbar ✚ RECORDS. Opposite jobs; no toolbar equivalent exists.
+- **📋 Paste → Response** — appends the clipboard into the Response box
+  specifically. The toolbar has nothing comparable, and this is the
+  owner's single most-repeated action: every session ends with the
+  model's reply going into that box.
+
+**Verdict: keep all three, including the duplicate.** The toolbar carries
+an **Undock** control. Undocked or moved, the bottom ➕ Add becomes the
+only way to record an entry — it is a local control sitting beneath the
+form it acts on, with a real fallback role.
+
+**And the distinction that matters for the fix schedule: a DUPLICATE PATH
+IS NOT A DEAD CONTROL.** QA-03 and QA-15 are controls that do nothing.
+This is a control that does the same thing twice. Redundancy beside the
+form is a design choice; a scrollbar that cannot scroll is a mistake.
+**The argument against the dead controls must not be used to delete this
+one.**
+
+---
+
+### A defect NOT logged, because checking dissolved it
+The Title field in image 5 reads `# Study Workflow Playbook — living in
+the house`, Markdown hash and all, and the left-hand list carries the
+`#` through. That reads exactly like an auto-title that forgot to strip
+heading syntax — the same shape as QA-11.
+
+**There is no auto-title.** `title = (self._prompt_lib_title_var.get() or
+"").strip()` reads the field, and the field is required. **The owner
+pasted the hash himself.** His data, not a defect.
+
+**Third time on this board that reading one line further dissolved a
+finding**, and the second time in two areas that the owner's own question
+led there. Logged so the sweep's hit rate is honest about its misses.
+
+---
+
+### The honesty preamble fired live — and the FSRS fabrication REPRODUCED
+The response the owner pasted carries, in one screen, both the warning
+and the failure it predicts.
+
+**The preamble, working as designed:**
+
+> BE CAREFUL — … I can sound confident and still be wrong, and you
+> cannot tell which from the answer.
+> WHY: Wei et al. (2022) found smaller models produce "fluent but
+> illogical" reasoning.
+
+**Eight lines later, in the same reply:**
+
+> PRACTICE: Reviewing FSRS decks **(Feynman Style Questions)**
+
+FSRS is the **Free Spaced Repetition Scheduler**. "Feynman Style
+Questions" is invented — and it is the **same fabrication recorded
+earlier in this project, now reproduced on a second run.** It even lifted
+"Feynman" from step 7 of the owner's own playbook and welded it to the
+wrong acronym, which is exactly the shape of a fluent-but-illogical
+completion.
+
+**This belongs in `MESSAGE_IN_A_BOTTLE.md`, not on this board.** The
+application behaved correctly: it grounded the model on his document,
+delivered the whole playbook, and printed the warning first. The model is
+the limit, not the code.
+
+**A reproducible fabrication is worth more than a one-off.** Twice on the
+same acronym makes it a known, documentable limitation rather than an
+anecdote — and the owner now has a screenshot in which the warning and
+the error sit eight lines apart.
+
+### Observed, not graded — the doubled speaker label
+The reply opens `Sentinel:` twice. Most likely the model echoing its own
+speaker label into its first line rather than a rendering fault, since
+the preamble above it prints once. **Not entered as a defect without a
+clean reproduction.**
+
 ### QA-21 · Button target size — NOT MEASURED
 **Severity: unknown. Deliberately ungraded.**
 WCAG 2.2 **2.5.8 Target Size (Minimum)** is 24×24 CSS px at AA;
