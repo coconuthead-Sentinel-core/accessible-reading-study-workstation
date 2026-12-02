@@ -46,8 +46,16 @@ A **fix schedule** now sits in `QA_SWEEP_2026-12.md`, ordered by
 Eisenhower quadrant and costed in Pomodoro blocks at the owner's
 instruction. Nothing is worked until the sweep closes.
 
-Automated verification independent of this sweep: **651 tests green, 1
-skipped**, across 56 test files (run 2026-12-01, build `8f60879`).
+Automated verification independent of this sweep: **636 passed, 15
+skipped — 651 collected**, across 56 test files.
+**Re-run 2026-12-02 at sweep close on build `a39d1b2`: same result.**
+
+*Correction, 2026-12-02.* This line previously read "651 tests green, 1
+skipped," which overstated the pass count by 15 and implied 652 tests
+exist. 651 is the COLLECTED total; 636 of them pass and 15 are skipped.
+Caught by re-running the suite at sweep close rather than quoting the
+earlier figure. **A report that will be shown to a college counsellor or
+an employer does not get to round in its own favour.**
 
 ## 7.4.2 Deviations from planned testing
 
