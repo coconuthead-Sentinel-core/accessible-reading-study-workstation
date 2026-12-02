@@ -468,6 +468,76 @@ faithfully. The rule it earned lives in `docs/MESSAGE_IN_A_BOTTLE.md`.
 Keeping those separate is the point: a sweep that blames the app for the
 model's mistakes cannot be trusted on the app.
 
+### Glossary — PASS, and the cleanest area on this board
+Walked 2026-12-02. The owner selected each of the three terms in turn and
+screenshotted each result, rather than checking one and assuming the
+rest. That is the correct method and it is worth saying so.
+
+**Provenance, read from the live database:**
+
+    term 'final result' · 'journal' · 'Success'
+    source = '🧠 Harvested from 7_Strategies_for_Wealth___Ha00001 (1) (1).docx'
+    created = 2026-12-01T11:51:04   (all three, one operation)
+
+He did not type these. **🧠 Harvest read a .docx out of his Library,
+extracted three term/definition pairs, and filed each with the document
+it came from.** That is step 4 of the playbook in
+`MESSAGE_IN_A_BOTTLE.md`, working end to end on real material.
+
+**Verified passes:**
+
+- all three terms selectable, each showing its own correct definition
+- **definitions WRAP** — two lines on `journal`, three on `Success`
+- **case-insensitive ordering**, `term TEXT NOT NULL COLLATE NOCASE
+  UNIQUE`. Proof it is working rather than coincidence: the list renders
+  `final result · journal · Success`, whereas a case-SENSITIVE ASCII sort
+  would place `Success` first (S=83 < f=102). The collation is doing real
+  work in the screenshot.
+- **provenance recorded per term** — the strongest feature in this area.
+  Three weeks on, "where did this definition come from?" is answerable
+  from the row itself. Most glossaries cannot do that.
+- term count accurate (3 terms, 3 rendered)
+
+**THIRD wrap control group for QA-05.** Study Notes wraps, AI Chat wraps,
+Glossary wraps. Only the Topics compose pane does not. The outlier is now
+isolated against three siblings and a 33-to-1 convention count.
+
+---
+
+### QA-14 · Glossary · one harvested definition may not match its term
+**Severity: UNCONFIRMED — do not change anything on this**
+**Found:** 2026-12-02.
+
+    'final result' → "A clear visual presentation of the tasks before you."
+
+That does not read as a definition of "final result". The `Success` entry,
+by contrast, reads as genuine Jim Rohn ("from lethargy to exercise, from
+candy to fruit, from spending to investing"), so the extractor is not
+simply producing noise.
+
+**Cannot be settled from here** — the scribe does not have the source
+document and will not guess at a book's contents. **The test belongs to
+the owner:** open
+`7_Strategies_for_Wealth___Ha00001 (1) (1).docx`, search for "final
+result", and compare the passage with the harvested definition. If they
+disagree, this becomes a real defect in the extraction logic and is
+re-graded. If they agree, the book simply uses the phrase in an unusual
+place and nothing is wrong.
+
+**Not graded as a defect until that check is done.** An extractor accused
+on a hunch is worse than one left alone.
+
+---
+
+### Glossary — tested gaps, recorded so the PASS is honest
+Not failures. Simply not exercised, and the pass is scoped accordingly:
+
+- **the Search box** — present in every screenshot, never typed into
+- editing or deleting an existing term
+- **harvest yield** — three terms from an entire book. Unknown whether
+  that is the expected number or whether extraction stopped early. Worth
+  one comparison run against a second document before trusting the yield.
+
 ## Areas still to walk
 
 - [x] **Study Notes** — QA-11, QA-12; **PASSES** the §3 acceptance bar
@@ -480,7 +550,8 @@ model's mistakes cannot be trusted on the app.
       three of them HIGH. Re-tested in the field on `b24d9d3` 2026-12-02.
 - [ ] Open / Library / Prompts — *partially touched:* QA-08, QA-10
       (reader context menu only; the tab itself is NOT walked)
-- [ ] Glossary
+- [x] **Glossary** — **PASSES** the §3 bar; QA-14 (one unverified
+      extraction); supplies a THIRD wrap control group for QA-05
 - [ ] Commentary
 - [ ] Journal
 - [ ] Matrix
