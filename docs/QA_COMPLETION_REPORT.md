@@ -404,3 +404,30 @@ Entry rule applies: hash or it does not appear.
 **Update protocol:** this report is revised at the close of every area
 walked. Supersedes nothing; the board (`QA_SWEEP_2026-12.md`) remains the
 detailed register and this report remains the summary.
+
+---
+
+## Session close — 2026-12-03
+
+**Shop shut down under `docs/wiki/Shop-Shutdown-Procedure.md`**, written
+this session because none existed. All eight steps run and recorded.
+
+**Final figure: 806 passed, 15 skipped** (from 636 at the start of the
+fix phase). The skip count did not move once across eight blocks, which
+is the figure that matters — a fix that converts a passing test into a
+skipped one reads as "still green" and is not.
+
+**Pseudocode for every algorithm these fixes introduced is on file** at
+`docs/PSEUDOCODE_2026-12-03_QA_FIXES.md`, with a readable copy outside
+the repository in `Claude AI\Portfolio\boards\`. It is labelled in its
+own header as **documentation, not design** — these nine fixes were
+written against a finding board, not against a blueprint, and
+`classroom-code` requires pseudocode *before* code. Recording it as a
+blueprint after the fact would be the paperwork mismatch this shop
+grades as a failure.
+
+**Tomorrow's first move, and whose it is:** the shop has no codeable work
+left on this sweep. The next move is the tester's — a single pass with
+the application open, settling QA-21 (real button heights), QA-07 (the
+outer canvas), and five field confirmations. **No new code is scheduled
+and no batch is queued.**

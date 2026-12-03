@@ -738,3 +738,17 @@
   added later, which is a maintenance property rather than an
   accessibility one, though it surfaced as an accessibility defect every
   time.
+
+- **2026-12-03 (third entry) — the shutdown procedure, written because a
+  session ended without one.** The shop had eight steps' worth of
+  closing discipline and none of it on paper; it was written down at the
+  proprietor's instruction and run the same night. The rule it encodes:
+  *a worktree commit is not delivery, and a green suite is not a backup
+  — work has landed when it is in the folder the icon launches, pushed
+  off-machine, and written down where tomorrow will look.* For the paper:
+  this is the same failure mode as the defect class the sweep found, one
+  layer up. The December board's dominant finding was *the app knows
+  something and never says it*; a session that finishes work and does not
+  record where it finished is the human instance of exactly that, and it
+  was fixed the same way — by making the program (here, a checklist) say
+  it rather than relying on anyone to remember.
