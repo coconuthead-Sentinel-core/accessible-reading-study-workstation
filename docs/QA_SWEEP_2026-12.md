@@ -915,6 +915,92 @@ written for this batch must skip comments or it fails forever.**
 passed, 15 skipped — 636 + 7 new = 643, with the skip count unchanged.
 No regression.
 
+#### Block 2 — CLOSED 2026-12-03 · QA-18, QA-23 · 3 blocks estimated
+Both are *the app knows something and never says it*. Both turned out
+larger than the board had them costed, and in both cases **the board's
+own prescription was wrong because it was written from reading one
+function instead of the call chain.** That is the finding of this block.
+
+**QA-18 — the planner had SIX insert sites, not one.**
+The board costed this as "add a duplicate guard". Reading the file found
+`INSERT INTO planner_tasks` at six places: the bills panel's *To planner*,
+the Planner's own ✚, the Goals *Add to calendar*, the guided flow's carry,
+the master-task scheduler, and the appointment maker.
+
+**One of the six already had the guard** — the flow carry, which called
+`lyceum.flow_carry.is_duplicate_task`, a pure kernel with six of its own
+unit tests in `tests/test_flow_carry.py`. So the rule was not missing. It
+was written, tested, documented *"the carry must never double a day"* —
+and five callers did not use it. A guard added only at the ✚ button would
+have left four other buttons able to reproduce the owner's duplicate
+rows.
+
+The fix is one new method, `_planner_insert_task(dstr, title, minutes)`,
+and all six sites now route through it. It returns `(rowid, status)` with
+status `"added"` / `"duplicate"` / `"empty"` rather than a bool, because
+*already there* and *nothing to add* need different sentences, and a
+silent decline is a defect (shop law 3). Every caller now says which
+happened.
+
+Two call sites needed more than a swap:
+- **The appointment maker** stores `appointments.planner_id`. A refused
+  insert would have left the appointment pointing at nothing, so on a
+  duplicate it now looks up and links the planner row that is already
+  there. The appointment is still created; only the second identical
+  planner line is refused.
+- **The master-task scheduler** still marks the task `scheduled` on a
+  duplicate. The day genuinely does hold that task, which is what the
+  status column records — only the doubled planner row is refused.
+
+**QA-23 — the prescribed fix would not have worked, and the copy branch
+was silent too.**
+The board said: *"Fix: one `else`. `set_status("📚 Already in your
+Library")` on the early-return path."* Reading the caller showed why that
+fails. `open_file` runs `_ensure_book_in_library`, then immediately
+`_load_book`, which ends with its own
+`set_status("Loaded: … — N words. …")`. **Any message set during filing is
+overwritten before it can be read.**
+
+Which also means the `"📚 Added to Library: {title}"` confirmation that
+already existed on the copy branch **has never actually been visible
+either.** QA-23 was recorded as one silent branch. It was both of them.
+The board said *"The confirmation lives inside the copy branch only"* —
+true of the source, false of the screen.
+
+So the outcome leaves the function as data: `_ensure_book_in_library` now
+returns `(path, note)`, `_load_book` takes an optional `filing_note=""`
+and folds it into the final status, and `open_file` passes it through. The
+note is also shown when the text fails to load — the book *was* filed,
+and that is a separate fact from whether it opened. The three other
+`_load_book` callers are untouched by the default.
+
+**A static gate can pin the wrong thing.** `tests/test_wheel_area_buttons.py`
+asserted that `_build_goals_panel` imports `is_duplicate_task`. Moving the
+check into the shared helper broke that assertion — correctly, by its
+letter. The requirement it defends is *"the carry must not double a
+day"*, not *"the goals panel imports that one name"*, so it was
+**re-pointed to assert the panel writes through `_planner_insert_task`,
+never relaxed or deleted.** A gate that encodes a location instead of a
+requirement will fight the next correct refactor.
+
+**Second confirmation of the comment-scanning trap**, and worse than
+Block 1's. The QA-23 gate *"filing never announces from inside"* failed
+against the fix's own **docstring**, which quotes the `set_status` call it
+had to stop making. Skipping `#` lines does not help with a docstring.
+That gate now walks the **AST** and asks whether the function contains a
+real `self.set_status(...)` call node — a parse tree cannot see prose at
+all. **Rule for this batch: a gate that asks "does this code CALL x"
+parses; only a gate asking "does this literal appear" may scan text.**
+
+**Honest limit on this block's coverage.** No test in this repo imports
+the Tk shell, so `_planner_insert_task`'s wiring — that it hands the
+day's titles to the kernel and returns the right status — is verified by
+static gate only. The *decision* it delegates is covered behaviourally by
+the six existing `is_duplicate_task` tests. The glue is not executed by
+any test. Recorded rather than papered over.
+
+**Suite:** 651 passed, 15 skipped (643 + 8 new).
+
 ### 🔥 Do Now — Urgent & Important · 8 blocks (~3.5 h with breaks)
 Things that lose data, mislead the reader, or fail a textbook check.
 

@@ -136,11 +136,22 @@ class WheelAreaButtonGateTest(unittest.TestCase):
                     if isinstance(sub, ast.ImportFrom) \
                             and sub.module == "lyceum.flow_carry":
                         carried_names |= {a.name for a in sub.names}
-        for needed in ("next_action", "planner_task_title",
-                       "is_duplicate_task"):
+        for needed in ("next_action", "planner_task_title"):
             self.assertIn(needed, carried_names,
                           f"Phase B/C regressed — {needed} no longer "
                           "imported by the goals panel")
+        # QA-18 (2026-12-03): `is_duplicate_task` used to be asserted
+        # here too. The carry path was the ONLY one of six planner insert
+        # sites that deduped; the check now lives in
+        # _planner_insert_task so the other five get it as well. The
+        # requirement this gate defends is "the carry must not double a
+        # day", not "the goals panel imports that one name" — so it is
+        # re-pointed, never relaxed. The dedupe itself is still asserted,
+        # one layer down.
+        self.assertIn("_planner_insert_task", goals,
+                      "Phase C regressed — the goals panel no longer "
+                      "writes through the guarded planner insert, so a "
+                      "re-saved goal can double today's list")
         briefing_names = set()
         for node in ast.walk(_app_tree()):
             if isinstance(node, ast.FunctionDef) \

@@ -2940,8 +2940,11 @@ class BookReader:
             return
         # Keep a copy in the Library (named by the book's title) so opened
         # books accumulate there, then load that copy.
-        path = self._ensure_book_in_library(path)
-        self._load_book(path)
+        # QA-23: the filing outcome comes back as a note and is handed to
+        # _load_book, which shows it in the final status. Announcing it
+        # here instead would be overwritten by the load.
+        path, _filing_note = self._ensure_book_in_library(path)
+        self._load_book(path, filing_note=_filing_note)
         try:
             if (self._library_win is not None
                     and self._library_win.winfo_exists()):
@@ -2949,23 +2952,48 @@ class BookReader:
         except Exception:
             pass
 
-    def _ensure_book_in_library(self, path: str) -> str:
+    def _ensure_book_in_library(self, path: str) -> tuple[str, str]:
         """Keep a copy of an opened book in the Library folder, named by the
         book's title, so the Library accumulates everything you read.
 
-        Returns the path to actually load: the Library copy if we stored one,
-        else the original. Never raises — if the copy fails, the book still
-        opens from its original location.
+        Returns ``(path_to_load, note)``. ``path_to_load`` is the Library
+        copy if we stored one, else the original. ``note`` is a short line
+        for the caller to SHOW — "" only when there is genuinely nothing
+        to report.
+
+        Never raises — if the copy fails, the book still opens from its
+        original location.
+
+        QA-23 (2026-12-03). The owner clicked 📂 Open, picked a file from
+        Desktop › Books, saw nothing happen, and reasonably concluded the
+        button was a dead end -- he asked whether to delete it. The
+        button was working. LIBRARY_DIR *is* that Books folder, so every
+        file the picker showed him was already filed; this function
+        checked, found it present, and returned early with nothing to
+        copy and nothing to say. A silent decline is a defect (shop law
+        3), and the real one nearly cost the ONLY path that imports an
+        external book into the Library.
+
+        Why this returns a note instead of calling set_status itself,
+        which is what the sweep board originally prescribed: the caller
+        runs `_load_book` immediately afterwards, and that ends with its
+        own `set_status("Loaded: …")`. A message set in here is
+        overwritten before it can be read -- which is also why the
+        "📚 Added to Library" confirmation on the COPY path has never
+        actually been visible either. The silence was on both branches,
+        not just the early return. The announcement has to happen after
+        the load, so the outcome travels out of here as data.
         """
         try:
             if not os.path.isfile(path):
-                return path
+                return path, ""
             abspath = os.path.abspath(path)
             lib_abs = os.path.abspath(LIBRARY_DIR)
-            # Already inside the Library? Nothing to copy.
+            # Already inside the Library? Nothing to copy -- but say so.
             if (abspath.lower() == lib_abs.lower()
                     or abspath.lower().startswith(lib_abs.lower() + os.sep)):
-                return path
+                return path, ("📚 Already in your Library — opened in "
+                              "place, no second copy made.")
             os.makedirs(LIBRARY_DIR, exist_ok=True)
             ext = os.path.splitext(path)[1]
             title = Path(path).stem.strip() or "Untitled book"
@@ -2978,12 +3006,14 @@ class BookReader:
                 # reuse it rather than making duplicates.
                 try:
                     if os.path.samefile(dest, path):
-                        return dest
+                        return dest, ("📚 Already in your Library — "
+                                      "opened the filed copy.")
                 except OSError:
                     pass
                 try:
                     if os.path.getsize(dest) == os.path.getsize(path):
-                        return dest
+                        return dest, (f"📚 “{title}” is already in your "
+                                      "Library — opened that copy.")
                 except OSError:
                     pass
                 # A different book already owns this title — pick a free name.
@@ -3006,17 +3036,27 @@ class BookReader:
                 })
             except Exception:
                 pass
-            self.set_status(f"📚 Added to Library: {title}")
-            return dest
+            # QA-23: this set_status() used to live here and was wiped by
+            # _load_book's own status a moment later. The message now
+            # travels out as the note and is shown after the load.
+            return dest, f"📚 Added to Library: {title}"
         except Exception as e:
             print(f"[book_reader] could not store book in library: {e}",
                   file=sys.stderr)
-            return path
+            return path, ""
 
-    def _load_book(self, path: str) -> None:
+    def _load_book(self, path: str, filing_note: str = "") -> None:
         """Extract text from `path` and place it in the reading area.
         Shared by the file-picker (Open), the Library window, and any
-        other future loader."""
+        other future loader.
+
+        `filing_note` (QA-23) is an optional line about what filing the
+        book did or did not do. It is appended to the final status, which
+        is the only place a message about this book survives -- this
+        method's own set_status() calls overwrite anything the caller set
+        beforehand. Defaults to "" so the three other callers are
+        unaffected.
+        """
         # The reader surface is hidden by design (removed from the UI;
         # built off-screen so the text_area machinery stays alive), so
         # only the workspace itself is opened here. The old code also
@@ -3039,11 +3079,17 @@ class BookReader:
             self._render_persisted_highlights()
             self._populate_chapter_list(path, chapters)
             words = len(text.split())
-            self.set_status(f"Loaded: {os.path.basename(path)} — {words:,} words. "
+            _note = f" {filing_note}" if filing_note else ""
+            self.set_status(f"Loaded: {os.path.basename(path)} — {words:,} words."
+                            f"{_note} "
                             "Click 🔊 Read aloud or select text and 💾 Save.")
         except Exception as e:
             messagebox.showerror("Could not read file", f"{e}\n\nFile: {path}")
-            self.set_status("Error loading file.")
+            # QA-23: the filing outcome still gets said even when the
+            # text could not be read -- the book WAS filed, and that is
+            # separate from whether it opened.
+            self.set_status("Error loading file."
+                            + (f" {filing_note}" if filing_note else ""))
 
     # ---- Paste text from clipboard --------------------------------------
     def paste_text(self) -> None:
@@ -7715,17 +7761,15 @@ class BookReader:
                 return
             dstr = date.today().isoformat()
             title = f"💸 Pay {name}" + (f" (${cents / 100:,.2f})" if cents else "")
-            now = datetime.now().isoformat()
             try:
-                nxt = self._db_query(
-                    "SELECT COALESCE(MAX(sort_order),-1)+1 FROM planner_tasks "
-                    "WHERE day=?", (dstr,))[0][0]
-                self._db_exec(
-                    "INSERT INTO planner_tasks "
-                    "(day,title,minutes,done,sort_order,created_at,updated_at) "
-                    "VALUES (?,?,?,0,?,?,?)", (dstr, title, 0, nxt, now, now))
+                # QA-18: was a bare INSERT with no duplicate check.
+                _rid, _st = self._planner_insert_task(dstr, title)
             except Exception as e:
                 messagebox.showerror("Could not add to planner", str(e))
+                return
+            if _st == "duplicate":
+                self.set_status(f"📅 “{title}” is already on today's "
+                                "planner — not added twice.")
                 return
             self.set_status(f"📅 ✓ “{title}” added to today's planner.")
 
@@ -24310,6 +24354,49 @@ class BookReader:
                 mins = int(m2.group(1)); t = t[:m2.start()].strip()
         return t, max(0, min(mins, 1440))
 
+    def _planner_insert_task(self, dstr: str, title: str,
+                             minutes: int = 0) -> tuple[int, str]:
+        """Write ONE task to a day, refusing a same-day duplicate.
+
+        QA-18 (2026-12-03). The planner had SIX insert sites and exactly
+        one of them checked for duplicates. A double-click on ✚ wrote the
+        same title twice two seconds apart and nothing rejected it or
+        said a word; the rows are permanent. The one guarded site already
+        called `lyceum.flow_carry.is_duplicate_task`, a pure kernel with
+        its own unit tests -- so the contract existed and five callers
+        simply did not use it. Shop law: a heuristic that misses twice
+        becomes a contract. This is that contract, in one place.
+
+        Returns ``(rowid, status)`` where status is one of:
+          "added"     -- a row was written; rowid is its id
+          "duplicate" -- that exact title is already on that day
+          "empty"     -- there was nothing to add
+        The caller MUST act on a non-"added" status. A silent decline is
+        a defect (shop law 3), which is the whole reason this returns a
+        reason instead of a bool.
+
+        Lets sqlite errors propagate: every call site already wraps its
+        insert in try/except and shows the message.
+        """
+        from lyceum.flow_carry import is_duplicate_task
+        clean = (title or "").strip()
+        if not clean:
+            return 0, "empty"
+        existing = [r[0] for r in self._db_query(
+            "SELECT title FROM planner_tasks WHERE day=?", (dstr,))]
+        if is_duplicate_task(existing, clean):
+            return 0, "duplicate"
+        nxt = self._db_query(
+            "SELECT COALESCE(MAX(sort_order),-1)+1 FROM planner_tasks "
+            "WHERE day=?", (dstr,))[0][0]
+        now = datetime.now().isoformat()
+        rowid = self._db_exec(
+            "INSERT INTO planner_tasks "
+            "(day,title,minutes,done,sort_order,created_at,updated_at) "
+            "VALUES (?,?,?,0,?,?,?)",
+            (dstr, clean, int(minutes or 0), nxt, now, now))
+        return rowid, "added"
+
     def _planner_add_task(self, dstr: str, entry=None) -> None:
         entry = entry or self._planner_entries.get(dstr)
         if entry is None:
@@ -24324,17 +24411,21 @@ class BookReader:
         title, mins = self._planner_parse(raw)
         if not title:
             return
-        now = datetime.now().isoformat()
         try:
-            nxt = self._db_query(
-                "SELECT COALESCE(MAX(sort_order),-1)+1 FROM planner_tasks WHERE day=?",
-                (dstr,))[0][0]
-            self._db_exec(
-                "INSERT INTO planner_tasks "
-                "(day,title,minutes,done,sort_order,created_at,updated_at) "
-                "VALUES (?,?,?,0,?,?,?)", (dstr, title, mins, nxt, now, now))
+            # QA-18: this is the button that produced the confirmed
+            # duplicate -- two identical rows on 2026-07-26, two seconds
+            # apart, which is a double-click and not a decision.
+            _rid, _st = self._planner_insert_task(dstr, title, mins)
         except Exception as e:
             messagebox.showerror("Could not add task", str(e))
+            return
+        if _st == "duplicate":
+            # Say so, and LEAVE the text in the box. He may have meant a
+            # second, differently-worded task; clearing it would throw
+            # away typing to report a refusal.
+            self.set_status(f"📅 “{title}” is already on {dstr} — "
+                            "not added twice. Edit the wording to add "
+                            "it anyway.")
             return
         try:
             entry.delete("1.0", tk.END)
@@ -25546,17 +25637,17 @@ class BookReader:
                 return
             gt = title_e.get().strip() or "Goal"
             task = f"🎯 {gt}: {steps[0]}"
-            now = datetime.now().isoformat()
             try:
-                nxt = self._db_query(
-                    "SELECT COALESCE(MAX(sort_order),-1)+1 FROM planner_tasks "
-                    "WHERE day=?", (dstr,))[0][0]
-                self._db_exec(
-                    "INSERT INTO planner_tasks "
-                    "(day,title,minutes,done,sort_order,created_at,updated_at) "
-                    "VALUES (?,?,?,0,?,?,?)", (dstr, task, 0, nxt, now, now))
+                # QA-18: was a bare INSERT. This path is easy to repeat --
+                # the goal stays loaded, so pressing the button again
+                # re-sends the same first step.
+                _rid, _st = self._planner_insert_task(dstr, task)
             except Exception as e:
                 messagebox.showerror("Could not add to calendar", str(e))
+                return
+            if _st == "duplicate":
+                self.set_status(f"Already on {dstr}: {task} — "
+                                "not added twice.")
                 return
             try:
                 self._refresh_tab_planner()
@@ -25772,29 +25863,20 @@ class BookReader:
                     # deduped so a re-save never doubles the day).
                     planned, dup = False, False
                     if landed:
-                        from lyceum.flow_carry import (planner_task_title,
-                                                       is_duplicate_task)
+                        from lyceum.flow_carry import planner_task_title
                         ptitle = planner_task_title(carry, gtitle,
                                                     used_step)
                         today = date.today().strftime("%Y-%m-%d")
                         try:
-                            existing = [r[0] for r in self._db_query(
-                                "SELECT title FROM planner_tasks "
-                                "WHERE day=?", (today,))]
-                            if is_duplicate_task(existing, ptitle):
+                            # QA-18: this was the ONLY guarded insert of
+                            # six. Its check now lives in
+                            # _planner_insert_task so the other five get
+                            # it too; the behaviour here is unchanged.
+                            _rid, _st = self._planner_insert_task(
+                                today, ptitle)
+                            if _st == "duplicate":
                                 dup = bool(ptitle)
-                            else:
-                                nxt = self._db_query(
-                                    "SELECT COALESCE(MAX(sort_order),-1)"
-                                    "+1 FROM planner_tasks WHERE day=?",
-                                    (today,))[0][0]
-                                now2 = datetime.now().isoformat()
-                                self._db_exec(
-                                    "INSERT INTO planner_tasks (day,"
-                                    "title,minutes,done,sort_order,"
-                                    "created_at,updated_at) "
-                                    "VALUES (?,?,?,0,?,?,?)",
-                                    (today, ptitle, 0, nxt, now2, now2))
+                            elif _st == "added":
                                 planned = True
                                 try:
                                     self._refresh_tab_planner()
@@ -26044,13 +26126,13 @@ class BookReader:
                 return
             now = datetime.now().isoformat()
             try:
-                nxt = self._db_query(
-                    "SELECT COALESCE(MAX(sort_order),-1)+1 FROM planner_tasks "
-                    "WHERE day=?", (dstr,))[0][0]
-                self._db_exec(
-                    "INSERT INTO planner_tasks (day,title,minutes,done,"
-                    "sort_order,created_at,updated_at) VALUES (?,?,?,0,?,?,?)",
-                    (dstr, txt, 0, nxt, now, now))
+                # QA-18: was a bare INSERT. Re-scheduling the same master
+                # task to the same day doubled the planner row.
+                _rid, _st = self._planner_insert_task(dstr, txt)
+                # The master task is still marked scheduled on a
+                # duplicate -- the day DOES hold that task, which is what
+                # the status column records. Only the second planner row
+                # is refused.
                 self._db_exec(
                     "UPDATE master_tasks SET status='scheduled', "
                     "scheduled_day=?, updated_at=? WHERE id=?", (dstr, now, tid))
@@ -26061,7 +26143,11 @@ class BookReader:
                 self._refresh_tab_planner()
             except Exception:
                 pass
-            self.set_status(f"Scheduled to {dstr}: {txt}")
+            if _st == "duplicate":
+                self.set_status(f"Already on {dstr}: {txt} — marked "
+                                "scheduled, planner row not doubled.")
+            else:
+                self.set_status(f"Scheduled to {dstr}: {txt}")
             _render()
 
         def _row(tid, txt, pri, bt, sd, st, big_open):
@@ -26258,13 +26344,18 @@ class BookReader:
                 if where:
                     label += f" @ {where}"
                 try:
-                    nxt = self._db_query(
-                        "SELECT COALESCE(MAX(sort_order),-1)+1 FROM "
-                        "planner_tasks WHERE day=?", (dstr,))[0][0]
-                    pid = self._db_exec(
-                        "INSERT INTO planner_tasks (day,title,minutes,done,"
-                        "sort_order,created_at,updated_at) "
-                        "VALUES (?,?,0,0,?,?,?)", (dstr, label, nxt, now, now))
+                    # QA-18: was a bare INSERT. An appointment carries a
+                    # planner_id, so a refused row must not orphan the
+                    # appointment -- on a duplicate we LINK to the
+                    # planner row that is already there instead of
+                    # writing a second identical line.
+                    pid, _st = self._planner_insert_task(dstr, label)
+                    if _st != "added":
+                        _found = self._db_query(
+                            "SELECT id FROM planner_tasks "
+                            "WHERE day=? AND title=? ORDER BY id LIMIT 1",
+                            (dstr, label))
+                        pid = _found[0][0] if _found else None
                     aid = self._db_exec(
                         "INSERT INTO appointments (title,who,location,when_dt,"
                         "notes,planner_id,status,created_at,updated_at) "
