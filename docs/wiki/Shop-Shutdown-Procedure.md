@@ -52,8 +52,21 @@ OneDrive backup — **provided OneDrive is running and has caught up.**
 if (Get-Process OneDrive -ErrorAction SilentlyContinue) { "syncing" } else { "NOT RUNNING - files are local only" }
 ```
 
-Two backups that fail together are one backup. GitHub is off-machine;
-OneDrive is the convenience copy.
+**What this step can and cannot tell you.** That OneDrive is running is
+the whole of it. Windows exposes no simple signal for "the upload queue
+is empty", and the obvious-looking one is a trap: the `Offline` file
+attribute on a OneDrive folder marks a **cloud-only placeholder** — a
+file that is already safely uploaded and whose local copy has been freed
+— so a high count there means the *opposite* of work pending. This was
+checked at the first run of this procedure and the attribute reported
+31,718 "pending" files in a folder where nothing was pending at all.
+
+So treat OneDrive as the convenience copy and **GitHub as the backup
+that is actually verified**, because step 3 can be confirmed and this one
+cannot. If a specific file must be known to be in the cloud, open its
+folder in Explorer and read the per-file sync icon, or right-click the
+OneDrive tray icon for the current activity list. Two backups that fail
+together are one backup; one backup you can verify beats two you cannot.
 
 ## 5. No stray clone or worktree holds the only copy of anything
 
