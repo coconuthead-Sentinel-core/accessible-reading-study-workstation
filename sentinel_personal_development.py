@@ -322,6 +322,7 @@ ACCENT_MIC    = "#0ea5e9"   # mic button idle (sky-blue); turns red while record
 # added later cannot quietly ship below the line. tests/test_contrast.py
 # and the QA-20 gate re-measure the whole palette on every run.
 from lyceum import contrast as _contrast
+from lyceum import labels as _labels
 
 
 def _ink(background: str) -> str:
@@ -947,6 +948,17 @@ class BookReader:
         self.available_voices.append("Microsoft System")
         self.voice_var = tk.StringVar(value=self.available_voices[0])
 
+        # QA-03 (2026-12-03): the microphone button's three states, in
+        # ONE place. It used to be built saying "🎤  Voice" and restored
+        # to "🎤  Voice note" -- one state under two spellings, the
+        # longer of which did not fit the width the shorter had reserved,
+        # so the owner's screenshot read "Voice not". The button is sized
+        # from MIC_LABELS, so a fourth state added later cannot clip
+        # either.
+        self.MIC_IDLE = "🎤  Voice note"
+        self.MIC_RECORDING = "■  Stop mic"
+        self.MIC_LABELS = (self.MIC_IDLE, self.MIC_RECORDING)
+
         # 🐢/🐇 Reading speed — ONE shared setting for every speak path.
         # Piper: --length_scale (bigger = slower AND clearer speech).
         # SAPI/PowerShell: $s.Rate (-10..10). Persisted in HANDOFF_STATE
@@ -1380,10 +1392,16 @@ class BookReader:
         # this widget so _start_mic / _stop_mic can flip its label between
         # "🎤  Voice" and "■  Stop mic", just like the original topbar one.
         mic_btn = tk.Button(
-            body, text="🎤  Voice", command=self.toggle_mic,
+            body, text=self.MIC_IDLE, command=self.toggle_mic,
             font=("Segoe UI", 9, "bold"),
             bg=ACCENT_MIC, fg=_ink(ACCENT_MIC), activebackground=ACCENT_MIC,
-            relief=tk.FLAT, padx=10, pady=2, cursor="hand2", borderwidth=0)
+            relief=tk.FLAT, padx=10, pady=2, cursor="hand2", borderwidth=0,
+            # QA-03: sized for the LONGEST state it will ever be told to
+            # show, not for the one it is born with. The button was
+            # created saying "Voice" and reconfigured to "Voice note"
+            # after the first dictation; inside a PanedWindow the pane
+            # keeps the width it was given, so it rendered "Voice not".
+            width=_labels.widest(self.MIC_LABELS))
         body.add(mic_btn)
         self.mic_btn = mic_btn
 
@@ -1428,7 +1446,15 @@ class BookReader:
             *self.available_voices,
             command=self._on_voice_change)
         _style_optionmenu(_ftb_voice)
-        _ftb_voice.configure(width=12, font=("Segoe UI", 9, "bold"))
+        # QA-03: sized from the voice names actually installed on this
+        # machine rather than a guessed 12, so a long SAPI label like
+        # "Windows: Microsoft David Desktop" does not crowd the control
+        # beside it. Capped so one freakish driver name cannot push the
+        # rest of the bar off the window; past the cap the picker simply
+        # clips its own text instead of its neighbour's.
+        _ftb_voice.configure(
+            width=max(12, min(24, _labels.widest(self.available_voices))),
+            font=("Segoe UI", 9, "bold"))
         body.add(_ftb_voice)
 
         # 🐢/🐇 Reading speed picker — rushed speech is garbled speech,
@@ -1721,17 +1747,26 @@ class BookReader:
         win = tk.Toplevel(self.root)
         win.title("Toolbar")
         win.configure(bg=BG_PANEL)
-        if self._ftb_float_xy:
-            geo = f"830x36+{self._ftb_float_xy[0]}+{self._ftb_float_xy[1]}"
-        else:
-            geo = "830x36+240+180"
-        win.geometry(geo)
-        win.minsize(160, 30)
         win.protocol("WM_DELETE_WINDOW", self._floating_toolbar_dock)
         self._ftb_win = win
         self._ftb_is_docked = False
         self._ftb_dock_target = None
         self._build_floating_toolbar_widgets(win)
+        # QA-25 (2026-12-03): this window was "830x36". The docked bar
+        # draws as TWO full rows -- Quality / Voice / Read / Entire text
+        # / highlight colour / voice / speed / A- / A+ on one, and ADHD
+        # focus / Add / Save / Tour / Undock on the other. Thirty-six
+        # pixels cannot hold two rows, so undocking silently dropped
+        # Read, the highlight picker, the voice picker, A-/A+ and the
+        # whole traffic light: the controls the toolbar exists for were
+        # exactly the ones that vanished. minsize(160, 30) then let it
+        # be shrunk further still.
+        #
+        # The size is no longer guessed. The widgets are built FIRST,
+        # then measured, so the window is whatever its own contents
+        # need -- and a control added later is accommodated without
+        # anyone editing a number here.
+        self._ftb_size_to_contents(win)
         # QA-24 (2026-12-03): this was `getattr(state, "floating_toolbar",
         # {})`. _load_handoff_state() returns a DICT, and getattr looks for
         # an attribute, not a key -- so it always fell through to {} and the
@@ -1741,6 +1776,59 @@ class BookReader:
         _state = self._load_handoff_state() or {}
         _prev_host = (_state.get("floating_toolbar") or {}).get("host", "main")
         self._save_floating_toolbar_state(target_host=_prev_host)
+
+    #: Floor for the undocked toolbar, in pixels. Not a preferred size --
+    #: a size below which the window is certainly broken. The old
+    #: minsize(160, 30) permitted a window narrower than a single control.
+    _FTB_MIN_W = 420
+    _FTB_MIN_H = 64
+
+    def _ftb_size_to_contents(self, win) -> None:
+        """Size the undocked toolbar to what it actually contains.
+
+        QA-25. The window was fixed at 830x36 while the bar it holds
+        draws as two rows, so undocking dropped Read, the pickers, A-/A+
+        and the entire traffic light -- the controls the toolbar exists
+        for. A guessed number cannot survive a control being added, and
+        several have been added since 830x36 was written.
+
+        So the widgets are built first and the window asks THEM. Tk
+        reports a Toplevel's required size only after the geometry
+        manager has run, which is what `update_idletasks` forces; the
+        measurement is then clamped to the screen so the bar cannot be
+        placed larger than the display it lives on.
+
+        Position is preserved separately: a window that forgets where the
+        owner put it is its own small defect.
+        """
+        try:
+            win.update_idletasks()
+            need_w = max(win.winfo_reqwidth(), self._FTB_MIN_W)
+            need_h = max(win.winfo_reqheight(), self._FTB_MIN_H)
+            # Never larger than the screen it has to fit on.
+            need_w = min(need_w, max(self._FTB_MIN_W,
+                                     win.winfo_screenwidth() - 80))
+            need_h = min(need_h, max(self._FTB_MIN_H,
+                                     win.winfo_screenheight() - 120))
+            if self._ftb_float_xy:
+                x, y = self._ftb_float_xy[0], self._ftb_float_xy[1]
+            else:
+                x, y = 240, 180
+            win.geometry("%dx%d+%d+%d" % (need_w, need_h, x, y))
+            # The floor is the measured need, so the owner can shrink the
+            # window but not below the point where controls disappear
+            # again. That is the defect, not a preference.
+            win.minsize(need_w, need_h)
+        except tk.TclError:
+            # A window that cannot be measured still has to open, and
+            # opening it too large is recoverable while opening it at
+            # 36px tall is the defect being fixed.
+            try:
+                win.geometry("%dx%d+240+180" % (self._FTB_MIN_W * 2,
+                                                self._FTB_MIN_H))
+                win.minsize(self._FTB_MIN_W, self._FTB_MIN_H)
+            except tk.TclError:
+                pass
 
     def _floating_toolbar_toggle(self) -> None:
         if self._ftb_is_docked:
@@ -3691,6 +3779,23 @@ class BookReader:
             bg=BG_PANEL, fg=FG_TEXT,
             activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
         )
+        # QA-08 / QA-10 (2026-12-03): "📌 Add to topic…" used to be item
+        # 31 of 33, three lines BELOW the Copy he opens this menu to
+        # reach. He filed a paragraph the seven-step way, then said
+        # plainly: "There's no way to directly paste it into topics that
+        # I can see" -- after being told the item existed. Two reports
+        # from the only user, the second one post-hoc, is not a guess.
+        #
+        # The item is drawn unconditionally; nothing hides it. So this is
+        # density, and the fix is position, not another control. The
+        # three SEND-THE-SELECTION-SOMEWHERE actions now open the menu,
+        # above the clipboard verbs, where his eye already goes. The
+        # clipboard verbs lose nothing by being second: he knows where
+        # they are, which is how he found them in the first place.
+        m.add_command(label="📌  Add to topic…",        command=self.add_selection_to_topic)
+        m.add_command(label="📝  Add to Study Notes",   command=self.add_selection_to_study_notes)
+        m.add_command(label="📒  Look up in glossary",  command=self.lookup_selected_in_glossary)
+        m.add_separator()
         m.add_command(label="Cut",        command=lambda: self.text_area.event_generate("<<Cut>>"))
         m.add_command(label="Copy",       command=lambda: self.text_area.event_generate("<<Copy>>"))
         m.add_command(label="Paste",      command=lambda: self.text_area.event_generate("<<Paste>>"))
@@ -3712,8 +3817,9 @@ class BookReader:
                        command=lambda: self.highlight_selection("Indigo"))
         # (Remove highlight menu item removed — Delete/Remove widgets were taken out.)
         m.add_cascade(label="🖍  Highlight selection", menu=hl)
-        m.add_command(label="📌  Add to topic…",        command=self.add_selection_to_topic)
-        m.add_command(label="📝  Add to Study Notes",   command=self.add_selection_to_study_notes)
+        # (📌 Add to topic / 📝 Add to Study Notes moved to the TOP of
+        #  this menu -- QA-08, QA-10. Listing them twice would be a new
+        #  defect rather than a fix.)
         m.add_command(label="🗒  Save to Prompt Library",
                       command=self.save_board_to_prompt_library)
         # 🎯 Send the reader selection straight to a Matrix quadrant.
@@ -3733,7 +3839,7 @@ class BookReader:
         # (🗑 Eliminate menu item removed — Delete/Remove widgets were taken out.)
         m.add_cascade(label="🎯  Add to Matrix", menu=matrix_menu_r)
         m.add_command(label="🔖  Bookmark this spot",   command=self.bookmark_here)
-        m.add_command(label="📒  Look up in glossary",  command=self.lookup_selected_in_glossary)
+        # (📒 Look up in glossary moved to the top -- QA-08, QA-10.)
         m.add_separator()
         m.add_command(label="📓  Open Study workspace", command=self.open_study_workspace)
         self._text_menu = m
@@ -16361,7 +16467,7 @@ class BookReader:
         self.is_listening = True
 
         # Mic UI: red "Stop" while recording.
-        self.mic_btn.configure(text="■  Stop mic", bg=ACCENT_RED,
+        self.mic_btn.configure(text=self.MIC_RECORDING, bg=ACCENT_RED,
                                activebackground=ACCENT_RED)
         for _attr in ("_matrix_mic_btn", "_study_notes_mic_btn",
                       "_journal_mic_btn", "_planner_mic_btn", "_goals_mic_btn"):
@@ -17124,7 +17230,11 @@ class BookReader:
                     break
         # Restore the idle button.
         try:
-            self.mic_btn.configure(text="🎤  Voice note", bg=ACCENT_MIC,
+            # QA-03: the SAME idle string the button was built with.
+            # This site said "Voice note" while the constructor said
+            # "Voice" -- one state, two labels, and the longer one did
+            # not fit.
+            self.mic_btn.configure(text=self.MIC_IDLE, bg=ACCENT_MIC,
                                    activebackground=ACCENT_MIC)
         except Exception:
             pass
@@ -20201,15 +20311,17 @@ class BookReader:
             bg=BG_INPUT, fg=FG_TEXT, insertbackground=FG_TEXT,
             padx=12, pady=10, relief=tk.FLAT, undo=True,
             highlightthickness=0, bd=0)
+        # QA-15 / QA-07 (2026-12-03): the horizontal scrollbar that used
+        # to sit here is GONE. With wrap=tk.WORD no line ever exceeds the
+        # pane width -- Tk character-wraps even a single word too long to
+        # fit -- so xview stayed pinned at 0.0-1.0 and a full-width
+        # control sat there with no range to travel. A control that does
+        # nothing is a defect (classroom-code). Three panes carried one.
         cvbar = tk.Scrollbar(cwrap, orient=tk.VERTICAL,
                              command=self._topic_compose.yview)
-        chbar = tk.Scrollbar(cwrap, orient=tk.HORIZONTAL,
-                             command=self._topic_compose.xview)
-        self._topic_compose.configure(yscrollcommand=cvbar.set,
-                                      xscrollcommand=chbar.set)
+        self._topic_compose.configure(yscrollcommand=cvbar.set)
         self._topic_compose.grid(row=0, column=0, sticky="nsew")
         cvbar.grid(row=0, column=1, sticky="ns")
-        chbar.grid(row=1, column=0, sticky="ew")
         cwrap.grid_rowconfigure(0, weight=1)
         cwrap.grid_columnconfigure(0, weight=1)
         self._attach_clipboard_menu(
@@ -21695,13 +21807,15 @@ class BookReader:
             bg=BG_INPUT, fg=FG_TEXT, padx=12, pady=10, relief=tk.FLAT,
             highlightthickness=0, bd=0,
         )
+        # QA-15 / QA-07 (2026-12-03): the horizontal scrollbar that used
+        # to sit here is GONE. With wrap=tk.WORD no line ever exceeds the
+        # pane width -- Tk character-wraps even a single word too long to
+        # fit -- so xview stayed pinned at 0.0-1.0 and a full-width
+        # control sat there with no range to travel. A control that does
+        # nothing is a defect (classroom-code). Three panes carried one.
         gvsb = tk.Scrollbar(def_frame,
                             command=self._glossary_definition_widget.yview)
-        ghsb = tk.Scrollbar(def_frame, orient=tk.HORIZONTAL,
-                            command=self._glossary_definition_widget.xview)
-        self._glossary_definition_widget.configure(yscrollcommand=gvsb.set,
-                                                   xscrollcommand=ghsb.set)
-        ghsb.pack(side=tk.BOTTOM, fill=tk.X)
+        self._glossary_definition_widget.configure(yscrollcommand=gvsb.set)
         gvsb.pack(side=tk.RIGHT, fill=tk.Y)
         self._glossary_definition_widget.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self._glossary_definition_widget.configure(state=tk.DISABLED)
@@ -21941,7 +22055,12 @@ class BookReader:
         )
         self._journal_body.bind("<<Modified>>", self._on_journal_modified, add="+")
 
-        paned.add(left,  minsize=200, stretch="never")
+        # QA-16 (2026-12-03): was minsize=200, stretch="never". The list
+        # built a 36-character preview and showed about four of them, and
+        # widening the window did not help because the pane refused to
+        # stretch. It stretches now, and the preview is fitted to the
+        # width the list really has (see _journal_preview_width).
+        paned.add(left,  minsize=260, stretch="always")
         paned.add(right, minsize=320, stretch="always")
 
     def _refresh_tab_journal(self) -> None:
@@ -21954,10 +22073,50 @@ class BookReader:
         lb = self._journal_listbox
         lb.delete(0, tk.END)
         for _id, dstr, body in rows:
-            preview = " ".join((body or "").split())[:36]
+            # QA-16: fitted to the room that exists, and a cut is SHOWN
+            # as a cut. A preview that merely stops reads as an entry
+            # that is genuinely that short.
+            preview = _labels.preview(body, self._journal_preview_width())
             lb.insert(tk.END, f" {dstr}  {preview}")
         self._journal_stats_var.set(
             f"{len(rows)} entr{'ies' if len(rows) != 1 else 'y'}")
+
+    #: Characters the Journal list can show beside a date before the
+    #: widget is realized and can be measured. Deliberately small: too
+    #: short a preview is a cosmetic loss, while too long a one is the
+    #: QA-16 defect returning.
+    _JOURNAL_PREVIEW_FALLBACK = 18
+
+    def _journal_preview_width(self) -> int:
+        """How many characters of body text the Journal list can show.
+
+        QA-16's fix. The old code hard-coded 36 against a pane that drew
+        about 20, so the app computed a preview it could not display.
+        This asks the widget instead: its pixel width, less the date
+        column and the scrollbar, divided by the width of one character
+        in its own font. The list uses Consolas, so one character width
+        is the real answer rather than an average.
+
+        Falls back to a constant when the widget is not yet realized --
+        during the first draw `winfo_width()` is 1 -- so a list built
+        before the window is mapped still shows something sensible, and
+        the next refresh corrects it.
+        """
+        lb = getattr(self, "_journal_listbox", None)
+        if lb is None:
+            return self._JOURNAL_PREVIEW_FALLBACK
+        try:
+            px = lb.winfo_width()
+            if px <= 1:                       # not mapped yet
+                return self._JOURNAL_PREVIEW_FALLBACK
+            import tkinter.font as _tkfont
+            char = _tkfont.Font(font=lb.cget("font")).measure("0") or 8
+            # " YYYY-MM-DD  " is 13 characters of date column, and the
+            # vertical scrollbar eats roughly two more.
+            budget = int(px / char) - 15
+        except Exception:
+            return self._JOURNAL_PREVIEW_FALLBACK
+        return max(self._JOURNAL_PREVIEW_FALLBACK, budget)
 
     def _journal_context_active(self) -> bool:
         body = getattr(self, "_journal_body", None)
@@ -23196,13 +23355,15 @@ class BookReader:
             carea_frame, wrap=tk.WORD, font=(self.font_family, 12),
             bg=BG_INPUT, fg=FG_TEXT, insertbackground=FG_TEXT,
             padx=14, pady=10, relief=tk.FLAT, highlightthickness=0, bd=0,
-            selectbackground="#1d4ed8", selectforeground="white")
+            selectbackground="#1d4ed8", selectforeground=_ink("#1d4ed8"))
+        # QA-15 / QA-07 (2026-12-03): the horizontal scrollbar that used
+        # to sit here is GONE. With wrap=tk.WORD no line ever exceeds the
+        # pane width -- Tk character-wraps even a single word too long to
+        # fit -- so xview stayed pinned at 0.0-1.0 and a full-width
+        # control sat there with no range to travel. A control that does
+        # nothing is a defect (classroom-code). Three panes carried one.
         cvsb = tk.Scrollbar(carea_frame, command=self.commentary_area.yview)
-        chsb = tk.Scrollbar(carea_frame, orient=tk.HORIZONTAL,
-                            command=self.commentary_area.xview)
-        self.commentary_area.configure(yscrollcommand=cvsb.set,
-                                       xscrollcommand=chsb.set)
-        chsb.pack(side=tk.BOTTOM, fill=tk.X)
+        self.commentary_area.configure(yscrollcommand=cvsb.set)
         cvsb.pack(side=tk.RIGHT, fill=tk.Y)
         self.commentary_area.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self.commentary_area.configure(state=tk.DISABLED)
@@ -23834,11 +23995,17 @@ class BookReader:
             body = w.get("1.0", tk.END).rstrip()
         except tk.TclError:
             return
-        title = self._study_notes_title_var.get().strip()
+        # QA-11 (2026-12-03): the auto-stamp ENDS in " — " because it is
+        # prefilled into the entry box and the user types after it, so
+        # the separator cannot be dropped there. If nothing was typed it
+        # had nothing to separate, and the note saved as
+        # "Mon Nov 16, 2026 · 21:23 —". The repair belongs here, at save.
+        title = _labels.clean_title(self._study_notes_title_var.get())
         if not title and not body.strip():
             return                       # nothing to save
         if not title:                    # derive a title from the first line
-            title = body.strip().split("\n", 1)[0][:40]
+            title = _labels.clean_title(
+                body.strip().split("\n", 1)[0][:40])
         now = datetime.now().isoformat()
         try:
             if self._study_notes_entry_id is None:
@@ -23852,7 +24019,18 @@ class BookReader:
                     "WHERE id=?", (title, body, now, self._study_notes_entry_id))
             self._study_notes_save_after_id = None
             self._refresh_study_notes_list(select_id=self._study_notes_entry_id)
-            self.set_status(f"📝 Saved note: {title or '(untitled)'}")
+            # QA-12 (2026-12-03): a note carried two times that disagreed
+            # by 46 minutes and the app never said which was which. The
+            # stamping points are confirmed in code: the TITLE is stamped
+            # by _new_study_note when + New is pressed, and created_at
+            # here when Save is pressed, so the gap is how long he spent
+            # writing. That is worth keeping -- it records when a thought
+            # started as well as when it was filed -- so the fix is to
+            # LABEL it, not to remove it.
+            self.set_status(
+                f"📝 Saved note: {title or '(untitled)'} · "
+                f"saved {datetime.now().strftime('%H:%M')} "
+                f"(the time in the title is when you started it)")
         except Exception as e:
             self.set_status(f"📝 Study note save failed: {e}")
 

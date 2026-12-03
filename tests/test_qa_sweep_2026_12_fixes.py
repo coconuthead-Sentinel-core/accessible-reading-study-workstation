@@ -937,6 +937,390 @@ class QA20ButtonContrastTest(unittest.TestCase):
                       "six of the seven areas get an unmeasured label")
 
 
+def _menu_labels_in_order(fn_name: str) -> list:
+    """The menu-item labels a builder adds, in the order it adds them.
+
+    Parsed, not grepped. The question "is this item ABOVE that one" is a
+    question about order, and this board has already learned three times
+    that an order question put to a text scan gets answered by a comment.
+    """
+    out = []
+    for node in ast.walk(_find_function(fn_name)):
+        if not isinstance(node, ast.Call):
+            continue
+        f = node.func
+        if not isinstance(f, ast.Attribute):
+            continue
+        if f.attr not in ("add_command", "add_cascade"):
+            continue
+        # Only this menu's own items; a submenu's are added to the
+        # submenu, so the receiver name distinguishes them.
+        recv = getattr(f.value, "id", None)
+        for kw in node.keywords:
+            if kw.arg == "label" and isinstance(kw.value, ast.Constant):
+                out.append((recv, kw.value.value))
+    return out
+
+
+class QA03LabelFitsItsControlTest(unittest.TestCase):
+    """QA-03: a control sized for one label, told to show a longer one.
+
+    The owner's screenshot read `Voice not`. The mechanism turned out to
+    be exact and unambiguous: the button was CREATED with "🎤  Voice" and
+    the idle-restore reconfigured it to "🎤  Voice note". One state, two
+    spellings, five characters apart -- and inside a PanedWindow the pane
+    keeps the width it was given.
+    """
+
+    def test_the_mic_label_is_defined_once_rather_than_at_each_site(self):
+        body = _app_source()
+        self.assertIn("self.MIC_IDLE", body)
+        self.assertIn("self.MIC_RECORDING", body)
+
+    def test_no_site_spells_a_mic_state_as_a_bare_string(self):
+        """The defect was two spellings of one state. A literal here is
+        the second spelling coming back."""
+        offenders = [n for n, line in _code_lines()
+                     if 'mic_btn.configure(text="' in line.replace(" ", "")
+                     or 'text="🎤  Voice"' in line]
+        self.assertEqual(
+            offenders, [],
+            "a mic label is hard-coded again at line(s) %s -- use "
+            "self.MIC_IDLE / self.MIC_RECORDING" % offenders)
+
+    def test_the_button_is_sized_from_every_state_it_can_show(self):
+        body = _app_source()
+        self.assertIn("width=_labels.widest(self.MIC_LABELS)", body,
+                      "the mic button must be sized from MIC_LABELS, or a "
+                      "state added later clips exactly as 'Voice note' did")
+
+    def test_the_longest_state_is_what_the_width_resolves_to(self):
+        """Measured here rather than asserted in prose: whichever label
+        is longest, that is the number the button reserves."""
+        from lyceum import labels
+        idle = _module_attr_constant("MIC_IDLE")
+        rec = _module_attr_constant("MIC_RECORDING")
+        self.assertEqual(labels.widest((idle, rec)),
+                         max(len(idle), len(rec)))
+        # And the string the button used to be born with is shorter than
+        # the room it now reserves -- which is the whole defect.
+        self.assertLess(len("🎤  Voice"), labels.widest((idle, rec)))
+
+    def test_the_voice_picker_is_sized_from_the_voices_installed(self):
+        """A long SAPI name -- "Windows: Microsoft David Desktop" -- was
+        crowding the control beside it against a guessed width of 12."""
+        body = _app_source()
+        self.assertIn("_labels.widest(self.available_voices)", body)
+        self.assertNotIn('_ftb_voice.configure(width=12', body)
+
+
+class QA07And15DeadScrollbarsTest(unittest.TestCase):
+    """QA-15 (+ one bar from QA-07): a control that cannot act.
+
+    With `wrap=tk.WORD` no line ever exceeds the pane width -- Tk
+    character-wraps even a single word too long to fit -- so `xview`
+    stays pinned at 0.0-1.0 and the bar has no range to travel. The
+    board filed one instance; reading the shell found three.
+
+    `classroom-code` states it without qualification: a control that does
+    nothing is a defect.
+    """
+
+    def test_not_one_horizontal_scrollbar_remains_in_the_shell(self):
+        """Every Text in this shell wraps -- 34 of 34 after QA-05 -- so
+        a horizontal scrollbar here cannot be anything but dead."""
+        found = []
+        for node in ast.walk(_app_tree()):
+            if not isinstance(node, ast.Call):
+                continue
+            f = node.func
+            name = getattr(f, "attr", None)
+            if name != "Scrollbar":
+                continue
+            for kw in node.keywords:
+                if kw.arg != "orient":
+                    continue
+                v = ast.unparse(kw.value)
+                if "HORIZONTAL" in v:
+                    found.append(node.lineno)
+        self.assertEqual(
+            found, [],
+            "a horizontal scrollbar is back at line(s) %s. Every Text in "
+            "this shell wraps, so xview cannot travel and the control "
+            "cannot act." % found)
+
+    def test_no_pane_still_binds_an_xscrollcommand(self):
+        """The bar could be deleted and its binding left behind, which
+        would leave the Text reporting to nothing."""
+        offenders = [n for n, line in _code_lines()
+                     if "xscrollcommand" in line]
+        self.assertEqual(offenders, [],
+                         "an xscrollcommand binding survives at line(s) "
+                         "%s" % offenders)
+
+
+class QA08And10ReaderDestinationsAreFoundTest(unittest.TestCase):
+    """QA-08 / QA-10: the item was present and he could not find it.
+
+    He filed a book paragraph the seven-step way -- Copy, navigate to
+    Topics, Paste, Save -- from a menu that already held "📌 Add to
+    topic…" three lines below the Copy he used. Then, after being told
+    it existed, he said: *"There's no way to directly paste it into
+    topics that I can see."*
+
+    Two reports from the only user, the second after being told, is not a
+    guess about discoverability. The board's instruction was to settle
+    the cause before fixing it: either something hides the item, or the
+    menu is too dense to read. **The item is added unconditionally** --
+    checked below -- so it is density, and the repair is position.
+    """
+
+    HOISTED = ("📌  Add to topic…", "📝  Add to Study Notes",
+               "📒  Look up in glossary")
+
+    def _own_labels(self) -> list:
+        items = _menu_labels_in_order("_build_text_context_menu")
+        return [lbl for recv, lbl in items if recv == "m"]
+
+    def test_add_to_topic_is_above_copy_where_he_was_already_looking(self):
+        labels_ = self._own_labels()
+        self.assertIn("Copy", labels_)
+        self.assertIn("📌  Add to topic…", labels_)
+        self.assertLess(
+            labels_.index("📌  Add to topic…"), labels_.index("Copy"),
+            "the destination he could not find must open the menu, above "
+            "the clipboard verb he opens it to reach")
+
+    def test_every_hoisted_destination_is_in_the_first_four_items(self):
+        labels_ = self._own_labels()
+        for want in self.HOISTED:
+            with self.subTest(item=want):
+                self.assertIn(want, labels_)
+                self.assertLess(
+                    labels_.index(want), 4,
+                    "%r is at position %d; it was item 31 of 33 when he "
+                    "could not find it" % (want, labels_.index(want)))
+
+    def test_no_destination_is_listed_twice(self):
+        """Hoisting an item without removing the original would be a new
+        defect wearing the fix's clothes."""
+        labels_ = self._own_labels()
+        for want in self.HOISTED:
+            with self.subTest(item=want):
+                self.assertEqual(labels_.count(want), 1,
+                                 "%r appears %d times in one menu"
+                                 % (want, labels_.count(want)))
+
+    def test_the_item_is_added_unconditionally(self):
+        """The finding that decided the fix.
+
+        If the item were inside an `if`, this would be a hiding condition
+        -- a larger and different defect -- and position would not help.
+        It is not, so the cause is density.
+        """
+        fn = _find_function("_build_text_context_menu")
+        for node in ast.walk(fn):
+            if not isinstance(node, (ast.If, ast.Try)):
+                continue
+            inner = ast.unparse(node)
+            self.assertNotIn("add_selection_to_topic", inner,
+                             "📌 Add to topic has become conditional -- "
+                             "that is a hiding condition, not density, "
+                             "and needs a different fix")
+
+
+class QA11And12StudyNoteTitleTest(unittest.TestCase):
+    """QA-11 and QA-12: the title's punctuation, and which time is which."""
+
+    def test_the_title_is_cleaned_at_save_not_at_prefill(self):
+        """The stamp HAS to end in a separator -- it is prefilled into an
+        entry box and he types after it. So the repair belongs at save."""
+        fn = _find_function("_save_study_notes")
+        src = ast.unparse(fn)
+        # Named precisely. An earlier draft of this gate asserted only
+        # that "clean_title" appeared SOMEWHERE in the function, and
+        # passed while the typed-title path had been reverted to a bare
+        # .strip() -- the second call, on the derived title, satisfied it.
+        # A gate that can be satisfied by the wrong call site is blind.
+        self.assertIn(
+            "_labels.clean_title(self._study_notes_title_var.get())", src,
+            "the TYPED title is what carries the dangling separator; "
+            "cleaning only the derived title leaves QA-11 in place")
+        fresh = ast.unparse(_find_function("_new_study_note"))
+        self.assertNotIn("clean_title", fresh,
+                         "cleaning the stamp at prefill would leave him "
+                         "nothing to type after")
+
+    def test_a_derived_title_is_cleaned_too(self):
+        """The fall-back path takes the body's first 40 characters, which
+        can land mid-sentence on a comma or a dash."""
+        src = ast.unparse(_find_function("_save_study_notes"))
+        self.assertGreaterEqual(
+            src.count("clean_title"), 2,
+            "both the typed title and the title derived from the body "
+            "must be cleaned")
+
+    def test_the_save_message_says_which_time_is_which(self):
+        """QA-12. The stamping points are confirmed in code: the title is
+        stamped when + New is pressed, created_at when Save is. The gap
+        is how long he spent writing, which is worth keeping -- so it is
+        LABELLED rather than removed."""
+        src = ast.unparse(_find_function("_save_study_notes"))
+        self.assertIn("saved", src)
+        self.assertIn("started", src,
+                      "the save confirmation must name the title's time "
+                      "as the START time, or the two timestamps still "
+                      "disagree with no account of why")
+
+    def test_the_title_is_still_stamped_at_new_so_the_split_survives(self):
+        """Deliberately NOT removed. If a later pass 'tidies' this by
+        stamping the save time into the title, the record of when a
+        thought started is lost."""
+        src = ast.unparse(_find_function("_new_study_note"))
+        self.assertIn("strftime", src)
+
+
+class QA16JournalPreviewFitsTest(unittest.TestCase):
+    """QA-16: the list computed 36 characters and displayed about four."""
+
+    def test_the_hard_coded_36_is_gone(self):
+        offenders = [n for n, line in _code_lines() if "[:36]" in line]
+        self.assertEqual(offenders, [],
+                         "a fixed preview length is back at line(s) %s"
+                         % offenders)
+
+    def test_the_preview_is_fitted_to_a_measured_width(self):
+        src = ast.unparse(_find_function("_refresh_tab_journal"))
+        self.assertIn("_labels.preview", src)
+        self.assertIn("_journal_preview_width", src)
+
+    def test_the_width_helper_asks_the_widget_and_has_a_floor(self):
+        src = ast.unparse(_find_function("_journal_preview_width"))
+        self.assertIn("winfo_width", src,
+                      "the budget must come from the widget, not from "
+                      "another guessed constant")
+        self.assertIn("_JOURNAL_PREVIEW_FALLBACK", src,
+                      "winfo_width() is 1 before the window is mapped, "
+                      "so the first draw needs a floor")
+
+    def test_the_pane_may_now_be_widened(self):
+        """`stretch="never"` is why widening the window did not help."""
+        body = _app_source()
+        self.assertNotIn('paned.add(left,  minsize=200, stretch="never")',
+                         body)
+
+
+class QA25UndockedToolbarHoldsItsControlsTest(unittest.TestCase):
+    """QA-25: 830x36 for a bar that draws as two rows.
+
+    Undocking dropped Read, the highlight picker, the voice picker,
+    A-/A+ and the entire green/yellow/red traffic light. **The controls
+    the toolbar exists for were exactly the ones that vanished**, and
+    `minsize(160, 30)` let it be shrunk smaller still.
+    """
+
+    def test_the_guessed_geometry_is_gone(self):
+        """Parsed, not grepped.
+
+        The first draft of this gate scanned the whole file for "830x36"
+        and failed -- on the comment recording the fix, in a gate written
+        AFTER this board settled the rule. Three earlier instances are
+        logged above; this is the fourth. The question is "what does the
+        code PASS to geometry", which is a question about calls.
+        """
+        fn = _find_function("_floating_toolbar_undock")
+        literals = [c.value for c in ast.walk(fn)
+                    if isinstance(c, ast.Constant)
+                    and isinstance(c.value, str)
+                    and re.match(r"^\d+x\d+", c.value)]
+        self.assertEqual(
+            literals, [],
+            "a hard-coded window size is back: %s. The size must come "
+            "from the widgets." % literals)
+
+    def test_no_minsize_is_called_with_a_guessed_literal_pair(self):
+        """`minsize(160, 30)` is what let the window be shrunk back to
+        the broken size by hand."""
+        for fn_name in ("_floating_toolbar_undock", "_ftb_size_to_contents"):
+            fn = _find_function(fn_name)
+            for node in ast.walk(fn):
+                if not isinstance(node, ast.Call):
+                    continue
+                if getattr(node.func, "attr", None) != "minsize":
+                    continue
+                for arg in node.args:
+                    if not isinstance(arg, ast.Constant):
+                        continue
+                    with self.subTest(fn=fn_name, value=arg.value):
+                        self.assertGreaterEqual(
+                            arg.value, 60,
+                            "minsize(%r, ...) in %s permits a window too "
+                            "small to hold two rows of controls"
+                            % (arg.value, fn_name))
+
+    def test_the_window_is_measured_after_its_widgets_are_built(self):
+        """Tk reports a Toplevel's required size only once the geometry
+        manager has run. Measuring before the widgets exist would give
+        the same wrong answer with more ceremony."""
+        src = ast.unparse(_find_function("_floating_toolbar_undock"))
+        i_build = src.index("_build_floating_toolbar_widgets")
+        i_size = src.index("_ftb_size_to_contents")
+        self.assertLess(i_build, i_size,
+                        "the window must be sized AFTER its contents are "
+                        "built, or it is measuring an empty frame")
+
+    def test_the_size_comes_from_the_widgets_own_requirement(self):
+        src = ast.unparse(_find_function("_ftb_size_to_contents"))
+        self.assertIn("update_idletasks", src)
+        self.assertIn("winfo_reqwidth", src)
+        self.assertIn("winfo_reqheight", src)
+
+    def test_the_floor_is_tall_enough_for_two_rows(self):
+        """Thirty-six pixels could not hold two rows of controls. The new
+        floor has to be able to."""
+        min_h = _module_attr_constant("_FTB_MIN_H")
+        min_w = _module_attr_constant("_FTB_MIN_W")
+        self.assertGreaterEqual(int(min_h), 60,
+                                "two rows of 11pt controls need more than "
+                                "%s pixels" % min_h)
+        self.assertGreaterEqual(int(min_w), 400,
+                                "minsize(160, ...) permitted a window "
+                                "narrower than a single control")
+
+    def test_the_window_cannot_be_shrunk_back_below_its_contents(self):
+        """A floor of 30px is what let the defect be recreated by hand."""
+        src = ast.unparse(_find_function("_ftb_size_to_contents"))
+        self.assertIn("minsize", src)
+
+    def test_it_is_clamped_to_the_screen_it_has_to_fit_on(self):
+        src = ast.unparse(_find_function("_ftb_size_to_contents"))
+        self.assertIn("winfo_screenwidth", src)
+        self.assertIn("winfo_screenheight", src)
+
+    def test_the_remembered_position_is_preserved(self):
+        """A window that forgets where the owner put it is its own small
+        defect, and replacing the geometry string is where that would be
+        lost."""
+        src = ast.unparse(_find_function("_ftb_size_to_contents"))
+        self.assertIn("_ftb_float_xy", src)
+
+
+def _module_attr_constant(name: str):
+    """A `self.NAME = <literal>` or `NAME = <literal>` from the shell."""
+    for node in ast.walk(_app_tree()):
+        if not isinstance(node, ast.Assign):
+            continue
+        for t in node.targets:
+            hit = (isinstance(t, ast.Name) and t.id == name) or (
+                isinstance(t, ast.Attribute) and t.attr == name)
+            if hit:
+                try:
+                    return ast.literal_eval(node.value)
+                except (ValueError, SyntaxError):
+                    continue
+    raise AssertionError("constant %r not found in the shell" % name)
+
+
 def _app_tree_source_of(relpath: str) -> str:
     with open(os.path.join(_REPO, relpath), encoding="utf-8") as fh:
         return fh.read()

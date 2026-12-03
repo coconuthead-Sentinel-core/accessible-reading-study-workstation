@@ -89,6 +89,11 @@ frame, one fix verified and one defect re-confirmed.
 ---
 
 ### QA-03 · Toolbar · labels wider than their controls
+> **FIXED — Block 8, 2026-12-03.** The mic button was created saying
+> `🎤  Voice` and restored to `🎤  Voice note`: one state, two
+> spellings. Both sites now share `MIC_IDLE` and the button is sized
+> from every state it can show. The voice picker is sized from the
+> voices installed rather than a guessed 12.
 **Severity: LOW — cosmetic, but a family, not a one-off**
 **Found:** 2026-12-01, same screenshots.
 
@@ -193,6 +198,11 @@ list) or the owner knows it is flat and names topics accordingly.
 Architect's call. Nothing changes until he rules.
 
 ### QA-07 · Topics · nested scrolling — four vertical bars, three stacked in one column
+> **PARTLY FIXED — Block 8, 2026-12-03.** The compose pane's dead
+> horizontal bar is removed with QA-15's two siblings, so this
+> finding is one bar smaller than filed. **The outer canvas is still
+> open and still blocked:** deciding whether it can go needs a
+> measurement in the running app, not a code read.
 **Severity: MEDIUM — structural, and it makes the wheel unpredictable**
 **Found:** 2026-12-01, by the owner, from a zoomed crop of the right edge.
 He could not name it and asked the right question anyway: "what happens
@@ -236,6 +246,11 @@ avoidance is well-established practice, and dressing it in a fake
 citation would be worse than stating it plainly.
 
 ### QA-08 · Reader · the one-click path to Topics is in the menu and was not seen
+> **FIXED — Block 8, 2026-12-03.** The item is added unconditionally,
+> which settles the board's open question: this is density, not a
+> hiding condition. It was item 31 of 33. The three
+> send-the-selection-somewhere actions now open the menu, above the
+> clipboard verbs.
 **Severity: LOW-MEDIUM — discoverability, and it left the real feature untested**
 **Found:** 2026-12-01, from the owner's own account of how he filed a
 book paragraph.
@@ -314,6 +329,9 @@ whether the highlight stays visible for the whole reading.
 ---
 
 ### QA-10 · Reader · "📌 Add to topic…" is present and the owner cannot find it
+> **FIXED — Block 8, 2026-12-03**, with QA-08 and by the same change.
+> **Still owed: his confirmation.** Whether the hoisted position is
+> where he looks can only be answered by him opening the menu.
 **Severity: MEDIUM — discoverability, now reported twice**
 **Found:** 2026-12-01. Follows QA-08 and upgrades it from an inference.
 
@@ -360,6 +378,9 @@ whole house.
 ---
 
 ### QA-11 · Study Notes · auto-title leaves a dangling separator
+> **FIXED — Block 8, 2026-12-03.** `labels.clean_title` at save. Not
+> at prefill: the stamp has to end in a separator for him to type
+> after it.
 **Severity: LOW — cosmetic, but it is the app not finishing its sentence**
 **Found:** 2026-12-02, in the database behind his screenshot.
 
@@ -376,6 +397,10 @@ the user portion is empty.
 ---
 
 ### QA-12 · Study Notes · two timestamps for one note, disagreeing by 46 minutes
+> **FIXED — Block 8, 2026-12-03.** The stamping points are confirmed
+> in code and the split is INTENTIONAL and useful: the title is the
+> time he started, `created_at` the time he saved. Labelled, not
+> removed — and a gate keeps the split alive.
 **Severity: LOW-MEDIUM — probably correct behaviour, entirely unexplained**
 **Found:** 2026-12-02.
 
@@ -577,6 +602,10 @@ constraint it explains. That is what the paperwork is for.
 ---
 
 ### QA-15 · Commentary · a horizontal scrollbar that cannot scroll
+> **FIXED — Block 8, 2026-12-03.** And it was **three** bars, not
+> one: Topics' compose pane and the Glossary definition pane carried
+> the same dead control. A gate forbids any horizontal scrollbar in
+> this shell, since every Text in it wraps.
 **Severity: cosmetic — a dead control, not a broken one**
 **Found:** 2026-12-02 by reading `sentinel_personal_development.py:22721`.
 
@@ -661,6 +690,10 @@ reading one line further turned a suspicion into nothing.
 ---
 
 ### QA-16 · Journal · the list computes a preview it cannot display
+> **FIXED — Block 8, 2026-12-03.** Two causes, both closed: the
+> length was a constant never checked against the pane, and the pane
+> was `stretch="never"` so widening the window could not help. The
+> budget is now measured from the widget's own font.
 **Severity: cosmetic**
 **Found:** 2026-12-02.
 
@@ -1436,6 +1469,112 @@ on live buttons; see below.
 
 ---
 
+#### Block 8 — CLOSED 2026-12-03 · the Do Later batch, as ONE convention
+
+The board's own instruction for this group was *fix these as one sweep,
+not six patches* — because five of them are the same defect and two are
+the same dead control. Taken together they are:
+
+> **A label is shown at a width it can be READ at, a cut is shown as a
+> cut, and a control is drawn only if it can act.**
+
+That rule now lives in `lyceum/labels.py` (25 tests) rather than in
+whoever edits the next line.
+
+**QA-03 — the mechanism turned out to be exact.** `Voice not` was not a
+width that needed nudging. The button is **created** saying `🎤  Voice`
+and the idle-restore reconfigures it to `🎤  Voice note` — *one state
+under two spellings, five characters apart* — and inside a PanedWindow
+the pane keeps the width it was given. Both sites now use `MIC_IDLE`, and
+the button is sized from `widest(MIC_LABELS)`, so a fourth state added
+later cannot clip either. The voice picker's guessed `width=12` is now
+measured from the voices actually installed on this machine, capped so
+one freakish driver name cannot push the bar off the window.
+
+**QA-15 — the board filed one dead scrollbar and there were three.**
+Topics' compose pane, the Glossary definition pane and Commentary each
+carried a horizontal `Scrollbar` on a `wrap=tk.WORD` Text. With word wrap
+no line can exceed the pane — Tk character-wraps even a single word too
+long to fit — so `xview` stays pinned at 0.0–1.0 and the bar has no range
+to travel. All three are gone, with their `xscrollcommand` bindings.
+**One of the three was a bar from QA-07's count**, so that finding's
+"four vertical scrollbars" problem is now smaller than it was filed as.
+
+**QA-08 / QA-10 — the board said settle the cause before fixing, and it
+was settled statically.** Either something hid `📌 Add to topic…` in the
+state he was in, or the menu was too dense to read. The item is added
+**unconditionally** — no branch, no condition — which rules out the
+larger defect and leaves density. It was **item 31 of 33, three lines
+below the Copy he opens the menu to reach.**
+
+So the fix is position, not another control. The three
+send-the-selection-somewhere actions now **open** the menu, above the
+clipboard verbs. The clipboard verbs lose nothing by being second: he
+already knows where they are, which is how he found them in the first
+place. A gate asserts `📌 Add to topic…` is parsed as appearing *before*
+`Copy`, that all three are in the first four items, that **none is listed
+twice** — hoisting without removing would be a new defect in the fix's
+clothes — and that the item has not become conditional, because that
+would be a different and larger defect that position would not help.
+
+**QA-11 — the repair belongs at save, not at prefill.** The stamp *has*
+to end in `" — "`: it is prefilled into an entry box and he types after
+it, so there is nowhere else to put a separator. If he typed nothing, the
+separator had nothing to separate, and the note saved as
+`Mon Nov 16, 2026 · 21:23 —`. `clean_title` strips a trailing separator
+at save and leaves a leading one alone — a title he chose to begin with a
+dash is his business.
+
+**QA-12 — confirmed in code, then labelled rather than removed.** The
+stamping points are now verified: the **title** is stamped by
+`_new_study_note` when ✚ New is pressed, `created_at` by `_save_study_notes`
+when 💾 Save is pressed. So the 46-minute gap is how long he spent
+writing, and it is worth keeping — it records when a thought *started* as
+well as when it was filed. The save confirmation now says which is which.
+A gate asserts the split **survives**, so a later pass cannot "tidy" this
+by stamping the save time into the title and lose the start time.
+
+**QA-16 — the app computed 36 characters into a pane that drew four.**
+Two causes, both fixed: the left pane was `stretch="never"`, so widening
+the window could not help, and the preview length was a constant that had
+never been checked against the pane. The pane stretches now, and the
+budget is asked of the widget — its pixel width, less the date column and
+the scrollbar, divided by one character's width in its own font (the list
+is Consolas, so that is the real answer rather than an average). A floor
+covers the first draw, when `winfo_width()` is still 1.
+
+**QA-25 — the size is no longer guessed at all.** `830x36` for a bar that
+draws as two rows, with `minsize(160, 30)` permitting worse. The widgets
+are now built **first** and the window asks *them*: `update_idletasks`,
+then `winfo_reqwidth` / `winfo_reqheight`, clamped to the screen, with the
+remembered position preserved and the measured need used as the floor so
+it cannot be shrunk back to broken by hand. **A guessed number cannot
+survive a control being added, and several have been added since 830×36
+was written** — which is why the fix is a measurement rather than a
+bigger number.
+
+**Suite:** 806 passed, 15 skipped (754 + 52: 25 kernel, 27 gates).
+
+**The comment trap fired a FOURTH time — in a gate written after the rule
+was settled.** The QA-25 gate scanned the file for `830x36` and failed on
+*the comment recording the fix*. Three earlier instances are already on
+this board with the rule spelled out. The repair was the same as before
+(parse the call arguments instead), but the lesson has changed: **writing
+the rule down three times did not make it automatic. What finally worked
+was the question "is this a question about text, or about code?" asked
+before the gate is written** — and `830x36` is a question about what the
+code *passes* to `geometry`.
+
+**One gate of mine was blind and was caught by testing it.** The QA-11
+gate asserted `clean_title` appeared *somewhere* in the save path, and
+passed while the typed-title call had been reverted to a bare `.strip()`
+— the second call, on the derived title, satisfied it. Six of the seven
+deliberate reintroductions failed their gate correctly; that one did not,
+which is the entire argument for breaking the code on purpose instead of
+checking that the gate is green.
+
+---
+
 ### Still owed on the Do Now findings
 - **QA-09 needs a live re-test by the owner.** Paste two sentences into
   Topics, press 🔊 Read, watch whether the highlight stays visible for the
@@ -1468,26 +1607,29 @@ Things that lose data, mislead the reader, or fail a textbook check.
 |---|---|---|---|
 | **QA-19** | **GREEN means two things across tabs** | **4** | **schema CHECK + load map + stored rows** |
 | ~~QA-20~~ | ~~10 of 16 button colours fail WCAG 1.4.3 AA~~ | 5 | **FIXED Block 7, 2026-12-03** — ink measured, no hue changed but `ACCENT_SKY` |
-| QA-21 | measure real button target sizes | 1 | needs the app running |
-| QA-07 | nested scrolling, four vertical bars | 3 | layout rework, needs a design pass |
+| QA-21 | measure real button target sizes | 1 | **needs the app running — the only finding with no codeable part** |
+| QA-07 | nested scrolling, ~~four~~ vertical bars | 3 | **PARTLY FIXED Block 8** — the horizontal bar is gone; the outer canvas needs the app running |
 | QA-06 | no subtopic hierarchy | ? | **his decision** — `parent_id` or not |
 | — | `eliminate` vs "Do Later" key/label | 1 | **his decision**, Assistant-Notes §5 |
 
-### ⏳ Do Later — Not Urgent, Not Important · 6 blocks, one batch
-**Fix these as one sweep, not six patches.** Five of them are the same
-defect — *the app knows something and never says it* — and two are the
-same dead control. A single pass over the shell is cheaper than six.
+### ⏳ Do Later — CLOSED as one batch, Block 8, 2026-12-03
+**Fixed as one sweep, not six patches** — the board's own instruction,
+followed. Five were the same defect (*the app knows something and never
+says it*) and two the same dead control, so they resolved to **one
+convention** in `lyceum/labels.py`: a label is shown at a width it can be
+read at, a cut is shown as a cut, and a control is drawn only if it can
+act.
 
-| # | What | Family |
+| # | What | What it turned out to be |
 |---|---|---|
-| QA-03 | toolbar labels wider than controls | dead control |
-| QA-15 | horizontal scrollbar that cannot scroll | dead control |
-| QA-16 | preview computed to 36 chars, shows ~20 | knows / never says |
-| QA-25 | undocked toolbar window 830×36, hides its own controls | layout |
-| QA-08 | one-click path to Topics hidden in a menu | knows / never says |
-| QA-10 | "📌 Add to topic…" present, unfindable | knows / never says |
-| QA-11 | auto-title leaves a dangling separator | cosmetic |
-| QA-12 | two timestamps for one note, 46 min apart | cosmetic |
+| ~~QA-03~~ | toolbar labels wider than controls | **two spellings of one mic state**, five characters apart |
+| ~~QA-15~~ | horizontal scrollbar that cannot scroll | **three** dead bars, not one |
+| ~~QA-16~~ | preview computed to 36 chars, shows ~20 | two causes: a guessed length AND `stretch="never"` |
+| ~~QA-25~~ | undocked toolbar window 830×36 | fixed by measuring, not by a bigger guess |
+| ~~QA-08~~ | one-click path to Topics hidden in a menu | item 31 of 33, **unconditional** — density, not hiding |
+| ~~QA-10~~ | "📌 Add to topic…" present, unfindable | same cause as QA-08; fixed by position |
+| ~~QA-11~~ | auto-title leaves a dangling separator | repair belongs at save, not at prefill |
+| ~~QA-12~~ | two timestamps for one note, 46 min apart | **correct behaviour**, now labelled rather than removed |
 
 ### 👥 Delegate — Urgent, Not Important · the owner's 10 minutes
 | # | What | Who |
@@ -2129,6 +2271,10 @@ in a file with nine correct neighbours.
 ---
 
 ### QA-25 · Toolbar · the undocked window is too small for its own contents
+> **FIXED — Block 8, 2026-12-03.** The widgets are built first and
+> the window is sized from `winfo_reqwidth`/`reqheight`, clamped to
+> the screen, with the measured need as its floor. **Still owed: his
+> confirmation** that every control is present once undocked.
 **Severity: medium**
 **Found:** 2026-12-02.
 

@@ -6,9 +6,9 @@ Section numbering below follows that clause.
 **Tester:** Shannon Brian Kelley (Falcon One) — architect / QA
 **Scribe:** Claude, shop foreman (Falcon Two)
 **Opened:** 2026-12-01 · **Last updated:** 2026-12-03 ·
-**Status:** SWEEP CLOSED · FIX PHASE — 12 of 25 fixed; the 10 open all
-need either the running app or one shared layout pass. No finding is
-waiting on a decision.
+**Status:** SWEEP CLOSED · FIX PHASE — 20 of 25 fixed. Everything that
+can be fixed from the source is fixed. The 2 still open both need the
+application running to settle; nothing waits on a decision.
 
 > **This file is for the repo and for humans. It is NOT the model's card.**
 > It grows every session and will pass 900 words, after which a note card
@@ -76,8 +76,8 @@ an employer does not get to round in its own favour.**
 ## 7.4.3 Test completion evaluation
 
 **Sweep complete: 12 of 12 areas walked, 25 findings.**
-**Fix phase: 12 of 25 fixed, 2 closed during the sweep, 1 closed as a
-pass by the tester. 10 open.**
+**Fix phase: 20 of 25 fixed, 2 closed during the sweep, 1 closed as a
+pass by the tester. 2 open, both blocked on the running application.**
 
 Fixed 2026-12-03, in seven blocks, each with regression gates and a clean
 suite before the next began:
@@ -90,21 +90,26 @@ suite before the next began:
 | 4 | QA-09, QA-22 | `44a6262` | 667 passed, 15 skipped |
 | 5 | QA-06 + the `eliminate`/"Do Later" key | `e5450c6` | 687 passed, 15 skipped |
 | 6 | QA-19 | `627e28d` | 720 passed, 15 skipped |
-| 7 | QA-20 | — | 754 passed, 15 skipped |
+| 7 | QA-20 | `16f497f` | 754 passed, 15 skipped |
+| 8 | QA-03, 08, 10, 11, 12, 15, 16, 25 (+ part of QA-07) | — | 806 passed, 15 skipped |
 
 Blocks 1–4 closed the **Do Now** quadrant entire. Blocks 5–7 closed the
 three **Scheduled** findings that were not blocked on the running app:
 QA-06 and the quadrant key once the tester ruled on both, then QA-19 and
-QA-20.
+QA-20. **Block 8 closed the Do Later quadrant entire — as one batch, not
+eight patches, which is what the board itself instructed** — and took one
+dead scrollbar out of QA-07 on the way.
 
-**Four new pure kernels** were lifted out of the Tk shell so the logic
+**Five new pure kernels** were lifted out of the Tk shell so the logic
 could be tested headlessly at all: `lyceum/topic_tree.py` (hierarchy
 ordering), `lyceum/zones.py` (cognitive-load tiers), `lyceum/contrast.py`
-(WCAG arithmetic), plus `_planner_insert_task` as the single guarded
-insert path.
+(WCAG arithmetic), `lyceum/labels.py` (label and preview fitting), plus
+`_planner_insert_task` as the single guarded insert path. **Four of the
+five exist because the defect was a rule the shell did not have** — not
+because a function was too long.
 
-**118 new regression gates, zero regressions.** The suite rose 636 → 754
-and the skip count never moved off 15 across all seven blocks. Full
+**170 new tests, zero regressions.** The suite rose 636 → 806 and the
+skip count never moved off 15 across all eight blocks. Full
 detail, including what each fix turned out to be rather than what it was
 planned to be, is in `docs/QA_SWEEP_2026-12.md` under **WORK LOG**.
 
@@ -120,12 +125,13 @@ next sweep:** a one-keyword fix can be costed from the finding; a fix
 that must *announce* something, or that *writes* something, cannot be
 costed until its callers have been read.
 
-**Remaining 10 findings**, and what each is waiting on:
+**Remaining 2 findings. Both need the application running; neither has a
+part that can be settled from the source.**
 
-| Blocked on | Findings |
-|---|---|
-| The app running — needs a live measurement | QA-21 (target size), QA-07 (the outer canvas half) |
-| One batch, one layout convention — not eight patches | QA-03, QA-08, QA-10, QA-11, QA-12, QA-15, QA-16, QA-25 |
+| # | What is left | Why it cannot be closed here |
+|---|---|---|
+| QA-21 | real button target sizes vs WCAG 2.2 2.5.8 / 2.5.5 | the figure comes from `winfo_height()` on live buttons. Arithmetic from padding puts them near 27px — probably passing AA, probably failing AAA — and **an estimate from padding is not a measurement**, which is why it was never given a severity |
+| QA-07 | whether the outer canvas can be removed | one of its bars went in Block 8. Deciding the rest needs the nesting seen on screen at his real window size |
 
 **Nothing is now blocked on a decision by the tester.** Both items that
 were — QA-06's hierarchy and the `eliminate`/"Do Later" key — were ruled
@@ -178,9 +184,13 @@ QA-07.
   are the evidence; the number was wrong.)*
   **Closed `e7b51da`** — the outlier is now `wrap=tk.WORD`, and a gate
   forbids `wrap=tk.NONE` returning to the shell.
-- Dead controls found: **2** (QA-03, QA-15), both horizontal scrollbars
-  on panes that cannot scroll horizontally. Enough to treat as a
-  shell-wide pattern rather than two isolated patches.
+- Dead controls found: **2** (QA-03, QA-15) during the sweep; **3 dead
+  horizontal scrollbars** when the shell was actually swept in Block 8 —
+  Topics' compose pane and the Glossary definition pane carried the same
+  control as Commentary. **Closed Block 8**, with a gate forbidding any
+  horizontal scrollbar in this shell, since every Text in it wraps. The
+  decision to treat two instances as a shell-wide pattern rather than two
+  patches is what found the third.
 - **WCAG 2.1 contrast audit, shell-wide:** 10 of 16 accent colours failed
   1.4.3 AA at the shipped 11pt-bold label size; 3 failed 1.4.11 against the
   page background. **Closed Block 7** — and the true population was
@@ -255,6 +265,20 @@ QA-07.
 - ~~QA-06: the tester believes Topics has a parent/child hierarchy. It does
   not.~~ **Closed `e5450c6`** — he ruled yes, and it does now. NULL
   `parent_id` means top level, so no existing row was reinterpreted.
+- **Three Block 8 fixes change what he sees and he has not seen them.**
+  The reader's right-click menu now opens with the three destination
+  actions instead of Cut/Copy/Paste; the undocked toolbar sizes itself;
+  and the Journal preview length moves with the pane. All three are
+  gated, none is confirmed in the field. **QA-10 in particular is only
+  half answered by code:** that the item is now in the first four items
+  is asserted, but whether that is where he looks is a question only he
+  can answer.
+- **`_ftb_size_to_contents` is static-checked only.** The measurement it
+  performs — `update_idletasks` then `winfo_reqheight` — cannot run
+  without a display, so the gate proves the window is sized after its
+  widgets are built and from their own requirement, and proves the floor
+  is tall enough for two rows. **It does not prove the number that comes
+  back is right.** That needs the toolbar undocked once.
 - **The contrast gate measures the source, not the screen.** It recomputes
   every ratio from the published formula against the colours the file
   declares. It cannot see a colour Tk substitutes at run time, a theme

@@ -722,3 +722,19 @@
   scope is a finding about the audit**, and the fix was to harvest the
   population from the source instead of listing it, so a colour added
   later cannot ship below the line.
+
+- **2026-12-03 (second entry) — eight "cosmetic" findings were one
+  missing rule.** The lowest-priority group on the December board —
+  labels wider than their controls, a dead scrollbar, a preview computed
+  longer than the pane that shows it, a window fixed at a size its own
+  contents outgrew — were filed separately and fixed as one convention:
+  *a label is shown at a width it can be read at, a cut is shown as a
+  cut, and a control is drawn only if it can act.* For the paper: the
+  interesting result is how often the repair was a **measurement
+  replacing a guess** — the button sized from every label it can show
+  rather than the first, the preview budget asked of the widget's own
+  font, the window asking its widgets what they need. Each guessed
+  constant had been correct when written and was overtaken by a control
+  added later, which is a maintenance property rather than an
+  accessibility one, though it surfaced as an accessibility defect every
+  time.
