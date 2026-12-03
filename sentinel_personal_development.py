@@ -1678,7 +1678,15 @@ class BookReader:
         self._ftb_is_docked = False
         self._ftb_dock_target = None
         self._build_floating_toolbar_widgets(win)
-        self._save_floating_toolbar_state(target_host=getattr(self._load_handoff_state() or {}, "floating_toolbar", {}).get("host", "main"))
+        # QA-24 (2026-12-03): this was `getattr(state, "floating_toolbar",
+        # {})`. _load_handoff_state() returns a DICT, and getattr looks for
+        # an attribute, not a key -- so it always fell through to {} and the
+        # host was a hardcoded "main". The bar never remembered the window
+        # it was living in. Nine other call sites in this file already use
+        # the .get() form; this was the lone outlier.
+        _state = self._load_handoff_state() or {}
+        _prev_host = (_state.get("floating_toolbar") or {}).get("host", "main")
+        self._save_floating_toolbar_state(target_host=_prev_host)
 
     def _floating_toolbar_toggle(self) -> None:
         if self._ftb_is_docked:
@@ -19929,7 +19937,12 @@ class BookReader:
         cwrap = tk.Frame(compose, bg=BG_DARK)
         cwrap.pack(fill=tk.BOTH, expand=True)
         self._topic_compose = tk.Text(
-            cwrap, wrap=tk.NONE, font=("Segoe UI", 12),
+            # QA-05 (2026-12-03): the ONLY wrap=tk.NONE text surface in
+            # the shell. Four sibling read panes -- Study Notes, AI Chat,
+            # Glossary, Commentary -- were observed wrapping live during the
+            # 2026-12 sweep, against a 33-to-1 file count. Pasted book text
+            # ran off the right edge and the owner could not read it back.
+            cwrap, wrap=tk.WORD, font=("Segoe UI", 12),
             bg=BG_INPUT, fg=FG_TEXT, insertbackground=FG_TEXT,
             padx=12, pady=10, relief=tk.FLAT, undo=True,
             highlightthickness=0, bd=0)
@@ -27513,7 +27526,12 @@ class BookReader:
     _EISENHOWER_QUADRANTS = [
         # (key, label, subtitle, accent_color, grid_row, grid_col)
         ("do",        "🔥 Do Now",    "Urgent  &  Important",      "ACCENT_GREEN", 0, 0),
-        ("eliminate", "⏳ Do Later",  "Lower priority / can wait", "YELLOW",       0, 1),
+        # QA-17 (2026-12-03): read "Lower priority / can wait", which
+        # is the DEFINITION of Important-Not-Urgent -- the Scheduled box
+        # diagonally opposite. The other three state their grid coordinate;
+        # this one now does too. The screen label stays "Do Later" (owner's
+        # choice); only the subtitle changes.
+        ("eliminate", "⏳ Do Later",  "Not Urgent, Not Important", "YELLOW",       0, 1),
         ("delegate",  "👥 Delegate",  "Urgent, Not Important",     "ACCENT_RED",   1, 0),
         ("schedule",  "🗓 Scheduled", "Important, Not Urgent",     "WHITE",        1, 1),
     ]

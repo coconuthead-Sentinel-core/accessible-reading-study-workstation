@@ -862,8 +862,58 @@ aside Pomodoro cycles and that gives us a schedule to follow."*
 **Nothing in this table is worked until the sweep closes.** Five areas
 remain. This is the plan, not the permission.
 
+**Sweep closed 2026-12-02. Work authorised 2026-12-03**, in his words:
+*"We had a batch of bugs that we were gonna fix… let's start taking care
+of that batch."* The table above stands as written; progress is recorded
+in the work log below, so the plan and what actually happened stay
+separately readable.
+
 A block is 25 minutes. Estimates include writing the test, not just the
 edit — a fix without a guard against its own return is not finished.
+
+### WORK LOG
+
+#### Block 1 — CLOSED 2026-12-03 · QA-24, QA-17, QA-05 · 4 blocks estimated
+Three one-line fixes taken together because all three are single-keyword
+edits in the same file, and one commit with one test module costs less
+than three.
+
+| # | Change | Where |
+|---|---|---|
+| QA-24 | `getattr(state, …)` → `(_state.get("floating_toolbar") or {}).get("host", "main")` | `sentinel_personal_development.py` ~1681 |
+| QA-17 | `eliminate` subtitle → `"Not Urgent, Not Important"` | ~27529 |
+| QA-05 | `wrap=tk.NONE` → `wrap=tk.WORD` on the Topics compose pane | ~19940 |
+
+Each edit carries an inline comment naming the finding, the date, and
+why it survived. The comment is part of the fix: the next reader of line
+1681 should not have to find this board to learn that nine neighbours
+already used `.get`.
+
+**Static gate:** `tests/test_qa_sweep_2026_12_fixes.py`, 7 tests.
+- QA-24 gets three: a scan forbidding `getattr(self._load_handoff_state(`
+  anywhere in the shell, a check that the dock host is read from stored
+  state rather than hardcoded, and one that pins the Python behaviour the
+  defect depended on — `getattr` on a dict falls through to its default.
+  If Python ever changes that, the gate can go; until then the test says
+  out loud why the bug was silent.
+- QA-17 gets a gate that reads **all four** quadrant subtitles together
+  and requires each to state its grid coordinate. It checks them the way
+  the owner found the defect: side by side, not one at a time.
+- QA-05 gets a gate forbidding `wrap=tk.NONE` in the shell, plus one
+  holding `wrap=tk.WORD` above 30 occurrences so the convention is
+  defended from both directions.
+
+**A gate that scans source text matches its own documentation.** The
+first run failed twice — on the QA-05 comment that quotes `wrap=tk.NONE`
+and the QA-17 comment that quotes *"Lower priority / can wait"*. Both
+gates now read code lines only, skipping lines whose first character is
+`#`. This is a real trap and not a one-off: every fix in this batch is
+commented with the pattern it replaced, so **every text-scanning gate
+written for this batch must skip comments or it fails forever.**
+
+**Suite:** 643 passed, 15 skipped. Baseline before Block 1 was 636
+passed, 15 skipped — 636 + 7 new = 643, with the skip count unchanged.
+No regression.
 
 ### 🔥 Do Now — Urgent & Important · 8 blocks (~3.5 h with breaks)
 Things that lose data, mislead the reader, or fail a textbook check.
