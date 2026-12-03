@@ -1123,7 +1123,7 @@ class BookReader:
         self._journal_current_id: int | None = None
         self._journal_save_after_id: str | None = None
         # Eisenhower matrix — one autosaving editor per quadrant. With
-        # the calendar redesign only the bottom two (delegate, eliminate)
+        # the calendar redesign only the bottom two (delegate, later)
         # remain as text editors; "do" and "schedule" are now driven by
         # the day_blocks table.
         self._eisenhower_widgets: dict = {}
@@ -3215,9 +3215,14 @@ class BookReader:
         matrix_menu.add_command(label="👥  Delegate  (Urgent, Not Important)",
             command=lambda: self.add_selection_to_matrix_quadrant(
                 "delegate", source_widget=self.notes_area))
-        matrix_menu.add_command(label="⏳  Do Later  (Lower priority)",
+        # QA-17, second instance (found 2026-12-03 while renaming the
+        # key): this menu label still read "(Lower priority)" -- the same
+        # phrase that defines Important-Not-Urgent, i.e. the Scheduled
+        # box. Fixing the tile subtitle had left the menu saying it. One
+        # finding, two places; the sweep saw one of them.
+        matrix_menu.add_command(label="⏳  Do Later  (Not Urgent, Not Important)",
             command=lambda: self.add_selection_to_matrix_quadrant(
-                "eliminate", source_widget=self.notes_area))
+                "later", source_widget=self.notes_area))
         m.add_cascade(label="🎯  Add to Matrix", menu=matrix_menu)
         m.add_command(label="📒  Look up in glossary",
                       command=lambda: self.lookup_selected_in_glossary(
@@ -19973,6 +19978,18 @@ class BookReader:
                   font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg="white",
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=8, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(0, 4))
+        # QA-06: the subtopic action gets a VISIBLE button, not only a
+        # right-click entry. The panel's own convention is that secondary
+        # actions live on the context menu to keep it uncluttered -- but
+        # QA-08 and QA-10 on the sweep board are both "the feature exists
+        # in a menu and he never found it", and shipping a brand-new
+        # capability into that same menu would be committing a known
+        # defect on purpose. The menu gets the two refiling commands as
+        # well; this button is the one that teaches the feature exists.
+        tk.Button(ltbtn, text="↳ Subtopic", command=self._create_subtopic,
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg="white",
+                  activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=8, pady=4,
+                  cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(0, 4))
         list_frame = tk.Frame(left, bg=BG_DARK)
         list_frame.pack(fill=tk.BOTH, expand=True)
         self._topics_listbox = tk.Listbox(
@@ -19999,6 +20016,15 @@ class BookReader:
                              activeforeground="white")
         topic_menu.add_command(label="✏  Rename topic",
                                command=self._rename_selected_topic)
+        # QA-06: refiling an EXISTING topic. Creating a new subtopic is on
+        # the visible button beside "+ New"; these two move something that
+        # already exists, which is the rarer action and belongs here.
+        topic_menu.add_separator()
+        topic_menu.add_command(label="↳  File under another topic…",
+                               command=self._set_topic_parent)
+        topic_menu.add_command(label="⬆  Move to top level",
+                               command=self._clear_topic_parent)
+        topic_menu.add_separator()
         topic_menu.add_command(label="🗑  Delete topic",
                                command=self._delete_selected_topic)
         def _topic_menu_popup(event):
@@ -20168,16 +20194,32 @@ class BookReader:
     def _refresh_tab_topics(self) -> None:
         if not hasattr(self, "_topics_listbox"):
             return
-        rows = self._db_query(
-            "SELECT t.id, t.title, COUNT(e.id) "
+        # QA-06 (owner's decision 2026-12-03): topics nest one level, so
+        # the list is a two-level tree rather than a flat alphabetical
+        # run. The ORDER and INDENT rules are pure logic and live in
+        # lyceum/topic_tree.py with their own tests -- this method only
+        # draws what the kernel returns.
+        from lyceum import topic_tree
+        raw = self._db_query(
+            "SELECT t.id, t.title, COUNT(e.id), t.parent_id "
             "FROM topics t LEFT JOIN topic_entries e ON e.topic_id = t.id "
             "GROUP BY t.id ORDER BY t.title COLLATE NOCASE")
-        self._topics_records = rows
+        self._topics_raw = raw
+        rows = topic_tree.order_for_display(raw)
+        # _topics_records is indexed by listbox row, so it has to carry
+        # the SAME order the kernel just produced. Keeping the old
+        # (id, title, count) shape means _show_topic_entries and every
+        # other reader keeps working unchanged.
+        self._topics_records = [(i, t, c) for i, t, c, _d in rows]
         self._topics_listbox.delete(0, tk.END)
-        for _id, title, n in rows:
-            self._topics_listbox.insert(tk.END, f" {title}  ({n})")
+        for _id, title, n, depth in rows:
+            self._topics_listbox.insert(
+                tk.END, topic_tree.indent_label(title, n, depth))
+        _subs = sum(1 for _i, _t, _c, d in rows if d > 0)
         self._topics_stats_var.set(
-            f"{len(rows)} topic{'s' if len(rows) != 1 else ''}")
+            f"{len(rows)} topic{'s' if len(rows) != 1 else ''}"
+            + (f" · {_subs} subtopic{'s' if _subs != 1 else ''}"
+               if _subs else ""))
         self._topic_entries_listbox.delete(0, tk.END)
         self._topic_entries_records = []
         self._topic_entries_label_var.set("Entries")
@@ -20444,19 +20486,188 @@ class BookReader:
         # callback can run when the box is confirmed.
         self._prompt_inline("New topic", "Topic name:", self._insert_new_topic)
 
-    def _insert_new_topic(self, name: str) -> None:
+    def _insert_new_topic(self, name: str, parent_id=None) -> None:
         name = name.strip()
         if not name:
             return
         try:
             self._db_exec(
-                "INSERT INTO topics (title, created_at) VALUES (?, ?)",
-                (name, datetime.now().isoformat()),
+                "INSERT INTO topics (title, created_at, parent_id) "
+                "VALUES (?, ?, ?)",
+                (name, datetime.now().isoformat(), parent_id),
             )
         except sqlite3.IntegrityError:
             messagebox.showinfo(
                 "Already exists", f"A topic named '{name}' already exists.")
+            return
         self._refresh_tab_topics()
+        if parent_id is not None:
+            _p = [t for i, t, _c, _d in getattr(self, "_topics_raw", [])
+                  if i == parent_id]
+            self.set_status(f"📌 ✓ “{name}” filed under "
+                            f"“{_p[0] if _p else parent_id}”.")
+
+    # ---- QA-06: topic hierarchy, one level deep -------------------------
+    # The owner described the list as "the main topic and a subtopic" when
+    # the table had no parent at all, so every row was a sibling. He ruled
+    # on 2026-12-03 that topics nest. The ordering and indent rules are a
+    # pure kernel (lyceum/topic_tree.py, 19 unit tests); these methods are
+    # the shell's three doors into it -- create a child, refile an existing
+    # topic, promote one back to the top.
+
+    def _selected_topic(self):
+        """(id, title) of the selected topic, or None — and SAY so.
+
+        Every caller below needs the same two lines, and a silent return
+        on an empty selection is the defect class this sweep found six
+        times over.
+        """
+        sel = self._topics_listbox.curselection()
+        if not sel:
+            self.set_status("📌 Pick a topic in the list first.")
+            return None
+        tid, title, _n = self._topics_records[sel[0]]
+        return tid, title
+
+    def _create_subtopic(self) -> None:
+        """↳ Subtopic — a new topic filed under the selected one."""
+        got = self._selected_topic()
+        if got is None:
+            return
+        tid, title = got
+        from lyceum import topic_tree
+        raw = getattr(self, "_topics_raw", [])
+        # One level only, so a child cannot take children of its own.
+        # Refuse out loud and name the parent he should use instead.
+        _parent_of = {i: p for i, _t, _c, p in raw}
+        if _parent_of.get(tid) is not None:
+            _gp = [t for i, t, _c, _d in raw if i == _parent_of[tid]]
+            self.set_status(
+                f"📌 “{title}” is already a subtopic — topics nest one "
+                "level deep, so it cannot hold subtopics of its own. "
+                + (f"File the new one under “{_gp[0]}” instead."
+                   if _gp else ""))
+            return
+        _short = " ".join(str(title).split())
+        if len(_short) > 40:
+            _short = _short[:40] + "…"
+        self._prompt_inline(f"New subtopic under “{_short}”",
+                            "Subtopic name:",
+                            lambda n, p=tid: self._insert_new_topic(n, p))
+
+    def _set_topic_parent(self) -> None:
+        """↳ File under another topic… — refile an existing topic."""
+        got = self._selected_topic()
+        if got is None:
+            return
+        tid, title = got
+        from lyceum import topic_tree
+        raw = getattr(self, "_topics_raw", [])
+        options = topic_tree.eligible_parents(raw, tid)
+        if not options:
+            # Declines out loud, and explains which of the two reasons
+            # it is, because "nothing happened" is not an answer.
+            self.set_status(
+                "📌 There is no other top-level topic to file this "
+                "under. Make one with + New first — topics nest one "
+                "level, so a subtopic cannot be a parent.")
+            return
+        kids = topic_tree.would_orphan_children(raw, tid)
+        if kids:
+            self.set_status(
+                f"📌 “{title}” has {len(kids)} subtopic"
+                f"{'s' if len(kids) != 1 else ''} "
+                f"({', '.join(t for _i, t in kids[:3])}"
+                f"{'…' if len(kids) > 3 else ''}). Move "
+                f"{'them' if len(kids) != 1 else 'it'} to the top level "
+                "first — topics nest one level deep.")
+            return
+        self._choose_topic_parent(tid, title, options)
+
+    def _choose_topic_parent(self, tid: int, title: str, options) -> None:
+        """A small chooser listing the topics `tid` may be filed under."""
+        win = tk.Toplevel(self._study_win or self.root)
+        win.title("File under…")
+        win.configure(bg=BG_DARK)
+        self._fit_dialog(win, 420, 340)
+        _short = " ".join(str(title).split())
+        if len(_short) > 48:
+            _short = _short[:48] + "…"
+        tk.Label(win, text=f"File “{_short}” under:", bg=BG_DARK, fg=FG_TEXT,
+                 font=("Segoe UI", 11), padx=14, anchor=tk.W,
+                 wraplength=380, justify=tk.LEFT
+                 ).pack(fill=tk.X, pady=(14, 2))
+        tk.Label(win, text="Double-click a topic, or select it and press "
+                           "Enter.  Esc cancels.",
+                 bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9),
+                 padx=14, anchor=tk.W).pack(fill=tk.X, pady=(0, 6))
+        lb = tk.Listbox(win, bg=BG_INPUT, fg=FG_TEXT,
+                        selectbackground=ACCENT_CYAN, selectforeground="white",
+                        font=("Segoe UI", 11), relief=tk.FLAT, bd=0,
+                        highlightthickness=0, activestyle="none",
+                        exportselection=False)
+        lb.pack(fill=tk.BOTH, expand=True, padx=14, pady=(0, 10))
+        for _pid, ptitle in options:
+            short = ptitle if len(ptitle) <= 54 else ptitle[:54] + "…"
+            lb.insert(tk.END, f" {short}")
+        lb.selection_set(0)
+        lb.focus_set()
+
+        def _commit(_e=None):
+            sel = lb.curselection()
+            if not sel:
+                self.set_status("📌 No topic chosen — nothing refiled.")
+                win.destroy()
+                return
+            pid, ptitle = options[sel[0]]
+            try:
+                self._db_exec("UPDATE topics SET parent_id=? WHERE id=?",
+                              (pid, tid))
+            except Exception as e:
+                messagebox.showerror("Could not refile", str(e), parent=win)
+                return
+            win.destroy()
+            self._refresh_tab_topics()
+            self.set_status(f"📌 ✓ “{_short}” filed under “{ptitle}”.")
+
+        lb.bind("<Double-Button-1>", _commit)
+        lb.bind("<Return>", _commit)
+        win.bind("<Escape>", lambda _e: win.destroy())
+        # A TUPLE pad belongs on .pack(), never in a widget constructor --
+        # Rule A in tests/test_designlaws.py, a crash this project already
+        # fixed once project-wide. The linter caught it here on the first
+        # run, which is the gate earning its keep.
+        btns = tk.Frame(win, bg=BG_DARK, padx=14)
+        btns.pack(fill=tk.X, side=tk.BOTTOM, pady=(0, 12))
+        tk.Button(btns, text="↳ File under", command=_commit,
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg="white",
+                  activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=10,
+                  pady=4, cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
+        tk.Button(btns, text="Cancel", command=win.destroy,
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg="white",
+                  activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=10,
+                  pady=4, cursor="hand2", borderwidth=0).pack(side=tk.LEFT,
+                                                              padx=(6, 0))
+
+    def _clear_topic_parent(self) -> None:
+        """⬆ Move to top level."""
+        got = self._selected_topic()
+        if got is None:
+            return
+        tid, title = got
+        raw = getattr(self, "_topics_raw", [])
+        _parent_of = {i: p for i, _t, _c, p in raw}
+        if _parent_of.get(tid) is None:
+            self.set_status(f"📌 “{title}” is already a top-level topic.")
+            return
+        try:
+            self._db_exec("UPDATE topics SET parent_id=NULL WHERE id=?",
+                          (tid,))
+        except Exception as e:
+            messagebox.showerror("Could not move", str(e))
+            return
+        self._refresh_tab_topics()
+        self.set_status(f"📌 ✓ “{title}” moved to the top level.")
 
     def _rename_selected_topic(self) -> None:
         sel = self._topics_listbox.curselection()
@@ -20488,9 +20699,30 @@ class BookReader:
         preview = " ".join(str(title).split())
         if len(preview) > 60:
             preview = preview[:60] + "…"
+        # QA-06: a topic can now have subtopics, and the schema promotes
+        # them to the top level rather than deleting them
+        # (ON DELETE SET NULL). That is the safe behaviour but NOT what a
+        # user assumes of a delete, so the dialog states it before he
+        # agrees. A confirmation that understates what it does is worse
+        # than no confirmation.
+        from lyceum import topic_tree
+        _kids = topic_tree.would_orphan_children(
+            getattr(self, "_topics_raw", []), tid)
+        _kid_note = ""
+        if _kids:
+            _names = ", ".join(f"'{t}'" for _i, t in _kids[:3])
+            if len(_kids) > 3:
+                _names += f", and {len(_kids) - 3} more"
+            _kid_note = (
+                f"\n\nIts {len(_kids)} subtopic"
+                f"{'s' if len(_kids) != 1 else ''} ({_names}) "
+                f"{'are' if len(_kids) != 1 else 'is'} NOT deleted — "
+                f"{'they move' if len(_kids) != 1 else 'it moves'} back "
+                "to the top level.")
         if not messagebox.askyesno(
             "Delete topic?",
-            f"Permanently delete '{preview}' and its {n} entries?",
+            f"Permanently delete '{preview}' and its {n} entries?"
+            + _kid_note,
             # Parent to the workspace: unparented, the confirm could open
             # BEHIND the Study window — Delete looked dead (QA 2026-07-25).
             parent=self._study_win or self.root,
@@ -23819,7 +24051,7 @@ class BookReader:
 
         For 'do' and 'schedule' (the calendar half), a new Pomodoro
         block is created on the active day with the text as its title
-        and a default 25-minute duration. For 'delegate' and 'eliminate'
+        and a default 25-minute duration. For 'delegate' and 'later'
         (the free-form half) the text is appended to the existing body
         as a bulleted entry.
 
@@ -26014,7 +26246,7 @@ class BookReader:
                         self.set_status(
                             f"⚔ Carried → Do Now + today's Planner: "
                             f"“{carry}”. Sort the rest: schedule / "
-                            "delegate / eliminate.")
+                            "delegate / do later.")
                     elif landed and dup:
                         self.set_status(
                             f"⚔ Carried into Do Now: “{carry}” — "
@@ -27748,7 +27980,12 @@ class BookReader:
         # diagonally opposite. The other three state their grid coordinate;
         # this one now does too. The screen label stays "Do Later" (owner's
         # choice); only the subtitle changes.
-        ("eliminate", "⏳ Do Later",  "Not Urgent, Not Important", "YELLOW",       0, 1),
+        # Key renamed `eliminate` -> `later` (Assistant-Notes §5, owner's
+        # decision 2026-12-03, OPTION (a)): keep the gentler label, move
+        # the schema to match it. Eisenhower's fourth quadrant DELETES;
+        # "Do Later" DEFERS. The app had one of each and the screen was
+        # the honest one. Stored rows migrated in init_study_db().
+        ("later",     "⏳ Do Later",  "Not Urgent, Not Important", "YELLOW",       0, 1),
         ("delegate",  "👥 Delegate",  "Urgent, Not Important",     "ACCENT_RED",   1, 0),
         ("schedule",  "🗓 Scheduled", "Important, Not Urgent",     "WHITE",        1, 1),
     ]

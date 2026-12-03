@@ -134,9 +134,13 @@ class QA17QuadrantSubtitleTest(unittest.TestCase):
     together, the way he looked at them.
     """
 
+    # Key renamed `eliminate` -> `later` on 2026-12-03 (Assistant-Notes
+    # §5, option (a), the owner's decision). QA-17 was always about the
+    # SUBTITLE, not the key, so the requirement is unchanged -- only the
+    # key this gate looks the subtitle up by.
     EXPECTED = {
         "do":        "Urgent",
-        "eliminate": "Not Urgent, Not Important",
+        "later":     "Not Urgent, Not Important",
         "delegate":  "Urgent, Not Important",
         "schedule":  "Important, Not Urgent",
     }

@@ -88,22 +88,33 @@ class EisenhowerQuadrantVocabularyTest(unittest.TestCase):
        that does not exist in any form. Now reads schedule / delegate /
        eliminate.
 
-    2. OPEN DESIGN QUESTION, not touched. The key ``eliminate`` means
-       DELETE in Eisenhower's own matrix; the label "Do Later" means
-       DEFER. Those are different decisions about the same task, and
-       which one this app should offer is Falcon One's call as architect,
-       not a thing to silently "correct" in either direction. Logged for
-       him rather than changed. A personal-development tool may well
-       want the gentler bucket on purpose.
+    2. OPEN DESIGN QUESTION -- **DECIDED by Falcon One 2026-12-03,
+       OPTION (a).** The key ``eliminate`` meant DELETE in Eisenhower's
+       own matrix; the label "Do Later" meant DEFER. He chose to keep the
+       gentler label and move the schema to match it, so the stored key
+       is now ``later``.
+
+       He was right from the start and the record should say so: he twice
+       described his own matrix as "do now, defer, schedule, delegate",
+       and the foreman corrected him off the schema. The correction was
+       wrong. He was reading the screen accurately and the schema was the
+       thing out of step. A personal-development tool wanting the gentler
+       bucket on purpose is exactly what this is.
+
+       Migration lives in ``init_study_db()``: 16 ``matrix_task_log``
+       rows and one empty ``eisenhower`` row moved, verified against a
+       COPY of the live database before shipping, and idempotent.
 
     This gate polices KEYS only. It deliberately does not police English
-    labels, because the label is a design decision and a test that
-    enforces one would freeze a question that is still open.
+    labels, because the label is a design decision -- and now that the
+    decision is made, the gate's job changes from "record the
+    disagreement" to "hold the resolution", which is what the tests below
+    do.
     """
 
     #: The only four. Source of truth is the column comment on the
     #: matrix tables in lyceum/db/study_db.py.
-    QUADRANTS = ("do", "schedule", "delegate", "eliminate")
+    QUADRANTS = ("do", "schedule", "delegate", "later")
 
     #: Keys that look real and are not. These are what a status message
     #: written from memory reaches for.
@@ -135,21 +146,47 @@ class EisenhowerQuadrantVocabularyTest(unittest.TestCase):
         for q in self.QUADRANTS:
             self.assertIn(q, schema)
 
-    def test_the_label_and_the_key_disagree_and_that_is_recorded(self):
-        """Not an assertion about which is right -- a tripwire.
+    def test_the_label_and_the_key_now_agree(self):
+        """The tripwire fired as designed, and this is its answer.
 
-        If someone later renames the key or the label so the two agree,
-        this test fails and whoever did it must say so in the commit
-        message. That is the point: the disagreement is KNOWN, and it
-        should not resolve itself quietly in either direction.
+        It used to assert that BOTH "Do Later" and "eliminate" were
+        present, so that resolving the mismatch in either direction would
+        fail the suite and force whoever did it to say which option won
+        in the commit message. That is exactly what happened: option (a),
+        2026-12-03, owner's decision.
+
+        Its job is now the opposite -- hold the resolution so the
+        mismatch cannot creep back.
         """
         src = self._shell_source()
         self.assertIn("Do Later", src,
-                      "the 'Do Later' label is gone -- was the open design "
-                      "question in this class's docstring decided? Say so.")
-        self.assertIn("eliminate", src,
-                      "the 'eliminate' key is gone -- was the open design "
-                      "question in this class's docstring decided? Say so.")
+                      "option (a) keeps the gentler label; losing it "
+                      "would silently re-decide a settled question")
+        self.assertIn('("later",', src,
+                      "the stored key must be `later`, matching the label")
+
+    def test_the_old_key_is_gone_as_a_quadrant(self):
+        """`eliminate` survives ONLY in the unrelated ABCDE feature.
+
+        ABCDE priorities are a different system in the same app, where
+        E genuinely does mean eliminate. That is not the quadrant key and
+        must not be swept up by this rename -- so the gate names the
+        exception rather than banning the word.
+        """
+        src = self._shell_source()
+        offenders = []
+        for n, line in enumerate(src.splitlines(), 1):
+            if "eliminate" not in line.lower():
+                continue
+            low = line.lower()
+            if "abcde" in low or '("e",' in low or "e·eliminate" in low:
+                continue          # the ABCDE priority system
+            if line.lstrip().startswith("#"):
+                continue          # the comment recording this very rename
+            offenders.append("line %d: %s" % (n, line.strip()[:80]))
+        self.assertEqual(
+            offenders, [],
+            "`eliminate` is no longer a quadrant key: " + nl_join(offenders))
 
 
 def nl_join(items):

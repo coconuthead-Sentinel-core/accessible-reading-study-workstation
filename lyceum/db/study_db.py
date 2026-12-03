@@ -61,7 +61,13 @@ CREATE INDEX IF NOT EXISTS idx_highlights_book ON highlights(book);
 CREATE TABLE IF NOT EXISTS topics (
     id INTEGER PRIMARY KEY,
     title TEXT NOT NULL UNIQUE,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    -- QA-06, owner's decision 2026-12-03: topics nest one level.
+    -- NULL = a top-level topic. Existing installs get this column by
+    -- additive ALTER in init_study_db(); fresh ones get it here, and the
+    -- two must stay in step or a new machine behaves differently from
+    -- his.
+    parent_id INTEGER REFERENCES topics(id) ON DELETE SET NULL
 );
 CREATE TABLE IF NOT EXISTS topic_entries (
     id INTEGER PRIMARY KEY,
@@ -156,7 +162,7 @@ CREATE INDEX IF NOT EXISTS idx_matrix_pom_when ON matrix_pomodoros(started_at);
 CREATE TABLE IF NOT EXISTS matrix_task_log (
     id INTEGER PRIMARY KEY,
     task_text TEXT NOT NULL DEFAULT '',
-    quadrant TEXT NOT NULL DEFAULT 'do',     -- do | delegate | eliminate | schedule
+    quadrant TEXT NOT NULL DEFAULT 'do',     -- do | delegate | later | schedule
     completed_at TEXT NOT NULL,
     pomodoro_id INTEGER                       -- nullable: null = no active block
 );
@@ -853,6 +859,66 @@ def init_study_db() -> None:
             if "archived_at" not in have:
                 con.execute("ALTER TABLE prompt_library "
                             "ADD COLUMN archived_at TEXT")
+        except sqlite3.Error:
+            pass
+        # Additive migration: topics.parent_id — QA-06, decided by the
+        # owner 2026-12-03. He described the list as "the main topic and a
+        # subtopic"; the table had no parent, so the two rows were
+        # siblings and nothing in the schema expressed containment. He was
+        # about to build a filing habit on a hierarchy that did not exist,
+        # and filing habits are expensive to undo once there are hundreds
+        # of rows -- which is why this was put to him as an architect's
+        # call rather than guessed at.
+        #
+        # NULL parent_id means a top-level topic, so every existing row
+        # stays exactly what it was. No backfill, no default to fight.
+        try:
+            have = {r[1] for r in con.execute(
+                "PRAGMA table_info(topics)").fetchall()}
+            if "parent_id" not in have:
+                con.execute("ALTER TABLE topics ADD COLUMN parent_id INTEGER")
+        except sqlite3.Error:
+            pass
+        # Data migration: quadrant key 'eliminate' -> 'later'.
+        #
+        # QA sweep 2026-12, Assistant-Notes §5, decided by the owner
+        # 2026-12-03: OPTION (a) -- keep the gentler screen label
+        # "⏳ Do Later" and rename the stored key to match it.
+        #
+        # Why (a) and not (b) or (c): Eisenhower's fourth quadrant DELETES
+        # the task; "Do Later" DEFERS it. Those are different decisions
+        # and the app had one of each -- the key said eliminate, the
+        # screen said defer. The owner twice described his own matrix as
+        # "do now, defer, schedule, delegate", and the foreman corrected
+        # him off the schema; the correction was wrong and he was reading
+        # the label accurately. The schema was the thing out of step, so
+        # the schema moved.
+        #
+        # Idempotent by WHERE clause. The eisenhower row is a PRIMARY KEY,
+        # so if a 'later' row somehow already exists the rename would
+        # collide -- in that case the stale 'eliminate' row is dropped
+        # instead, and only when it is empty, so no body is ever
+        # destroyed by a migration.
+        try:
+            tabs = {r[0] for r in con.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+            if "eisenhower" in tabs:
+                _has_later = con.execute(
+                    "SELECT COUNT(*) FROM eisenhower WHERE quadrant='later'"
+                ).fetchone()[0]
+                if _has_later:
+                    con.execute(
+                        "DELETE FROM eisenhower WHERE quadrant='eliminate' "
+                        "AND COALESCE(TRIM(body),'')=''")
+                else:
+                    con.execute("UPDATE eisenhower SET quadrant='later' "
+                                "WHERE quadrant='eliminate'")
+            if "matrix_task_log" in tabs:
+                # The completion history. These rows feed the scoreboard's
+                # `best` figure, so losing them would silently change a
+                # number the owner reads.
+                con.execute("UPDATE matrix_task_log SET quadrant='later' "
+                            "WHERE quadrant='eliminate'")
         except sqlite3.Error:
             pass
         con.commit()
