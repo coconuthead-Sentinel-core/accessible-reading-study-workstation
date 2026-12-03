@@ -51,9 +51,9 @@ class AddressTest(unittest.TestCase):
 
 class CardTest(unittest.TestCase):
     def test_a_card_round_trips_its_fields(self):
-        c = card("H5", "The box model", "padding", zone="YELLOW", load=6)
+        c = card("H5", "The box model", "padding", zone="MEDIUM", load=6)
         self.assertEqual(c["cell"], "H5")
-        self.assertEqual(c["zone"], "YELLOW")
+        self.assertEqual(c["zone"], "MEDIUM")
         self.assertEqual(c["load"], 6)
 
     def test_a_missing_title_is_refused(self):
@@ -68,8 +68,15 @@ class CardTest(unittest.TestCase):
         """One vocabulary across the app, not two.
 
         A card and an excerpt at the same load must land in the same
-        zone, or the word GREEN means two different things inside one
-        program.
+        tier, or one word means two different things inside one program.
+
+        QA-19 footnote, worth keeping: this test named the exact failure
+        mode -- "the word GREEN means two different things inside one
+        program" -- and passed throughout, because its scope was the
+        READING surfaces, where the vocabulary really was consistent.
+        The collision was with the Priority Matrix, which this test never
+        looked at. A gate can describe a bug correctly and still miss it
+        by being scoped to one subsystem.
         """
         for load in (1, 3, 4, 6, 7, 10):
             with self.subTest(load=load):
@@ -77,10 +84,22 @@ class CardTest(unittest.TestCase):
                                  util.zone_for_load(load))
 
     def test_an_explicit_zone_wins_over_the_mapping(self):
-        self.assertEqual(card("H5", zone="RED", load=10)["zone"], "RED")
+        self.assertEqual(card("H5", zone="LIGHT", load=10)["zone"], "LIGHT")
 
-    def test_no_load_and_no_zone_defaults_green(self):
-        self.assertEqual(card("H5")["zone"], "GREEN")
+    def test_a_legacy_colour_zone_is_accepted_and_translated(self):
+        """A card from an older export must still file.
+
+        GREEN was the HARDEST tier, so it maps to HEAVY -- not to LIGHT,
+        which is what guessing from the colour would give and would
+        silently re-tier everything he has.
+        """
+        self.assertEqual(card("H5", zone="GREEN")["zone"], "HEAVY")
+        self.assertEqual(card("H5", zone="RED")["zone"], "LIGHT")
+        self.assertEqual(card("H5", zone="YELLOW")["zone"], "MEDIUM")
+
+    def test_no_load_and_no_zone_uses_the_documented_default(self):
+        from lyceum import zones
+        self.assertEqual(card("H5")["zone"], zones.DEFAULT)
 
     def test_an_off_scale_load_is_refused(self):
         for bad in (0, 11, "6", True):

@@ -150,14 +150,26 @@ SUPPORTED_EXTS = (".txt", ".md", ".docx", ".pdf", ".rtf", ".html", ".htm")
 # with a YAML front-matter block inside the .md file so the saved content
 # is self-describing when read in any plain-text viewer.
 META_SUFFIX       = ".meta.json"
-LIBRARY_ZONES     = ("GREEN", "YELLOW", "RED")
-LIBRARY_ZONE_DEFAULT = "GREEN"
-LIBRARY_ZONE_EMOJI = {"GREEN": "🟢", "YELLOW": "🟡", "RED": "🔴"}
-LIBRARY_ZONE_COLOR = {"GREEN": "#2ecc71", "YELLOW": "#f1c40f", "RED": "#e74c3c"}
-# Recommended cognitive-load defaults per zone (spec quote: GREEN 7–10,
-# YELLOW 4–6, RED 1–3).
-LIBRARY_ZONE_LOAD_DEFAULT = {"GREEN": 8, "YELLOW": 5, "RED": 2}
-LIBRARY_ZONE_LOAD_RANGE   = {"GREEN": (7, 10), "YELLOW": (4, 6), "RED": (1, 3)}
+# QA-19 (2026-12-03): the reading tiers were GREEN / YELLOW / RED, and
+# GREEN meant the HARDEST material (load 7-10) -- while the Priority
+# Matrix, two tabs away, uses GREEN for "Do Now" and RED for "Delegate".
+# Green meant "go" in one place and "hardest" in another. The repair is
+# to stop sharing the vocabulary rather than to swap the colours round,
+# because aligning two palettes leaves two unrelated systems speaking
+# one language and waiting to drift again.
+#
+# The rules live in lyceum/zones.py and are imported, never retyped. The
+# colours below are a visual cue only; the LABEL carries the meaning,
+# which is QA-22's lesson applied here before anyone had to find it
+# twice. All three clear WCAG 1.4.3 AA against white.
+from lyceum import zones as _zones
+LIBRARY_ZONES        = _zones.TIERS
+LIBRARY_ZONE_DEFAULT = _zones.DEFAULT
+LIBRARY_ZONE_EMOJI   = dict(_zones.EMOJI)
+LIBRARY_ZONE_COLOR   = dict(_zones.COLOR)
+LIBRARY_ZONE_LABEL   = dict(_zones.LABEL)
+LIBRARY_ZONE_LOAD_DEFAULT = dict(_zones.DEFAULT_LOAD)
+LIBRARY_ZONE_LOAD_RANGE   = dict(_zones.RANGES)
 
 # ---- Study workspace storage --------------------------------------------
 # STUDY_DIR / STUDY_DB — lyceum.db.study_db (SQLite). Same folder also holds
@@ -3980,13 +3992,13 @@ class BookReader:
 
     # ---- Library zone helpers ------------------------------------------
     # self._cognitive_load is a fixed internal default (no longer a user
-    # dial). It still maps to a library zone (GREEN/YELLOW/RED) so saved
+    # dial). It still maps to a library tier (LIGHT/MEDIUM/HEAVY) so saved
     # excerpts get a zone + cognitive_load value in their front-matter,
     # which the FastAPI platform reads. Persisted to STUDY_DIR/session.json.
 
     def _load_session_state(self) -> None:
         """Populate self._cognitive_load from the session JSON. Default 7
-        (start of the GREEN zone) if no file exists or it's malformed."""
+        (start of the HEAVY tier) if no file exists or it's malformed."""
         self._cognitive_load = 7
         try:
             with open(SESSION_STATE_PATH, "r", encoding="utf-8") as f:
@@ -13908,8 +13920,19 @@ class BookReader:
             try:
                 with open(p, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                if data.get("zone") not in LIBRARY_ZONES:
-                    data["zone"] = LIBRARY_ZONE_DEFAULT
+                # QA-19: this is the ONE place sidecars are read, so the
+                # legacy colour names are translated here and every
+                # downstream reader (the zone filter, Ask Library, the
+                # list) sees canonical tiers without knowing they ever
+                # changed.
+                #
+                # It also fixes a quieter bug than the rename. The old
+                # code coerced any unrecognised zone to the DEFAULT --
+                # so an existing sidecar reading 'RED' (the EASIEST tier)
+                # would have been silently re-tiered to the default,
+                # which is the heaviest. normalize() maps it to LIGHT,
+                # which is what the file actually said.
+                data["zone"] = _zones.normalize(data.get("zone"))
                 if not isinstance(data.get("cognitive_load"), int):
                     data["cognitive_load"] = LIBRARY_ZONE_LOAD_DEFAULT[data["zone"]]
                 return data
@@ -14513,7 +14536,11 @@ class BookReader:
 
     def _render_ask_match(self, parent: tk.Widget, m: dict, owner_win: tk.Toplevel) -> None:
         """Render one Ask Library match as a clickable card."""
-        zone = (m.get("zone") or "GREEN").upper()
+        # QA-19: a sidecar .meta.json on disk may still say GREEN for
+        # years. normalize() accepts the legacy colour names, so an old
+        # file keeps displaying instead of falling back to a default
+        # that would quietly mis-tier it.
+        zone = _zones.normalize(m.get("zone"))
         zone_color = LIBRARY_ZONE_COLOR.get(zone, ACCENT_SLATE)
         src_full = m.get("source_book") or ""
         src_label = os.path.basename(src_full) if src_full else (m.get("doc_id") or "unknown")

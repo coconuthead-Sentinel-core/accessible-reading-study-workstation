@@ -7,11 +7,19 @@ from lyceum import util
 
 class ZoneAndFormatTest(unittest.TestCase):
     def test_zone_for_load(self):
-        self.assertEqual(util.zone_for_load(9), "GREEN")
-        self.assertEqual(util.zone_for_load(7), "GREEN")
-        self.assertEqual(util.zone_for_load(5), "YELLOW")
-        self.assertEqual(util.zone_for_load(4), "YELLOW")
-        self.assertEqual(util.zone_for_load(1), "RED")
+        """QA-19 (2026-12-03): these used to assert GREEN for load 9.
+
+        GREEN meant the HARDEST tier here while the Priority Matrix uses
+        GREEN for "Do Now", so one app had two meanings for one word.
+        The tiers are now LIGHT/MEDIUM/HEAVY. Thresholds are unchanged --
+        only the names -- which is why every boundary below is the same
+        number it always was.
+        """
+        self.assertEqual(util.zone_for_load(9), "HEAVY")
+        self.assertEqual(util.zone_for_load(7), "HEAVY")
+        self.assertEqual(util.zone_for_load(5), "MEDIUM")
+        self.assertEqual(util.zone_for_load(4), "MEDIUM")
+        self.assertEqual(util.zone_for_load(1), "LIGHT")
 
     def test_fmt_hm(self):
         self.assertEqual(util.fmt_hm(0), "0m")

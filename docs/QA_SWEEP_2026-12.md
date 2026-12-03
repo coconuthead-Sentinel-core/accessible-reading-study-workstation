@@ -1185,6 +1185,147 @@ panel writes through `_planner_insert_task`, never relaxed. A gate that
 encodes a location rather than a requirement fights the next correct
 refactor.
 
+#### Block 5 — CLOSED 2026-12-03 · QA-06 + the quadrant naming · the two he had to rule on
+He answered both: **QA-06 yes** (topics nest), **naming option (a)** (keep
+the label, move the schema). QA-14 he closed himself as a **pass** — the
+harvested definition matches the book, and only he has the .docx.
+
+**QA-06.** `topics` gains a nullable `parent_id`; NULL means top level, so
+every existing row stays what it was and nothing is backfilled. Ordering
+and indent rules are a pure kernel, `lyceum/topic_tree.py`, with 19 tests
+and no display or database.
+
+Four behaviours are deliberate, each with a test: an orphaned `parent_id`
+shows at top level rather than hiding the row; a cycle cannot hang the
+list; self-parenting is ignored; a grandchild is clamped rather than
+dropped. **The invariant with its own test is "every row given is a row
+returned"** — a hierarchy bug that silently drops a topic is the
+expensive kind, because he has no reason to suspect the list rather than
+his own memory.
+
+A child is drawn with a `└` as well as an indent. Indentation alone
+conveys structure by position, which is the same error as conveying state
+by colour alone — QA-22's lesson, applied before anyone had to find it
+twice.
+
+**The new-subtopic action got a VISIBLE button**, not just a menu entry.
+The panel's convention is that secondary actions live on the right-click
+menu, but **QA-08 and QA-10 on this board are both "the feature is in a
+menu and he never found it"** — putting a brand-new capability there
+would be committing a known defect on purpose. Refiling an existing topic
+is on the menu; creating one is on the button.
+
+Every refusal speaks: filing a subtopic under a subtopic names the
+grandparent to use instead, refiling with no eligible parent says which
+of the two reasons applies, and **Delete now states that subtopics are
+promoted rather than deleted.** `ON DELETE SET NULL` is the safe
+behaviour but not what a user assumes of a delete, and a confirmation
+that understates what it does is worse than none.
+
+**The naming decision.** His "yes" could not pick among three options, so
+the record states what was inferred and from what: he twice described his
+own matrix as *"do now, defer, schedule, delegate"*, and during QA-17 he
+chose to keep "Do Later" on screen. Option (a) is the one matching how he
+actually thinks about that box. **He was right from the start and the
+record now says so** — the foreman corrected him off the schema, and the
+correction was wrong.
+
+The migration moved 16 `matrix_task_log` rows and one empty `eisenhower`
+row, **verified against a COPY of the live database**: 112 log rows before
+and after, his 1,651-character Do Now body untouched, idempotent on a
+second run.
+
+**The tripwire fired exactly as designed.**
+`test_designlaws.py::EisenhowerQuadrantVocabularyTest` asserted that BOTH
+the label and the old key were present, so resolving the mismatch either
+way would fail the suite and force the commit message to name the winning
+option. Its job is now to hold the resolution instead of recording the
+disagreement.
+
+**Found while renaming — QA-17 had a second instance.** The notes context
+menu still read *"Do Later (Lower priority)"*, the same phrase that
+defines Important-Not-Urgent. One finding, two places; the sweep saw one.
+
+**Caught by an existing gate:** the new parent-chooser dialog had
+`pady=(0, 12)` in a `tk.Frame` **constructor** — Rule A, a crash this
+project already fixed project-wide once. The linter caught it on the
+first run.
+
+**Suite:** 687 passed, 15 skipped.
+
+#### Block 6 — CLOSED 2026-12-03 · QA-19 · the vocabulary collision
+**The repair is to stop sharing the vocabulary, not to align the two
+palettes.** Aligned palettes leave two unrelated systems speaking one
+language and waiting to drift again. Load tiers are now
+**LIGHT / MEDIUM / HEAVY**, which say what they measure; the Priority
+Matrix keeps its colour accents, which are genuinely colours there. Only
+one of the two systems was lying about what it measured.
+
+New kernel `lyceum/zones.py` holds tiers, ranges, labels, colours and the
+legacy mapping — imported by the shell, `grid_cards` and `srs`, which each
+used to carry their own hard-coded triple. **Three copies meant three
+chances to disagree.** 24 unit tests.
+
+**Thresholds did not move.** Only names. Every boundary in
+`tests/test_util.py` is the same number it always was.
+
+**The direction of the legacy mapping is the finding.** `GREEN` → `HEAVY`,
+not `LIGHT`. Mapping it by how the colour *feels* would have silently
+re-tiered every card he owns; his A1 is the Riemann hypothesis, filed
+`green`, and it is not light reading.
+
+**A quieter bug surfaced underneath.** `_load_meta` coerced any
+unrecognised zone to the DEFAULT, which is the heaviest tier — so an
+existing sidecar reading `RED` (the EASIEST tier) would have been
+silently re-tiered to the hardest. Normalizing at that one chokepoint
+maps it to LIGHT, which is what the file actually said. The rename found
+a mis-tiering bug that had nothing to do with the rename.
+
+**The table rebuilds.** Two tables store a tier behind a `CHECK`, and
+SQLite cannot `ALTER` a `CHECK`, so each was rebuilt. This was the most
+invasive operation of the whole fix phase, so it was written to be
+boring: guarded on the old `CHECK` text still being present (which is
+what makes it idempotent), columns copied **by name** from
+`PRAGMA table_info` so a table that has gained a column is not truncated,
+the new `CREATE` built by rewriting the stored one rather than retyping
+the schema, one transaction per table, and **the row count asserted
+before the original is dropped** — a short copy rolls back instead of
+losing rows.
+
+Verified twice against copies of the live database, never the live file:
+- **His data:** 17 rows GREEN → HEAVY. Counts, titles, `card_id` values
+  and column lists identical; `foreign_key_check` clean,
+  `integrity_check` ok; second run a no-op.
+- **Synthetic:** every row is GREEN in his database, so YELLOW and RED
+  were **untested paths**. Planted both and confirmed per-row:
+  `YELLOW → MEDIUM`, `RED → LIGHT`, `GREEN → HEAVY`. Testing only the
+  data you happen to have is how the other two mappings ship broken.
+
+**A test named this bug correctly and still missed it.**
+`test_grid_cards.py::test_a_load_without_a_zone_uses_the_app_wide_mapping`
+carried the docstring *"or the word GREEN means two different things
+inside one program"* — and passed throughout, because its scope was the
+READING surfaces, where the vocabulary really was consistent. The
+collision was with the Matrix, which that test never looked at. **A gate
+can describe a defect in its own words and still miss it by being scoped
+to one subsystem.**
+
+**Recorded, deliberately not changed — the default tier.** The old
+default was `GREEN`, i.e. **HEAVY**: every card and book has been
+defaulting to the HARDEST tier, load 8. That is almost certainly not
+anyone's intention; it simply read as innocuous while spelled "GREEN".
+It is preserved so this rename changes nothing about behaviour.
+**Owner's call:** should a new card default to MEDIUM instead? Changing a
+default changes how everything filed from now on is tiered, which is not
+a rename's business.
+
+**Also left for him:** `ACCENT_CYAN` and `ACCENT_TEAL` remain 1.02:1
+apart — the same colour under two names. Which one moves is a design
+choice, and after QA-20's ink fix both pass AA, so nothing is failing a
+standard while it waits.
+
+**Suite:** 720 passed, 15 skipped.
+
 ### Still owed on the Do Now findings
 - **QA-09 needs a live re-test by the owner.** Paste two sentences into
   Topics, press 🔊 Read, watch whether the highlight stays visible for the

@@ -47,8 +47,12 @@ from lyceum import util
 #: one and read by the other still lines up.
 CELL_PATTERN = re.compile(r"^([A-Z])([0-9]{1,3})$")
 
-#: Sentinel's zone vocabulary, not a second set.
-ZONES = ("GREEN", "YELLOW", "RED")
+#: Sentinel's zone vocabulary, not a second set. QA-19 (2026-12-03)
+#: renamed it off colour words: GREEN used to mean the HARDEST tier here
+#: while the Priority Matrix uses GREEN for "Do Now", so one application
+#: spoke two languages. Imported rather than retyped.
+from lyceum import zones as _zones
+from lyceum.zones import TIERS as ZONES
 
 LOAD_MIN = 1
 LOAD_MAX = 10
@@ -80,8 +84,8 @@ CREATE TABLE IF NOT EXISTS grid_cards (
     cell        TEXT NOT NULL UNIQUE,
     title       TEXT NOT NULL,
     body        TEXT NOT NULL DEFAULT '',
-    zone        TEXT NOT NULL DEFAULT 'GREEN'
-                CHECK (zone IN ('GREEN','YELLOW','RED')),
+    zone        TEXT NOT NULL DEFAULT 'HEAVY'
+                CHECK (zone IN ('LIGHT','MEDIUM','HEAVY')),
     load        INTEGER CHECK (load BETWEEN 1 AND 10),
     created_at  TEXT NOT NULL,
     updated_at  TEXT
@@ -160,7 +164,14 @@ def new_card(cell, title, body, created_at, zone=None, load=None):
             raise ValueError(
                 f"load must be {LOAD_MIN} to {LOAD_MAX}; got {load}")
     if zone is None:
-        zone = util.zone_for_load(load) if load is not None else "GREEN"
+        zone = (util.zone_for_load(load) if load is not None
+                else _zones.DEFAULT)
+    else:
+        # QA-19: accept a legacy colour name on the way in and store the
+        # canonical tier. A card read from an older export, or a sidecar
+        # a user edited by hand, must still file -- a tier the app
+        # refuses is a card it loses.
+        zone = _zones.normalize(zone, default=zone)
     if zone not in ZONES:
         raise ValueError(f"zone must be one of {ZONES}; got {zone!r}")
     if not created_at:

@@ -48,7 +48,7 @@ class OperatorTest(unittest.TestCase):
         self.assertTrue(condition_passes(
             "tags", "contains", "cs", {"tags": ["cs", "math"]}))
         self.assertTrue(condition_passes(
-            "zone", "in", ["GREEN", "YELLOW"], {"zone": "GREEN"}))
+            "zone", "in", ["HEAVY", "MEDIUM"], {"zone": "HEAVY"}))
 
     def test_operator_false_when_unmet(self):
         self.assertFalse(condition_passes("x", ">", 10, {"x": 3}))

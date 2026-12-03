@@ -592,5 +592,127 @@ class QA22ActiveTabIsNotColourAloneTest(unittest.TestCase):
                       "the marker has to be rebuilt from a clean label")
 
 
+class QA19OneVocabularyPerSystemTest(unittest.TestCase):
+    """QA-19: green meant "go" on one tab and "hardest" on another.
+
+    `zone_for_load` returned GREEN for load 7-10 — the HARDEST material —
+    while the Priority Matrix uses GREEN for *Do Now* and RED for
+    *Delegate*. The owner's A1 card, "Riemann hypothesis, most famous
+    problem in all of math", was filed `green`.
+
+    It was found because he asked whether the Card Grid should have a
+    SCHEDULE zone. Answering that required reading the mapping.
+
+    The repair is to stop SHARING the vocabulary rather than to align the
+    two palettes, because aligned palettes leave two unrelated systems
+    speaking one language and waiting to drift again. These gates hold
+    the separation, not a particular colour.
+    """
+
+    def test_the_load_tiers_are_not_colour_words(self):
+        from lyceum import zones
+        banned = {"GREEN", "YELLOW", "RED", "AMBER", "ORANGE", "BLUE"}
+        self.assertEqual(
+            set(zones.TIERS) & banned, set(),
+            "a colour name in the load vocabulary recreates the exact "
+            "collision this finding is about")
+
+    def test_the_shell_imports_the_tiers_and_does_not_retype_them(self):
+        """A second copy of a vocabulary is the copy that drifts.
+
+        The shell, grid_cards and srs each used to carry their own
+        hard-coded triple. Three copies meant three chances to disagree.
+        """
+        src = _app_source()
+        self.assertIn("LIBRARY_ZONES        = _zones.TIERS", src)
+        self.assertNotIn('LIBRARY_ZONES     = ("GREEN", "YELLOW", "RED")',
+                         src)
+
+    def test_the_matrix_may_still_use_colour_names(self):
+        """The other half of the collision is NOT a defect.
+
+        The Priority Matrix's quadrant accents are genuinely colours and
+        mean what colours mean there. Only one of the two systems had to
+        move, and the load tiers are the one that was lying about what it
+        measured.
+        """
+        src = _app_source()
+        self.assertIn('"YELLOW"', src,
+                      "the Matrix's own colour accents are legitimate "
+                      "and should not have been swept up in the rename")
+
+    def test_legacy_tokens_are_still_readable(self):
+        """Sidecar .meta.json files on disk will say GREEN for years.
+
+        A tier the app cannot read is a book it cannot file, so the old
+        names are accepted forever — and they map by MEANING, not by how
+        the colour feels.
+        """
+        from lyceum import zones
+        self.assertEqual(zones.normalize("GREEN"), "HEAVY")
+        self.assertEqual(zones.normalize("RED"), "LIGHT")
+
+    def test_the_sidecar_reader_normalizes_instead_of_defaulting(self):
+        """The quieter bug underneath the rename.
+
+        `_load_meta` used to coerce any unrecognised zone to the
+        DEFAULT — which is the heaviest tier. So a sidecar reading 'RED'
+        (the EASIEST tier) would have been silently re-tiered to the
+        hardest. Normalizing maps it to LIGHT, which is what the file
+        actually said.
+        """
+        src = _app_source()
+        start = src.index("def _load_meta")
+        end = src.index("\n    def ", start + 1)
+        self.assertIn("_zones.normalize", src[start:end],
+                      "sidecars are read in exactly one place; the "
+                      "legacy translation belongs there")
+        self.assertNotIn('data.get("zone") not in LIBRARY_ZONES',
+                         src[start:end])
+
+    def test_the_migration_mapping_has_a_single_source(self):
+        from lyceum import zones
+        self.assertIn("sql_case", _app_tree_source_of("lyceum/db/study_db.py"),
+                      "the migration must take its mapping from "
+                      "lyceum.zones, not retype it in SQL")
+        self.assertEqual(
+            zones.LEGACY,
+            {"GREEN": "HEAVY", "YELLOW": "MEDIUM", "RED": "LIGHT"},
+            "the DIRECTION of this mapping is the finding: GREEN was "
+            "the hardest tier, not the easiest")
+
+    def test_the_migration_is_guarded_so_it_cannot_run_twice(self):
+        body = _app_tree_source_of("lyceum/db/study_db.py")
+        self.assertIn("def _migrate_zone_vocabulary", body)
+        # The guard must key off the OLD vocabulary still being in the
+        # stored CREATE statement -- that is what makes the rebuild a
+        # no-op on the second launch. Checked by reading the guard
+        # function's own body, which avoids asserting on a quoted SQL
+        # literal (nested quotes are how this very line got mangled
+        # once already).
+        guard = body.split("def needs_rebuild", 1)[1][:500]
+        self.assertIn("sqlite_master", guard)
+        self.assertIn("GREEN", guard,
+                      "the rebuild must be gated on the OLD check text "
+                      "still being present, which is what makes it "
+                      "idempotent")
+
+    def test_the_rebuild_verifies_the_row_count_before_dropping(self):
+        """A table rebuild that drops first and hopes is not a migration."""
+        body = _app_tree_source_of("lyceum/db/study_db.py")
+        i_assert = body.index("if after != before:")
+        i_drop = body.index("DROP TABLE {table}")
+        self.assertLess(
+            i_assert, i_drop,
+            "the row-count check must happen BEFORE the original table "
+            "is dropped, so a short copy rolls back instead of losing "
+            "rows")
+
+
+def _app_tree_source_of(relpath: str) -> str:
+    with open(os.path.join(_REPO, relpath), encoding="utf-8") as fh:
+        return fh.read()
+
+
 if __name__ == "__main__":
     unittest.main()

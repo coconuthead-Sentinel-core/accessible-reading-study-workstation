@@ -63,7 +63,7 @@ class AddCardTest(SRSBase):
     def test_round_trip(self):
         deck = self._deck()
         cid = self.svc.add_card(deck, "What is ACID?", "Atomicity…",
-                                zone="YELLOW", cognitive_load=7,
+                                zone="MEDIUM", cognitive_load=7,
                                 tags=["db", "acid"], now=NOW)
         view = self.svc.get_card(cid)
         self.assertEqual(view.front, "What is ACID?")

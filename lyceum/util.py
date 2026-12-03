@@ -10,12 +10,19 @@ from datetime import date, datetime, timedelta
 
 
 def zone_for_load(load) -> str:
-    """Cognitive-load (1-10) -> GREEN/YELLOW/RED reading zone."""
-    if load >= 7:
-        return "GREEN"
-    if load >= 4:
-        return "YELLOW"
-    return "RED"
+    """Cognitive-load (1-10) -> LIGHT/MEDIUM/HEAVY reading tier.
+
+    QA-19 (2026-12-03). This function used to return GREEN for load
+    7-10, i.e. GREEN meant the HARDEST material -- while the Priority
+    Matrix in the same app uses GREEN for *Do Now* and RED for
+    *Delegate*. Green meant "go" on one tab and "hardest" on another.
+    These three lines were the collision.
+
+    The rules now live in lyceum/zones.py so there is one definition of
+    a tier; this stays as the name every existing caller already uses.
+    """
+    from lyceum import zones
+    return zones.for_load(load)
 
 
 def fmt_hm(minutes) -> str:

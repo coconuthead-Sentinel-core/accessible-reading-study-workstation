@@ -922,6 +922,12 @@ def init_study_db() -> None:
         except sqlite3.Error:
             pass
         con.commit()
+        # QA-19: cognitive-load tiers renamed off colour words.
+        # GREEN/YELLOW/RED -> HEAVY/MEDIUM/LIGHT, meaning preserved
+        # exactly (GREEN was the HARDEST tier, so GREEN becomes HEAVY).
+        # Its own function because it REBUILDS two tables, and a table
+        # rebuild does not belong inlined in a list of ALTERs.
+        _migrate_zone_vocabulary(con)
         con.close()
     except sqlite3.Error as e:
         print(f"[lyceum.db] DB init error: {e}", file=sys.stderr)
@@ -932,6 +938,125 @@ def init_study_db() -> None:
                              os.path.join(db_location.backup_dir(STUDY_DIR), "study.db"))
     except Exception:
         pass
+
+
+def _migrate_zone_vocabulary(con) -> None:
+    """QA-19: rename the cognitive-load tiers off colour words.
+
+    GREEN/YELLOW/RED -> HEAVY/MEDIUM/LIGHT. Meaning is preserved exactly:
+    GREEN was the HARDEST tier (load 7-10), so GREEN becomes HEAVY. The
+    collision this ends is that the Priority Matrix uses GREEN for
+    "Do Now" and RED for "Delegate" -- green meant "go" on one tab and
+    "hardest" on another.
+
+    Two tables store a tier behind a CHECK constraint, and SQLite cannot
+    ALTER a CHECK, so each must be REBUILT. That is the most invasive
+    thing in this migration file, so it is written to be boring:
+
+    * **Guarded.** It runs only while the old CHECK text is still in
+      `sqlite_master`. Once rebuilt the guard is false and this is a
+      no-op forever -- which is also what makes it idempotent.
+    * **Column-driven.** Columns are read from `PRAGMA table_info` and
+      copied by NAME, so a table that has gained a column elsewhere is
+      not silently truncated to the shape this function was written
+      against.
+    * **One transaction per table**, so a failure leaves the original in
+      place rather than half a table.
+    * **Mapping from one source.** The CASE expression comes from
+      `lyceum.zones.sql_case()`, the same place the Python read path
+      uses, because a second copy of a mapping is the copy that drifts.
+    * **Row count asserted** before the old table is dropped. If the
+      copy did not bring everything, it raises and the transaction rolls
+      back with the original untouched.
+
+    `memory_cards` is referenced by `memory_review_log.card_id`. The
+    rebuild preserves `card_id` values exactly and runs with foreign
+    keys off, so those references stay valid; `integrity_check` is run
+    afterwards to prove it rather than assume it.
+    """
+    from lyceum import zones
+
+    def needs_rebuild(table: str) -> bool:
+        row = con.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+            (table,)).fetchone()
+        if not row or not row[0]:
+            return False
+        return "'GREEN'" in row[0]
+
+    for table in ("grid_cards", "memory_cards"):
+        if not needs_rebuild(table):
+            continue
+        try:
+            create_sql = con.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+                (table,)).fetchone()[0]
+            # The new table differs from the old ONLY in the tier
+            # vocabulary, so it is built by rewriting the stored CREATE
+            # rather than by retyping the schema -- a retyped schema
+            # drops whatever the original had that this function did not
+            # know about.
+            new_sql = (create_sql
+                       .replace("'GREEN','YELLOW','RED'",
+                                "'LIGHT','MEDIUM','HEAVY'")
+                       .replace("DEFAULT 'GREEN'", "DEFAULT 'HEAVY'"))
+            tmp = f"{table}__qa19_new"
+            new_sql = new_sql.replace(f"CREATE TABLE {table}",
+                                      f"CREATE TABLE {tmp}", 1)
+            new_sql = new_sql.replace(f'CREATE TABLE "{table}"',
+                                      f"CREATE TABLE {tmp}", 1)
+            if tmp not in new_sql:
+                continue                      # unrecognised shape: leave it
+            cols = [r[1] for r in con.execute(
+                f"PRAGMA table_info({table})")]
+            if "zone" not in cols:
+                continue
+            before = con.execute(
+                f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            picked = ", ".join(
+                (zones.sql_case("zone") + " AS zone") if c == "zone" else c
+                for c in cols)
+            collist = ", ".join(cols)
+
+            con.execute("PRAGMA foreign_keys=OFF")
+            con.execute("BEGIN")
+            con.execute(f"DROP TABLE IF EXISTS {tmp}")
+            con.execute(new_sql)
+            con.execute(f"INSERT INTO {tmp} ({collist}) "
+                        f"SELECT {picked} FROM {table}")
+            after = con.execute(
+                f"SELECT COUNT(*) FROM {tmp}").fetchone()[0]
+            if after != before:
+                raise sqlite3.Error(
+                    f"{table}: copied {after} of {before} rows; "
+                    "rolling back rather than dropping the original")
+            con.execute(f"DROP TABLE {table}")
+            con.execute(f"ALTER TABLE {tmp} RENAME TO {table}")
+            con.execute("COMMIT")
+            # Indexes named on the old table went with it. Re-running the
+            # schema restores them, since every index is IF NOT EXISTS.
+            try:
+                con.executescript(STUDY_SCHEMA)
+                con.executescript(grid_cards.GRID_SCHEMA)
+                con.commit()
+            except sqlite3.Error:
+                pass
+            bad = con.execute("PRAGMA foreign_key_check").fetchall()
+            if bad:
+                print(f"[lyceum.db] QA-19 {table}: foreign_key_check "
+                      f"reported {len(bad)} row(s)", file=sys.stderr)
+        except sqlite3.Error as e:
+            try:
+                con.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            print(f"[lyceum.db] QA-19 zone migration skipped for "
+                  f"{table}: {e}", file=sys.stderr)
+        finally:
+            try:
+                con.execute("PRAGMA foreign_keys=ON")
+            except sqlite3.Error:
+                pass
 
 
 def connect() -> sqlite3.Connection:

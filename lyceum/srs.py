@@ -82,7 +82,10 @@ class SRSStats:
 
 # ── Internal helpers (pure) ─────────────────────────────────────────
 
-_VALID_ZONES = ("GREEN", "YELLOW", "RED")
+# QA-19: tiers renamed off colour words (see lyceum/zones.py).
+# Imported rather than retyped -- a second copy of a vocabulary is
+# the copy that drifts.
+from lyceum.zones import TIERS as _VALID_ZONES
 _MIN_HISTORY_FOR_RETENTION = 20
 
 
