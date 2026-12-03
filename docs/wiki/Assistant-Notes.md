@@ -479,9 +479,19 @@ dashboards.
   forbids. Resolution chosen by Falcon One: KEEP the feature, amend the
   baseline, log it here. Bounds written into §1 so the carve-out cannot
   be read as a general licence to add network features.
-- ⏳ 2026-12-01 — OPEN DESIGN QUESTION for Falcon One (no code moves
-  until he rules). The fourth Eisenhower quadrant is stored under the key
-  `eliminate` and shown on screen as **"⏳ Do Later — lower priority /
+- ✅ 2026-12-03 — **RULED AND SHIPPED (option (a)), commit `e5450c6`.**
+  Falcon One chose to keep the gentler label and rename the key to
+  `later`. The schema moved to match the screen, not the other way
+  round: a `CHECK` cannot be `ALTER`ed in SQLite, so the table was
+  rebuilt with the row count asserted before the original was
+  dropped. `tests/test_designlaws.py::EisenhowerQuadrantVocabularyTest`
+  now pins `("do", "schedule", "delegate", "later")` and fails if
+  `eliminate` returns as a quadrant key; the ABCDE priority system's
+  own letters are named as the one exception. The question below is
+  kept for the record of WHY, not as an open item.
+- ~~⏳ 2026-12-01 — OPEN DESIGN QUESTION for Falcon One (no code moves
+  until he rules).~~ The fourth Eisenhower quadrant was stored under
+  the key `eliminate` and shown on screen as **"⏳ Do Later — lower priority /
   can wait"**. Those are different decisions: Eisenhower's fourth
   quadrant DELETES the task; "Do Later" DEFERS it. He described the
   matrix as "do now, defer, schedule, delegate" and the foreman corrected
