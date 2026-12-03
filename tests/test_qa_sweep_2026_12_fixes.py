@@ -424,5 +424,169 @@ class QA13CoachFollowsProgrammaticEditsTest(unittest.TestCase):
             "empty input must blank the score line")
 
 
+def _relative_luminance(hex_color: str) -> float:
+    """WCAG 2.1 relative luminance of an sRGB colour."""
+    h = hex_color.lstrip("#")
+    parts = []
+    for i in (0, 2, 4):
+        c = int(h[i:i + 2], 16) / 255.0
+        parts.append(c / 12.92 if c <= 0.03928
+                     else ((c + 0.055) / 1.055) ** 2.4)
+    r, g, b = parts
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _contrast(a: str, b: str) -> float:
+    la, lb = _relative_luminance(a), _relative_luminance(b)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _module_constant(name: str) -> str:
+    for node in ast.walk(_app_tree()):
+        if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == name
+                for t in node.targets):
+            return ast.literal_eval(node.value)
+    raise AssertionError("constant %r not found" % name)
+
+
+class QA09ReadAloudStaysOnScreenTest(unittest.TestCase):
+    """QA-09: the voice read words the screen had scrolled past.
+
+    `.see()` brings ONE index into view. The follow-along highlight
+    called `see(start_idx)` only, so the spoken range's tail could leave
+    the frame while the voice kept reading. The owner reported it
+    plainly: *"even whenever you click on the read button and it reads it
+    for you, it's still out of frame."*
+
+    SCOPE.md §1 lists the neurodivergent-first laws as binding
+    requirements. Read-aloud with follow-along highlighting IS the
+    dyslexia accommodation; text that leaves the frame while being read
+    does not degrade it, it cancels it.
+
+    The board expected QA-05's wrap fix to cover this and said the second
+    symptom must be re-confirmed rather than assumed. Re-reading the
+    function found the wrap fix closes the HORIZONTAL escape only: a
+    range spanning several wrapped lines still has its tail below the
+    fold. That vertical case is what these gates hold.
+    """
+
+    @staticmethod
+    def _see_calls() -> list[str]:
+        """The argument of each `.see(...)` call, in source order.
+
+        Read from the parse tree, not the text. This fix's own comment
+        quotes `target.see(start_idx)` as the thing it replaced, so a
+        text scan finds the explanation before the code -- the third time
+        that trap has fired in this batch.
+        """
+        fn = _find_function("_ftb_paint_read_highlight")
+        calls = []
+        for node in ast.walk(fn):
+            if (isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "see"
+                    and node.args):
+                calls.append((node.lineno, ast.unparse(node.args[0])))
+        return [arg for _ln, arg in sorted(calls)]
+
+    def test_both_ends_of_the_spoken_range_are_scrolled_into_view(self):
+        seen = self._see_calls()
+        self.assertIn("end_idx", seen,
+                      "seeing only the start lets the tail of the "
+                      "spoken range sit off-screen")
+        self.assertIn("start_idx", seen)
+
+    def test_the_start_is_seen_last(self):
+        """Order is the whole fix.
+
+        Reading runs forward from the start, so when the range is taller
+        than the pane it is the START that must be on screen. Seeing the
+        end last would scroll the start away again.
+        """
+        seen = self._see_calls()
+        self.assertEqual(
+            seen, ["end_idx", "start_idx"],
+            "see(end) must come first so see(start) has the final say; "
+            "found %r" % (seen,))
+
+
+class QA22ActiveTabIsNotColourAloneTest(unittest.TestCase):
+    """QA-22: colour was the entire "you are here" signal.
+
+    `_show_study_tab` set `bg=ACCENT_CYAN, fg="white"` and nothing else.
+    That is WCAG 1.4.1 Use of Color at **Level A** -- the floor, not the
+    AA target. Worse, ACCENT_CYAN was simultaneously the 📂 Open button's
+    permanent identity colour, with the same white 9pt bold label and the
+    same padding; Card Grid is the last tab, so when it was active the
+    two cyans sat touching and read as one shape. That is the screenshot
+    the owner sent when he asked how many blues the bar was carrying.
+
+    The board was explicit that a repaint alone is not a fix: *"The
+    active tab needs a NON-COLOUR indicator … and Open needs a constant
+    that is not the active colour. Both halves, or neither."* These gates
+    hold both halves, plus the contrast arithmetic, so a later palette
+    pass cannot quietly undo either.
+    """
+
+    def test_open_no_longer_wears_the_active_tab_colour(self):
+        self.assertNotEqual(
+            _module_constant("ACCENT_FILE"),
+            _module_constant("ACCENT_CYAN"),
+            "the state signal and a control's identity cannot be the "
+            "same colour")
+
+    def test_open_is_not_another_blue(self):
+        """He asked how many blues there were. The answer must not grow.
+
+        A warm hue is the point, not an accident: red channel dominant,
+        blue channel lowest.
+        """
+        h = _module_constant("ACCENT_FILE").lstrip("#")
+        r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+        self.assertGreater(r, b, "ACCENT_FILE must not read as a blue")
+        self.assertGreater(r, g)
+
+    def test_open_passes_wcag_aa_for_its_own_label(self):
+        """9pt bold white is below the large-text exemption.
+
+        ACCENT_CYAN managed only 3.68:1, so inheriting it also inherited
+        a 1.4.3 failure. The replacement has to clear 4.5:1 on its own.
+        """
+        ratio = _contrast(_module_constant("ACCENT_FILE"), "#ffffff")
+        self.assertGreaterEqual(
+            ratio, 4.5,
+            "white 9pt bold on ACCENT_FILE is %.2f:1; WCAG 1.4.3 AA "
+            "needs 4.5:1 below 14pt bold" % ratio)
+
+    def test_active_tab_carries_a_non_colour_indicator(self):
+        src = _app_source()
+        start = src.index("def _show_study_tab")
+        end = src.index("\n    def ", start + 1)
+        body = src[start:end]
+        self.assertIn('text="▸ " + _labels.get(key', body,
+                      "a marker glyph is the signal that survives "
+                      "greyscale, colour-blindness and a screen reader")
+        self.assertIn('"underline"', body,
+                      "the underlined label is the second non-colour "
+                      "signal; a glyph can be missing from a font")
+
+    def test_the_plain_label_is_restored_when_a_tab_goes_inactive(self):
+        """Otherwise the markers accumulate: '▸ ▸ ▸ Card Grid'."""
+        src = _app_source()
+        start = src.index("def _show_study_tab")
+        end = src.index("\n    def ", start + 1)
+        body = src[start:end]
+        self.assertIn("_labels.get(k,", body,
+                      "inactive tabs must be reset to the stored plain "
+                      "label, not to whatever text they currently show")
+
+    def test_the_plain_labels_are_stored_at_build_time(self):
+        src = _app_source()
+        self.assertIn("self._study_tab_labels[key] = label", src,
+                      "the marker has to be rebuilt from a clean label")
+
+
 if __name__ == "__main__":
     unittest.main()

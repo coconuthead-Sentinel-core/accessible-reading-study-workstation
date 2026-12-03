@@ -307,6 +307,16 @@ ACCENT_GOLD    = "#ca8a04"  # Money hub (at-a-glance summary)
 ACCENT_TEAL    = "#0d9488"  # Save More Tomorrow (raise wedge)
 ACCENT_LIME    = "#65a30d"  # Rule-of-72 compound growth simulator
 ACCENT_SKY     = "#0284c7"  # Blue-Sky vision board
+# QA-22 (2026-12-03): 📂 Open's own identity colour. It used to be
+# ACCENT_CYAN, which is ALSO the active-tab "you are here" background --
+# same constant, same white 9pt bold label, same padding. Card Grid is
+# the last tab, so when that tab was the active one the two cyans sat
+# touching and became one shape; that is the screenshot the owner sent.
+# Chosen warm and non-blue on purpose: he asked how many blues the bar
+# was carrying, and the answer should not be "one more". 7.31:1 against
+# white, so it clears WCAG 1.4.3 AA (4.5:1 for text under 14pt bold)
+# rather than inheriting ACCENT_CYAN's 3.68:1 failure.
+ACCENT_FILE    = "#9a3412"  # 📂 Open — must never equal the active-tab colour
 
 # "Winner's Time Log" categories — one quick tap files where the last hour
 # went. (label, pie color). High-value first so the eye lands on A-1 work;
@@ -2393,6 +2403,29 @@ class BookReader:
                                  background=color_hex,
                                  foreground="#0f172a")
             target.tag_add("ftb_reading", start_idx, end_idx)
+            # QA-09 (2026-12-03): this was `target.see(start_idx)` alone.
+            # `.see()` brings ONE index into view, so only the start of
+            # the spoken range was guaranteed visible and the highlight
+            # could advance off-screen while the voice kept reading --
+            # the owner reported hearing words he could not see.
+            #
+            # QA-05's wrap fix removes the HORIZONTAL escape route (that
+            # still needs confirming live). It does not remove the
+            # VERTICAL one: a range spanning several wrapped lines has
+            # its start in view and its tail below the fold.
+            #
+            # Seeing the END first, then the START, scrolls so that the
+            # start sits in view with as much of the range after it as
+            # fits. The order matters -- start last, because reading runs
+            # forward from there, so if the whole range cannot fit it is
+            # the start that must be on screen.
+            #
+            # Read-aloud with follow-along highlighting IS the dyslexia
+            # accommodation this app is built around (SCOPE.md §1 lists
+            # these as binding requirements). Text that leaves the frame
+            # while being read does not degrade the accommodation, it
+            # cancels it.
+            target.see(end_idx)
             target.see(start_idx)
         except tk.TclError:
             return
@@ -18761,6 +18794,9 @@ class BookReader:
 
         self._study_tab_frames = {}
         self._study_tab_buttons = {}
+        # QA-22: the active tab's indicator is no longer colour alone, so
+        # the plain label has to be kept to rebuild it from.
+        self._study_tab_labels = {}
 
         # The Reader has been "removed" from the UI per user request, but because the
         # software has massive text_area/notes_area coupling, we build it silently
@@ -18793,6 +18829,7 @@ class BookReader:
             )
             tabbar.add(b)
             self._study_tab_buttons[key] = b
+            self._study_tab_labels[key] = label
             f = tk.Frame(content, bg=BG_DARK)
             self._study_tab_frames[key] = f
             # Room sign first (punch #11), so it packs above the tab's
@@ -18807,9 +18844,11 @@ class BookReader:
 
         # Open + Library — flow right after the last tab, same compact
         # size, so the whole strip wraps as one uniform row.
+        # QA-22: was bg=ACCENT_CYAN — the active tab's colour. See
+        # ACCENT_FILE's definition for why this had to stop being blue.
         tabbar.add(tk.Button(tabbar, text="📂 Open", command=self.open_file,
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_CYAN, fg="white",
-                  activebackground=ACCENT_CYAN, relief=tk.FLAT, padx=6, pady=5,
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_FILE, fg="white",
+                  activebackground=ACCENT_FILE, relief=tk.FLAT, padx=6, pady=5,
                   cursor="hand2", borderwidth=0))
         tabbar.add(tk.Button(tabbar, text="📚 Library", command=self.open_library,
                   font=("Segoe UI", 9, "bold"), bg=ACCENT_PURPLE, fg="white",
@@ -19675,11 +19714,34 @@ class BookReader:
                 return
             key = fallback
         self._study_active_tab = key
+        # QA-22 (2026-12-03): WCAG 1.4.1 Use of Color, LEVEL A. This was
+        # `configure(bg=ACCENT_CYAN, fg="white")` and nothing else -- the
+        # whole "you are here" signal was a background colour. Level A is
+        # the floor, not the AA target, which made it the most serious
+        # accessibility finding on the sweep board.
+        #
+        # The active tab now also carries a leading ▸ marker AND an
+        # underlined label. Either alone satisfies 1.4.1; both are kept
+        # because a marker glyph survives a font that ignores underline,
+        # and an underline survives a font missing the glyph. The marker
+        # is real text, so it reaches a screen reader as well as an eye.
+        #
+        # The colour stays -- it was never the problem on its own. The
+        # problem was it being the ONLY signal, and being the same
+        # constant as the 📂 Open button beside it (now ACCENT_FILE).
+        _labels = getattr(self, "_study_tab_labels", {})
         for k, frame in self._study_tab_frames.items():
             frame.pack_forget()
-            self._study_tab_buttons[k].configure(bg=BG_INPUT, fg=FG_TEXT)
+            self._study_tab_buttons[k].configure(
+                bg=BG_INPUT, fg=FG_TEXT,
+                text=_labels.get(k, self._study_tab_buttons[k].cget("text")),
+                font=("Segoe UI", 9, "bold"))
         self._study_tab_frames[key].pack(fill=tk.BOTH, expand=True)
-        self._study_tab_buttons[key].configure(bg=ACCENT_CYAN, fg="white")
+        self._study_tab_buttons[key].configure(
+            bg=ACCENT_CYAN, fg="white",
+            text="▸ " + _labels.get(key,
+                                    self._study_tab_buttons[key].cget("text")),
+            font=("Segoe UI", 9, "bold", "underline"))
         if key == "reader":
             # Now that the Reader tab is visible it has a real size — lay out
             # its text/chapters/notes panes.

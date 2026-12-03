@@ -1054,22 +1054,148 @@ makes the defect worse instead of better.
 
 ---
 
-### DO NOW quadrant — 7 of 9 closed
-Closed: QA-24, QA-17, QA-05 (Block 1) · QA-18, QA-23 (Block 2) ·
-QA-01, QA-13 (Block 3).
-Open: **QA-09** (read-aloud walks off frame) and **QA-22** (active-tab
-colour is the Open button's colour — WCAG 1.4.1 Level A).
+#### Block 4 — CLOSED 2026-12-03 · QA-09, QA-22 · 3 blocks estimated
+The two accessibility findings, and the two where this board had already
+warned that a repaint or an assumption would not do.
 
-**Three of the five findings in Blocks 2 and 3 were costed wrong on this
-board, all in the same direction.** QA-18 was "one guard" and was six
+**QA-09 — the wrap fix was not the whole fix.**
+The board said the root cause was shared with QA-05 and added the right
+caution: *"a shared root cause is a hypothesis until the second symptom
+is confirmed gone."* Re-reading `_ftb_paint_read_highlight` found that
+the hypothesis is only half right.
+
+`.see()` brings **one** index into view, and the call was
+`see(start_idx)` alone. QA-05's wrap change closes the **horizontal**
+escape route — wrapped text has no right edge to run past. It does
+nothing about the **vertical** one: a spoken range covering several
+wrapped lines has its start in view and its tail below the fold, so the
+voice still reads what the screen has scrolled past.
+
+Now `see(end_idx)` then `see(start_idx)`. The order carries the whole
+fix: reading runs forward from the start, so when the range is taller
+than the pane it is the start that must be on screen, which means the
+start is seen **last** and has the final say.
+
+**The owner's live re-test is still required** and is not replaced by
+this. He was describing a horizontal symptom in a `wrap=tk.NONE` pane;
+that pane now wraps, and whether the symptom is gone is a thing only he
+can see. The vertical defect fixed here is a second instance found while
+checking the first.
+
+**QA-22 — both halves, as the board demanded.**
+*"Repainting Open a different blue fixes the collision and leaves the
+Level A failure untouched. Both halves, or neither."*
+
+*Half 1 — the state signal.* `_show_study_tab` set
+`bg=ACCENT_CYAN, fg="white"` and nothing else: colour was the entire
+"you are here" indicator, which is **WCAG 1.4.1 Use of Color at Level
+A**. The active tab now also carries a leading `▸` marker and an
+underlined label. Either alone satisfies 1.4.1; both are kept because a
+glyph survives a font that ignores underline, an underline survives a
+font missing the glyph, and the marker is real text so it reaches a
+screen reader as well as an eye. The colour stays — it was never wrong
+on its own, only insufficient alone. The stored plain label is restored
+when a tab goes inactive, or the markers would accumulate into
+`▸ ▸ ▸ Card Grid`.
+
+*Half 2 — the identity collision.* `ACCENT_CYAN` was simultaneously the
+active-tab background and 📂 Open's permanent colour: same constant, same
+white 9pt bold label, same `padx=6, pady=5`. Open now has
+`ACCENT_FILE = "#9a3412"`.
+
+Three constraints decided that value, not taste:
+- **Not another blue.** He asked how many blues the bar was carrying.
+  The answer must not grow by one. The gate asserts the red channel beats
+  the blue one, so "warm" is pinned rather than hoped for.
+- **Not one of the strip's four.** The row after the tabs already runs
+  Open · Library (purple) · Prompts (green) · Review (indigo). A fifth
+  colour had to be outside all of them.
+- **It had to pass on its own.** `ACCENT_CYAN` measures **3.68:1**
+  against white — it *fails* 1.4.3 AA for 9pt bold, so Open was
+  inheriting a contrast failure along with the collision. `ACCENT_FILE`
+  is **7.31:1**. The gate recomputes this from the constant, so a later
+  palette pass cannot quietly drop it below the line.
+
+**Deliberately left for QA-20.** Tabs keep `activebackground=ACCENT_SLATE`,
+so a *hovered* tab and a *resting* Open are still different-but-adjacent
+greys-and-warms. Hover is transient, under the user's own cursor, and is
+not a state indicator — and after half 1 the active tab no longer depends
+on colour at all. The whole-palette question belongs to QA-20 (5 blocks),
+not to a patch inside QA-22.
+
+**Suite:** 667 passed, 15 skipped (659 + 8 new).
+
+---
+
+### DO NOW quadrant — CLOSED. All 9 findings fixed, 2026-12-03
+| Block | Findings | Suite after |
+|---|---|---|
+| 1 | QA-24, QA-17, QA-05 | 643 |
+| 2 | QA-18, QA-23 | 651 |
+| 3 | QA-01, QA-13 | 659 |
+| 4 | QA-09, QA-22 | 667 |
+
+Nine findings, 31 regression gates, four commits, **zero regressions** —
+the suite rose 636 → 667 and the skip count never moved off 15.
+
+### What this fix phase taught, beyond the nine fixes
+
+**Four of nine findings were costed wrong on this board, all in the same
+direction — too small.** QA-18 was written as "one guard" and was six
 call sites. QA-23's prescribed fix would not have worked at all. QA-01
-was "one hint line" and was three silences. Every one of those
-miscostings came from writing the fix while reading the function the
-defect lived in, without following the call chain out of it. **A
-one-keyword fix can be costed from the finding; anything that has to
-announce itself, or that writes, cannot.** Worth carrying into QA-22,
-which is the next one where the obvious patch and the real repair may
-differ.
+was "one hint line" and was three silences. QA-09 was "no separate fix
+expected" and had a second, vertical instance.
+
+Every one of those miscostings has the same cause: **the fix was written
+while reading the function the defect lived in, without following the
+call chain out of it.** QA-23 is the clearest case — the prescription
+`set_status("Already in your Library")` is correct about the branch and
+wrong about the program, because the very next call overwrites it.
+
+**Rule for the next sweep's fix column:** a fix that changes one keyword
+can be costed from the finding. A fix that has to *announce* something,
+or that *writes* something, cannot be costed until its callers have been
+read. Those two were 4 for 4.
+
+**A gate that scans source text matches its own documentation.** This
+fired **three times** in one batch, each time harder to see than the
+last:
+1. The QA-05 gate matched the comment quoting `wrap=tk.NONE`. Fixed by
+   skipping lines starting with `#`.
+2. The QA-23 gate matched the **docstring** quoting `set_status`.
+   Skipping `#` lines does not help with a docstring. Fixed by walking
+   the AST.
+3. The QA-09 gate matched the comment quoting `target.see(start_idx)` —
+   **after** lesson 2 had already been written on this board, and I did
+   not apply it.
+
+Every fix in this batch is commented with the pattern it replaced,
+because the next reader of the line should not have to find this
+document. That practice and text-scanning gates are in direct conflict.
+**Settled rule: a gate asking "does this code CALL x" or "in what ORDER"
+must parse the file. Only a gate asking "does this literal appear
+anywhere" may scan text.** The third failure is the evidence that writing
+a rule down is not the same as following it.
+
+**A static gate can pin the wrong thing.** `tests/test_wheel_area_buttons.py`
+asserted that `_build_goals_panel` imports `is_duplicate_task`. Moving
+that check into a shared helper broke the assertion — correctly, by its
+letter, while improving the program. It was **re-pointed** to assert the
+panel writes through `_planner_insert_task`, never relaxed. A gate that
+encodes a location rather than a requirement fights the next correct
+refactor.
+
+### Still owed on the Do Now findings
+- **QA-09 needs a live re-test by the owner.** Paste two sentences into
+  Topics, press 🔊 Read, watch whether the highlight stays visible for the
+  whole reading. The horizontal symptom he reported cannot be confirmed
+  gone from a code read.
+- **QA-22 half 1 needs an eye on it.** The `▸` marker and underline are
+  asserted present; whether the tab bar still *looks* right with them,
+  and whether the strip still wraps as one uniform row, needs the app
+  open.
+- **`_planner_insert_task`'s wiring is static-checked only** (Block 2),
+  because no test in this repo imports the Tk shell.
 
 ### 🔥 Do Now — Urgent & Important · 8 blocks (~3.5 h with breaks)
 Things that lose data, mislead the reader, or fail a textbook check.
