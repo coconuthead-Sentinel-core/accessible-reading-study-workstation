@@ -4777,7 +4777,37 @@ class BookReader:
                   cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
         chat_input.bind("<KeyRelease>", lambda _e: self._ai_update_coach(),
                         add="+")
-        
+
+        # QA-13 (2026-12-03): the coach line was triggered ONLY by
+        # <KeyRelease>. Send clears the box with
+        # chat_input.delete("1.0", tk.END), which fires no key event -- so
+        # the score for the message he had just sent stayed on screen,
+        # describing an empty field. The owner's screenshot shows
+        # "Prompt quality: 100/100 · Excellent" above a box with nothing
+        # in it. _ai_update_coach already handles empty text correctly
+        # (it blanks the line); it was simply never asked.
+        #
+        # Binding <<Modified>> as well catches PROGRAMMATIC edits, which
+        # is the repair for the class rather than for this one call site:
+        # the next place that clears or prefills this box gets it for
+        # free. <KeyRelease> stays -- the function is read-only, cheap and
+        # idempotent, so being asked twice costs nothing.
+        #
+        # Guard-and-reset copied from _on_notes_modified: <<Modified>>
+        # fires on the flag CHANGING, so the handler must ignore the
+        # transition back to False or it re-enters.
+        def _coach_on_modified(_e=None):
+            try:
+                if not chat_input.edit_modified():
+                    return
+                chat_input.edit_modified(False)
+            except Exception:
+                return
+            self._ai_update_coach()
+
+        chat_input.bind("<<Modified>>", _coach_on_modified, add="+")
+
+
         btn_send = tk.Button(input_frame, text="Send", bg=ACCENT_CYAN, fg=BG_DARK,
                              font=("Segoe UI", 10, "bold"), relief=tk.FLAT)
         btn_send.pack(side=tk.RIGHT, fill=tk.Y, padx=(10, 0))
@@ -18290,6 +18320,23 @@ class BookReader:
                          insertbackground=FG_TEXT, font=("Segoe UI", 12),
                          relief=tk.FLAT, bd=0)
         entry.pack(fill=tk.X, padx=14, ipady=6)
+        # QA-01 (2026-12-03): this box had a label, a field, and nothing
+        # else. Its contract -- ENTER commits, ESC cancels, the floating
+        # toolbar's yellow 💾 Save also commits -- existed ONLY in the
+        # docstring above. The owner typed "Paying rent on time", found no
+        # button, closed the window, and the text was gone; the live
+        # database has no such topic. He had maximised this dialog to
+        # 1911x911 hunting for the buttons, which is not something anyone
+        # does when the interface has told them anything.
+        #
+        # "Enter" leads the line on purpose: per b24d9d3, the FRONT of a
+        # label survives every window width, so the word that must never
+        # be clipped goes first.
+        tk.Label(win, text="Enter saves  ·  Esc cancels  ·  "
+                           "💾 on the toolbar also saves",
+                 bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9),
+                 padx=14, anchor=tk.W
+                 ).pack(fill=tk.X, pady=(4, 0))
         # The same right-click menu the rest of the app's fields have.
         self._attach_clipboard_menu(
             entry, clear_cmd=lambda: var.set(""), clear_label="🧹  Clear")
@@ -18297,10 +18344,21 @@ class BookReader:
 
         done = {"closed": False}
 
-        def _close():
+        def _close(discard_notice: bool = True):
             if done["closed"]:
                 return
             done["closed"] = True
+            # QA-01: a discard that says nothing is worse than the silent
+            # DECLINE of shop law 3 -- a decline at least speaks. If there
+            # is typed text on the way out, say what was dropped, so he
+            # can see it happened and retype it rather than discovering
+            # the absence days later.
+            if discard_notice:
+                _dropped = var.get().strip()
+                if _dropped:
+                    self.set_status(
+                        f"✕ Discarded (not saved): “{_dropped}”. "
+                        "Press Enter next time to save it.")
             if getattr(self, "_ftb_inline_input", None) is _commit:
                 self._ftb_inline_input = None
             try:
@@ -18310,9 +18368,15 @@ class BookReader:
 
         def _commit():
             v = var.get().strip()
-            _close()
+            # Closing with no notice: a commit is not a discard, and an
+            # empty commit gets its own sentence below.
+            _close(discard_notice=False)
             if v:
                 on_commit(v)
+            else:
+                # QA-01: pressing Enter on an empty field used to close
+                # the box and call nothing at all.
+                self.set_status(f"Nothing typed — “{title}” not added.")
 
         entry.bind("<Return>", lambda _e: _commit())
         win.bind("<Escape>", lambda _e: _close())

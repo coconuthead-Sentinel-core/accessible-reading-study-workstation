@@ -1001,6 +1001,76 @@ any test. Recorded rather than papered over.
 
 **Suite:** 651 passed, 15 skipped (643 + 8 new).
 
+#### Block 3 — CLOSED 2026-12-03 · QA-01, QA-13 · 3 blocks estimated
+The two halves of the same disagreement: **the status line and the state
+not matching.** QA-01 is the app knowing something and not saying it;
+QA-13 is the app saying something it no longer knows. Fixed together
+because they are one fault read from opposite ends.
+
+**QA-01 — the box had three silences, not one.**
+The board costed the hint line. Reading the function found three paths
+that said nothing:
+1. **No contract on screen.** ENTER commits, ESC cancels, the toolbar's
+   💾 commits — all of it lived in the docstring. Now a muted line sits
+   under the field. It **leads** with "Enter saves" on purpose: per
+   `b24d9d3`, the front of a label survives every window width, so the
+   word that must never be clipped goes first.
+2. **Leaving with typed text.** ✕ or ESC destroyed the window and the
+   text with it. This is worse than shop law 3's silent decline — *a
+   decline at least speaks.* `_close()` now reports what was dropped and
+   names the key that would have saved it, so the loss is visible at the
+   moment it happens instead of days later.
+3. **Enter on an empty field** closed the box and called nothing at all.
+   It now says so.
+
+`_close()` takes `discard_notice` so that a commit is not reported as a
+discard — the notice belongs to the abandon path only.
+
+**QA-13 — the structural fix, not the one-line patch.**
+The board offered both options and said which was real: *"call
+`_ai_update_coach()` after the clear, **or** bind `<<Modified>>`… The
+second is the real repair; the first patches this one call site and
+leaves the next one to be found."* Taken at its word.
+
+`chat_input` is now bound to `<<Modified>>` as well as `<KeyRelease>`, so
+any **programmatic** edit — Send's clear, and whatever clears or prefills
+that box next — re-asks the coach. `_ai_update_coach` was never wrong; it
+blanks the line for empty text correctly. It was never *asked*.
+
+**The idiom was already in the house.** `<<Modified>>` fires on the flag
+*changing*, so a handler must ignore the transition back to False or it
+re-enters itself. The shell already had that guard-and-reset in three
+places (`_on_notes_modified` and two others); this matches it rather than
+inventing a fourth shape. `<KeyRelease>` is deliberately **kept** — the
+coach is read-only, cheap and idempotent, so being asked twice costs
+nothing, and keeping the binding that already worked means this fix
+cannot make live typing worse.
+
+The gate also pins the half that was never broken — that empty input
+blanks the score line. If that ever goes, asking the coach more often
+makes the defect worse instead of better.
+
+**Suite:** 659 passed, 15 skipped (651 + 8 new).
+
+---
+
+### DO NOW quadrant — 7 of 9 closed
+Closed: QA-24, QA-17, QA-05 (Block 1) · QA-18, QA-23 (Block 2) ·
+QA-01, QA-13 (Block 3).
+Open: **QA-09** (read-aloud walks off frame) and **QA-22** (active-tab
+colour is the Open button's colour — WCAG 1.4.1 Level A).
+
+**Three of the five findings in Blocks 2 and 3 were costed wrong on this
+board, all in the same direction.** QA-18 was "one guard" and was six
+call sites. QA-23's prescribed fix would not have worked at all. QA-01
+was "one hint line" and was three silences. Every one of those
+miscostings came from writing the fix while reading the function the
+defect lived in, without following the call chain out of it. **A
+one-keyword fix can be costed from the finding; anything that has to
+announce itself, or that writes, cannot.** Worth carrying into QA-22,
+which is the next one where the obvious patch and the real repair may
+differ.
+
 ### 🔥 Do Now — Urgent & Important · 8 blocks (~3.5 h with breaks)
 Things that lose data, mislead the reader, or fail a textbook check.
 

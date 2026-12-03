@@ -305,5 +305,124 @@ class QA23LibraryFilingNoticeTest(unittest.TestCase):
                       "is the one that most needs to speak")
 
 
+class QA01InlinePromptContractTest(unittest.TestCase):
+    """QA-01: a box that discarded typing and never said so.
+
+    The New-topic box showed a label and a field. Its contract -- ENTER
+    commits, ESC cancels, the toolbar's 💾 also commits -- existed only in
+    the docstring. The owner typed "Paying rent on time", found no
+    button, closed the window, and the text was gone; the database has no
+    such topic.
+
+    Worse than the silent decline of shop law 3: a decline at least
+    speaks. This discarded in silence. Two gates, because the fix has two
+    halves -- tell him the contract BEFORE he types, and tell him what
+    happened if he leaves without saving.
+    """
+
+    def test_the_contract_is_on_screen_not_only_in_the_docstring(self):
+        fn = _find_function("_prompt_inline")
+        shown = [n.value for n in ast.walk(fn)
+                 if isinstance(n, ast.Constant)
+                 and isinstance(n.value, str)]
+        joined = " ".join(shown)
+        self.assertIn("Enter saves", joined,
+                      "the box must state its own contract; a user "
+                      "cannot read a docstring")
+        self.assertIn("Esc cancels", joined)
+
+    def test_the_hint_leads_with_the_word_that_must_not_clip(self):
+        """Per b24d9d3: the FRONT of a label survives every width."""
+        fn = _find_function("_prompt_inline")
+        hint = [n.value for n in ast.walk(fn)
+                if isinstance(n, ast.Constant)
+                and isinstance(n.value, str)
+                and "Enter saves" in n.value]
+        self.assertTrue(hint, "hint string not found")
+        self.assertTrue(
+            hint[0].startswith("Enter saves"),
+            "the hint must START with the save key; a narrow window "
+            "clips the tail, never the head")
+
+    def test_leaving_with_typed_text_says_what_was_dropped(self):
+        fn = _find_function("_prompt_inline")
+        said = [n.value for n in ast.walk(fn)
+                if isinstance(n, ast.Constant)
+                and isinstance(n.value, str)]
+        joined = " ".join(said)
+        self.assertIn("Discarded", joined,
+                      "a discard must speak -- that is the whole "
+                      "finding")
+        self.assertIn("set_status", _self_calls(fn),
+                      "_prompt_inline has to be able to report; it "
+                      "could not before")
+
+    def test_empty_commit_is_not_silent_either(self):
+        fn = _find_function("_prompt_inline")
+        joined = " ".join(n.value for n in ast.walk(fn)
+                          if isinstance(n, ast.Constant)
+                          and isinstance(n.value, str))
+        self.assertIn("Nothing typed", joined,
+                      "pressing Enter on an empty field closed the box "
+                      "and called nothing at all")
+
+
+class QA13CoachFollowsProgrammaticEditsTest(unittest.TestCase):
+    """QA-13: the app said something it no longer knew.
+
+    The prompt-quality line was bound to `<KeyRelease>` only. Send clears
+    the input with `delete("1.0", tk.END)`, which fires no key event, so
+    the score for the message just sent stayed on screen above an empty
+    box -- the owner's screenshot reads "Prompt quality: 100/100 ·
+    Excellent" over nothing.
+
+    `_ai_update_coach` already blanked the line for empty text. The logic
+    was right; it was never asked. Binding `<<Modified>>` fixes the class
+    rather than the call site: the next code that clears or prefills that
+    box is covered without anyone remembering to be covered.
+    """
+
+    def test_coach_is_bound_to_programmatic_edits(self):
+        src = _app_source()
+        self.assertIn('chat_input.bind("<<Modified>>"', src,
+                      "a programmatic clear fires no key event; only "
+                      "<<Modified>> sees it")
+
+    def test_keyrelease_binding_is_kept(self):
+        """Belt and braces, deliberately.
+
+        `_ai_update_coach` is read-only, cheap and idempotent, so being
+        asked twice costs nothing -- and keeping the binding that already
+        worked means this fix cannot make live typing worse.
+        """
+        src = _app_source()
+        self.assertIn('chat_input.bind("<KeyRelease>"', src)
+
+    def test_handler_resets_the_flag_like_its_three_neighbours(self):
+        """<<Modified>> fires on the flag CHANGING, both ways.
+
+        Without the guard-and-reset the handler re-enters itself. The
+        shell already had this idiom in three places; this one matches
+        rather than inventing a fourth shape.
+        """
+        src = _app_source()
+        start = src.index("def _coach_on_modified")
+        body = src[start:start + 400]
+        self.assertIn("if not chat_input.edit_modified():", body)
+        self.assertIn("chat_input.edit_modified(False)", body)
+
+    def test_the_coach_still_blanks_itself_for_empty_text(self):
+        """The half that was never broken, pinned anyway.
+
+        The fix only makes the coach get ASKED. If this behaviour ever
+        goes, asking it more often makes the defect worse, not better.
+        """
+        fn = _find_function("_ai_update_coach")
+        self.assertIn(
+            'var.set("")',
+            ast.unparse(fn).replace("'", '"'),
+            "empty input must blank the score line")
+
+
 if __name__ == "__main__":
     unittest.main()
