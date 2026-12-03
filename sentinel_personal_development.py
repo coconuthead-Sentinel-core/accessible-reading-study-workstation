@@ -304,6 +304,31 @@ ACCENT_RED    = "#dc2626"
 ACCENT_SLATE  = "#475569"
 ACCENT_MIC    = "#0ea5e9"   # mic button idle (sky-blue); turns red while recording
 
+# ---- QA-20: the label ink follows the MEASUREMENT, not the habit ------
+# Ten of these sixteen colours failed WCAG 1.4.3 AA with a white label at
+# the size actually shipped (11pt bold buttons, 9pt bold tab bar -- both
+# BELOW the 14pt-bold large-text threshold, so 4.5:1 applies and 3:1 is
+# not available as a shortcut). ACCENT_MIC was the worst surface in the
+# application at 2.77:1, failing even the relaxed large-text floor.
+#
+# Darkening the fills would have traded 1.4.3 for 1.4.11: the page is
+# already near-black, so every step darker pushes a button toward
+# vanishing against its own background. Nine of the ten failures are
+# BRIGHT colours, and a bright fill with a near-black label passes both
+# at once. So the hues are kept -- every colour-coded meaning the owner
+# assigned survives -- and only the ink changes.
+#
+# Computed from the WCAG formula rather than from a table, so a colour
+# added later cannot quietly ship below the line. tests/test_contrast.py
+# and the QA-20 gate re-measure the whole palette on every run.
+from lyceum import contrast as _contrast
+
+
+def _ink(background: str) -> str:
+    """Readable label colour for a button of this background."""
+    return _contrast.ink_for(background, light="white", dark=BG_DARK)
+
+
 # Goal accountability `level` -> list-item colour (presentation only; the
 # decision logic lives in the pure, tested lyceum.goals module).
 _GOAL_LEVEL_COLOR = {
@@ -318,7 +343,14 @@ ACCENT_EMERALD = "#059669"  # Pay Yourself First (money / savings)
 ACCENT_GOLD    = "#ca8a04"  # Money hub (at-a-glance summary)
 ACCENT_TEAL    = "#0d9488"  # Save More Tomorrow (raise wedge)
 ACCENT_LIME    = "#65a30d"  # Rule-of-72 compound growth simulator
-ACCENT_SKY     = "#0284c7"  # Blue-Sky vision board
+# QA-20 (2026-12-03): was #0284c7, the ONE accent that cleared 4.5:1
+# with NEITHER ink -- 4.10:1 on white, 4.36:1 on dark ink. Every other
+# failing colour is fixed by choosing the better ink and keeping the hue;
+# this one had to move. Brightened rather than darkened, which is also
+# what satisfies 1.4.11 against a near-black page: 8.33:1 with dark ink,
+# 6.83:1 against BG_PANEL. A brighter sky-blue for the Blue-Sky vision
+# board is no loss of meaning either.
+ACCENT_SKY     = "#38bdf8"  # Blue-Sky vision board
 # QA-22 (2026-12-03): 📂 Open's own identity colour. It used to be
 # ACCENT_CYAN, which is ALSO the active-tab "you are here" background --
 # same constant, same white 9pt bold label, same padding. Card Grid is
@@ -369,14 +401,14 @@ def _style_optionmenu(om: tk.OptionMenu) -> None:
     dark panel — that's why the highlight controls "disappear"."""
     om.configure(
         bg=BG_INPUT, fg=FG_TEXT,
-        activebackground=ACCENT_SLATE, activeforeground="white",
+        activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
         font=("Segoe UI", 11, "bold"),
         highlightthickness=1, highlightbackground=ACCENT_SLATE,
         bd=0, anchor="w", relief=tk.FLAT,
     )
     om["menu"].configure(
         bg=BG_INPUT, fg=FG_TEXT,
-        activebackground=ACCENT_SLATE, activeforeground="white",
+        activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
     )
 
 
@@ -768,7 +800,7 @@ class BookReader:
                  font=("Segoe UI", 18)).pack(side=tk.LEFT, padx=(0, 10))
         tk.Button(mdp_bar, text="✎ Edit", command=self.edit_major_purpose,
                   font=("Segoe UI", 9, "bold"), bg="#312e81", fg="#c7d2fe",
-                  activebackground=ACCENT_INDIGO, activeforeground="white",
+                  activebackground=ACCENT_INDIGO, activeforeground=_ink(ACCENT_INDIGO),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
         mdp_left = tk.Frame(mdp_bar, bg=MDP_BG)
@@ -810,7 +842,7 @@ class BookReader:
         tk.Button(
             session_bar, text="⏹ End",
             command=self.open_session_end_wizard,
-            bg=ACCENT_SLATE, fg="white",
+            bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
             font=("Segoe UI", 9, "bold"),
             relief=tk.FLAT, padx=10, pady=4,
             cursor="hand2", borderwidth=0,
@@ -836,7 +868,7 @@ class BookReader:
             b = tk.Button(
                 parent, text=text, command=cmd,
                 font=("Segoe UI", 9, "bold"),
-                bg=color, fg="white", activebackground=color,
+                bg=color, fg=_ink(color), activebackground=color,
                 relief=tk.FLAT, padx=6, pady=3, cursor="hand2",
                 borderwidth=0,
             )
@@ -1311,13 +1343,13 @@ class BookReader:
         self._ftb_dock_btn = tk.Button(
             parent, text=dock_text,
             command=self._floating_toolbar_toggle,
-            font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE, fg="white",
+            font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
             activebackground=ACCENT_SLATE, relief=tk.FLAT,
             padx=10, pady=2, cursor="hand2", borderwidth=0)
         self._ftb_dock_btn.pack(side=tk.RIGHT, padx=4, pady=3)
         tour_btn = tk.Button(
             parent, text="❓ Tour", command=self._ftb_show_tour,
-            font=("Segoe UI", 9, "bold"), bg=ACCENT_CYAN, fg="white",
+            font=("Segoe UI", 9, "bold"), bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
             activebackground=ACCENT_CYAN, relief=tk.FLAT,
             padx=10, pady=2, cursor="hand2", borderwidth=0)
         tour_btn.pack(side=tk.RIGHT, padx=(0, 2), pady=3)
@@ -1350,7 +1382,7 @@ class BookReader:
         mic_btn = tk.Button(
             body, text="🎤  Voice", command=self.toggle_mic,
             font=("Segoe UI", 9, "bold"),
-            bg=ACCENT_MIC, fg="white", activebackground=ACCENT_MIC,
+            bg=ACCENT_MIC, fg=_ink(ACCENT_MIC), activebackground=ACCENT_MIC,
             relief=tk.FLAT, padx=10, pady=2, cursor="hand2", borderwidth=0)
         body.add(mic_btn)
         self.mic_btn = mic_btn
@@ -1363,7 +1395,7 @@ class BookReader:
         read_btn = tk.Button(
             body, text="🔊 Read", command=self._ftb_read_toggle,
             font=("Segoe UI", 9, "bold"),
-            bg=ACCENT_GREEN, fg="white", activebackground=ACCENT_GREEN,
+            bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN), activebackground=ACCENT_GREEN,
             relief=tk.FLAT, padx=10, pady=2, cursor="hand2", borderwidth=0)
         body.add(read_btn)
         self._ftb_read_btn = read_btn
@@ -1947,13 +1979,13 @@ class BookReader:
 
         back_btn = tk.Button(
             btns, text="◀ Back", command=lambda: _show(state["i"] - 1),
-            font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg="white",
+            font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
             activebackground=ACCENT_SLATE, relief=tk.FLAT,
             padx=12, pady=4, cursor="hand2", borderwidth=0)
         back_btn.pack(side=tk.LEFT)
         next_btn = tk.Button(
             btns, text="Next ▶", command=_next,
-            font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg="white",
+            font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
             activebackground=ACCENT_GREEN, relief=tk.FLAT,
             padx=12, pady=4, cursor="hand2", borderwidth=0)
         next_btn.pack(side=tk.RIGHT)
@@ -3196,7 +3228,7 @@ class BookReader:
         m = tk.Menu(
             self.notes_area, tearoff=0,
             bg=BG_PANEL, fg=FG_TEXT,
-            activebackground=ACCENT_SLATE, activeforeground="white",
+            activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
         )
         m.add_command(label="Cut",
                       command=lambda: self.notes_area.event_generate("<<Cut>>"))
@@ -3217,7 +3249,7 @@ class BookReader:
         matrix_menu = tk.Menu(m, tearoff=0,
                                bg=BG_PANEL, fg=FG_TEXT,
                                activebackground=ACCENT_SLATE,
-                               activeforeground="white")
+                               activeforeground=_ink(ACCENT_SLATE))
         matrix_menu.add_command(label="🔥  Do Now  (Urgent & Important)",
             command=lambda: self.add_selection_to_matrix_quadrant(
                 "do", source_widget=self.notes_area))
@@ -3478,7 +3510,7 @@ class BookReader:
         Notes clears on success so the next note starts clean."""
         m = tk.Menu(self.notes_area, tearoff=0,
                     bg=BG_PANEL, fg=FG_TEXT,
-                    activebackground=ACCENT_SLATE, activeforeground="white")
+                    activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE))
         m.add_command(
             label="📝  Study Notes",
             command=lambda: self.add_selection_to_study_notes(
@@ -3513,7 +3545,7 @@ class BookReader:
         Eisenhower quadrant."""
         m = tk.Menu(self.notes_area, tearoff=0,
                     bg=BG_PANEL, fg=FG_TEXT,
-                    activebackground=ACCENT_SLATE, activeforeground="white")
+                    activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE))
         m.add_command(
             label="🔥  Do  (Urgent & Important)",
             command=lambda: self.add_selection_to_matrix_quadrant(
@@ -3571,7 +3603,7 @@ class BookReader:
         Eisenhower quadrants, and anywhere else this menu makes sense."""
         m = tk.Menu(widget, tearoff=0,
                     bg=BG_PANEL, fg=FG_TEXT,
-                    activebackground=ACCENT_SLATE, activeforeground="white")
+                    activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE))
         m.add_command(label="Cut",
                       command=lambda w=widget: w.event_generate("<<Cut>>"))
         m.add_command(label="Copy",
@@ -3585,7 +3617,7 @@ class BookReader:
             hl = tk.Menu(m, tearoff=0,
                          bg=BG_PANEL, fg=FG_TEXT,
                          activebackground=ACCENT_SLATE,
-                         activeforeground="white")
+                         activeforeground=_ink(ACCENT_SLATE))
             for _color in self.HIGHLIGHT_COLORS:
                 hl.add_command(
                     label=_color,
@@ -3657,7 +3689,7 @@ class BookReader:
         m = tk.Menu(
             self.text_area, tearoff=0,
             bg=BG_PANEL, fg=FG_TEXT,
-            activebackground=ACCENT_SLATE, activeforeground="white",
+            activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
         )
         m.add_command(label="Cut",        command=lambda: self.text_area.event_generate("<<Cut>>"))
         m.add_command(label="Copy",       command=lambda: self.text_area.event_generate("<<Copy>>"))
@@ -3671,7 +3703,7 @@ class BookReader:
         m.add_separator()
         hl = tk.Menu(m, tearoff=0,
                      bg=BG_PANEL, fg=FG_TEXT,
-                     activebackground=ACCENT_SLATE, activeforeground="white")
+                     activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE))
         hl.add_command(label="Yellow",
                        command=lambda: self.highlight_selection("Yellow"))
         hl.add_command(label="Teal",
@@ -3688,7 +3720,7 @@ class BookReader:
         matrix_menu_r = tk.Menu(m, tearoff=0,
                                  bg=BG_PANEL, fg=FG_TEXT,
                                  activebackground=ACCENT_SLATE,
-                                 activeforeground="white")
+                                 activeforeground=_ink(ACCENT_SLATE))
         matrix_menu_r.add_command(label="🔥  Do  (Urgent & Important)",
             command=lambda: self.add_selection_to_matrix_quadrant(
                 "do", source_widget=self.text_area))
@@ -4254,7 +4286,7 @@ class BookReader:
         self._time_audit_commit_default = _commit_default
         for i, (label, color) in enumerate(TIME_AUDIT_CATEGORIES):
             tk.Button(grid, text=label, command=lambda l=label: _choose(l),
-                      font=("Segoe UI", 10, "bold"), bg=color, fg="white",
+                      font=("Segoe UI", 10, "bold"), bg=color, fg=_ink(color),
                       activebackground=color, relief=tk.FLAT, padx=6, pady=8,
                       cursor="hand2", borderwidth=0).grid(
                           row=i // 2, column=i % 2, sticky="nsew", padx=3, pady=3)
@@ -4264,13 +4296,13 @@ class BookReader:
         tk.Button(foot, text="Snooze 10 min",
                   command=lambda: (_close(), self._schedule_next_time_audit(10)),
                   font=("Segoe UI", 9), bg=BG_PANEL, fg=FG_TEXT,
-                  activebackground=ACCENT_SLATE, activeforeground="white",
+                  activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                   relief=tk.FLAT, padx=8, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.LEFT)
         tk.Button(foot, text="Turn off",
                   command=lambda: (_close(), self._set_time_audit_enabled(False)),
                   font=("Segoe UI", 9), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=8, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
         try:
@@ -4540,11 +4572,11 @@ class BookReader:
         brow = tk.Frame(dlg, bg=BG_DARK, padx=14)
         brow.pack(fill=tk.X, pady=(0, 12))
         tk.Button(brow, text="📄 Create document", command=_create,
-                  font=("Segoe UI", 11, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 11, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=16,
                   pady=6, cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
         tk.Button(brow, text="Cancel", command=dlg.destroy,
-                  font=("Segoe UI", 11), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 11), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=14,
                   pady=6, cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
         box.focus_set()
@@ -4796,7 +4828,7 @@ class BookReader:
                 self._ai_chat_history.config(state=tk.DISABLED)
                 
         tk.Button(head, text="🧹 Clear Chat", command=_clear_chat_screen,
-                  bg=ACCENT_SLATE, fg="white", activebackground=ACCENT_SLATE,
+                  bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE), activebackground=ACCENT_SLATE,
                   font=("Segoe UI", 9, "bold"), relief=tk.FLAT, padx=10).pack(side=tk.RIGHT)
 
         # 1. Input area (packed BOTTOM first so it never gets squeezed out)
@@ -4822,7 +4854,7 @@ class BookReader:
                  fg=FG_MUTED, font=("Segoe UI", 9), anchor=tk.W,
                  justify=tk.LEFT).pack(side=tk.LEFT, fill=tk.X, expand=True)
         tk.Button(coach_bar, text="✨ Improve", command=self._ai_improve_prompt,
-                  bg=ACCENT_PURPLE, fg="white", activebackground=ACCENT_PURPLE,
+                  bg=ACCENT_PURPLE, fg=_ink(ACCENT_PURPLE), activebackground=ACCENT_PURPLE,
                   font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=8, pady=1,
                   cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
         chat_input.bind("<KeyRelease>", lambda _e: self._ai_update_coach(),
@@ -4899,7 +4931,7 @@ class BookReader:
         # 📄 Draft document — the assistant WRITES a real Word or Excel
         # file (letters, budgets with live formulas) into OneDrive.
         btn_draft = tk.Button(
-            input_frame, text="📄 Draft", bg=ACCENT_GREEN, fg="white",
+            input_frame, text="📄 Draft", bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
             font=("Segoe UI", 10, "bold"), relief=tk.FLAT, cursor="hand2",
             activebackground=ACCENT_GREEN,
             command=self._open_draft_doc_dialog,
@@ -5275,7 +5307,7 @@ class BookReader:
                 pass
         win.protocol("WM_DELETE_WINDOW", _close)
         tk.Button(win, text="Close", command=_close,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=14,
                   pady=6, cursor="hand2", borderwidth=0
                   ).pack(side=tk.BOTTOM, pady=12)
@@ -5324,7 +5356,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -5357,7 +5389,7 @@ class BookReader:
         tk.Button(ctrl, text="⏱ Log now",
                   command=lambda: self._show_time_audit_popup(
                       self._time_audit_prefs()[1]),
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_CYAN, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
                   activebackground=ACCENT_CYAN, relief=tk.FLAT, padx=12, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
 
@@ -5615,7 +5647,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -5887,7 +5919,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -5964,7 +5996,7 @@ class BookReader:
             self.set_status(f"💰 Paid yourself first: {_finance.money_fmt(saved)} "
                             f"locked away. {_finance.money_fmt(g - saved)} to budget.")
         tk.Button(addrow, text="💵 Pay yourself first", command=_add_paycheck,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_EMERALD, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_EMERALD, fg=_ink(ACCENT_EMERALD),
                   activebackground=ACCENT_EMERALD, relief=tk.FLAT, padx=12,
                   pady=4, cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
         pay_ent.bind("<Return>", lambda _e: _add_paycheck())
@@ -6117,7 +6149,7 @@ class BookReader:
             amt_var.set("")
             _refresh_budget()
         tk.Button(brow, text="+ Add", command=_add_budget,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=10, pady=3,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
         amt_ent.bind("<Return>", lambda _e: _add_budget())
@@ -6213,7 +6245,7 @@ class BookReader:
                  fg=FG_TEXT, font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -6243,7 +6275,7 @@ class BookReader:
             avail_var.set(f"{(gross - saved):g}")
             _save_all(); _recompute()
         tk.Button(avrow, text="↩ Use latest spendable", command=_use_latest,
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_EMERALD, fg="white",
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_EMERALD, fg=_ink(ACCENT_EMERALD),
                   activebackground=ACCENT_EMERALD, relief=tk.FLAT, padx=10,
                   pady=3, cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
 
@@ -6269,7 +6301,7 @@ class BookReader:
                            fg=FG_TEXT, insertbackground=FG_TEXT, relief=tk.FLAT,
                            font=("Segoe UI", 13, "bold"))
             ent.pack(side=tk.LEFT, padx=(4, 0), ipady=2)
-            status = tk.Label(bf, text="", bg=NEUTRAL, fg="white",
+            status = tk.Label(bf, text="", bg=NEUTRAL, fg=_ink(NEUTRAL),
                               font=("Segoe UI", 10, "bold"))
             status.pack(anchor="w", pady=(4, 0))
             boxes[key] = {"frame": bf, "hdr": hdr, "erow": erow, "status": status,
@@ -6412,7 +6444,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -6448,7 +6480,7 @@ class BookReader:
             amt_var.set(""); lbl_var.set("")
             _refresh()
         tk.Button(erow, text="+ Add", command=_add,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_AMBER, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_AMBER, fg=_ink(ACCENT_AMBER),
                   activebackground=ACCENT_AMBER, relief=tk.FLAT, padx=12, pady=3,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
         amt_ent.bind("<Return>", lambda _e: _add())
@@ -6462,7 +6494,7 @@ class BookReader:
             tk.Button(chips, text=f"{label} ${amt}",
                       command=lambda l=label, a=amt: _add(a, l),
                       font=("Segoe UI", 9, "bold"), bg=BG_PANEL, fg=FG_TEXT,
-                      activebackground=ACCENT_AMBER, activeforeground="white",
+                      activebackground=ACCENT_AMBER, activeforeground=_ink(ACCENT_AMBER),
                       relief=tk.FLAT, padx=8, pady=3, cursor="hand2",
                       borderwidth=0).pack(side=tk.LEFT, padx=2)
 
@@ -6583,11 +6615,11 @@ class BookReader:
             dlg.destroy()
         brow = tk.Frame(dlg, bg=BG_DARK); brow.pack(pady=12)
         tk.Button(brow, text="OK", command=_ok, font=("Segoe UI", 10, "bold"),
-                  bg=ACCENT_GREEN, fg="white", activebackground=ACCENT_GREEN,
+                  bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN), activebackground=ACCENT_GREEN,
                   relief=tk.FLAT, padx=16, pady=4, cursor="hand2",
                   borderwidth=0).pack(side=tk.LEFT, padx=4)
         tk.Button(brow, text="Cancel", command=_cancel,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=12, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=4)
         ent.bind("<Return>", lambda _e: _ok())
@@ -6693,11 +6725,11 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
         tk.Button(head, text="➕ New bucket", command=lambda: _new_bucket(),
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=10, pady=3,
                   cursor="hand2", borderwidth=0).pack(side=tk.RIGHT, padx=(0, 8))
 
@@ -6840,7 +6872,7 @@ class BookReader:
                 def _mini(parent, text, cmd, color):
                     return tk.Button(parent, text=text, command=cmd,
                                      font=("Segoe UI", 9, "bold"), bg=color,
-                                     fg="white", activebackground=color,
+                                     fg=_ink(color), activebackground=color,
                                      relief=tk.FLAT, padx=8, pady=2, cursor="hand2",
                                      borderwidth=0)
                 for q in (5, 10, 20):
@@ -6922,11 +6954,11 @@ class BookReader:
         brow = tk.Frame(body, bg=BG_DARK)
         brow.pack(side=tk.BOTTOM, pady=(18, 0))
         tk.Button(brow, text="OK", command=_ok, font=("Segoe UI", 10, "bold"),
-                  bg=ACCENT_GREEN, fg="white", activebackground=ACCENT_GREEN,
+                  bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN), activebackground=ACCENT_GREEN,
               relief=tk.FLAT, padx=30, pady=6, cursor="hand2",
                   borderwidth=0).pack(side=tk.LEFT, padx=4)
         tk.Button(brow, text="Cancel", command=dlg.destroy,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
               activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=24, pady=6,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=4)
         ent.bind("<Return>", lambda _e: _ok())
@@ -7038,7 +7070,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -7078,7 +7110,7 @@ class BookReader:
             self.set_status(f"⏳ '{name}' locked for {days} days. Sleep on it.")
             _render()
         tk.Button(arow, text="🔒 Lock it", command=_add,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_INDIGO, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_INDIGO, fg=_ink(ACCENT_INDIGO),
                   activebackground=ACCENT_INDIGO, relief=tk.FLAT, padx=12, pady=3,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
         item_ent.bind("<Return>", lambda _e: _add())
@@ -7154,7 +7186,7 @@ class BookReader:
                     tk.Button(btns, text="✅ I still want it — buy",
                               command=lambda b=bid: _decide(b, "bought"),
                               font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN,
-                              fg="white", activebackground=ACCENT_GREEN,
+                              fg=_ink(ACCENT_GREEN), activebackground=ACCENT_GREEN,
                               relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                               borderwidth=0).pack(side=tk.LEFT, padx=2)
                 else:
@@ -7304,7 +7336,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -7327,7 +7359,7 @@ class BookReader:
         exp_ent.grid(row=0, column=1, sticky="w", padx=(4, 6))
         tk.Button(inp, text="↩ Use Core Four",
                   command=lambda: (exp_var.set(f"{cf_total:g}"), _save(), _recompute()),
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=8, pady=2,
                   cursor="hand2", borderwidth=0).grid(row=0, column=2, sticky="w")
 
@@ -7342,7 +7374,7 @@ class BookReader:
         tk.Button(inp, text="↩ Use savings balance",
                   command=lambda: (cash_var.set(f"{self._fi_balance():g}"),
                                    _save(), _recompute()),
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_EMERALD, fg="white",
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_EMERALD, fg=_ink(ACCENT_EMERALD),
                   activebackground=ACCENT_EMERALD, relief=tk.FLAT, padx=8, pady=2,
                   cursor="hand2", borderwidth=0).grid(row=1, column=2, sticky="w")
 
@@ -7363,7 +7395,7 @@ class BookReader:
         goalrow = tk.Frame(win, bg=BG_DARK, padx=12); goalrow.pack(fill=tk.X, pady=(4, 8))
         tk.Button(goalrow, text="🎯 Set 3-month goal in Dream Buckets",
                   command=lambda: _make_goal(),
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_PINK, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_PINK, fg=_ink(ACCENT_PINK),
                   activebackground=ACCENT_PINK, relief=tk.FLAT, padx=12, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
 
@@ -7486,7 +7518,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -7623,15 +7655,15 @@ class BookReader:
             self.set_status(msg)
             item_var.set(""); price_var.set(""); _recompute()
         tk.Button(brow, text="✅ It's worth it", command=_worth_it,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=12, pady=5,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=3)
         tk.Button(brow, text="⏳ Sleep on it (Wishlist)", command=_sleep_on_it,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_INDIGO, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_INDIGO, fg=_ink(ACCENT_INDIGO),
                   activebackground=ACCENT_INDIGO, relief=tk.FLAT, padx=12, pady=5,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=3)
         tk.Button(brow, text="💪 Skip it", command=_skip_it,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_EMERALD, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_EMERALD, fg=_ink(ACCENT_EMERALD),
                   activebackground=ACCENT_EMERALD, relief=tk.FLAT, padx=12, pady=5,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=3)
 
@@ -7703,7 +7735,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
         tk.Label(win, text="This app cannot pay bills — it tracks what is "
@@ -7805,7 +7837,7 @@ class BookReader:
                 self.set_status(f"🧾 ✓ Added bill “{name}”.")
             tk.Button(dlg, text="💾 Save bill", command=_save,
                       font=("Segoe UI", 11, "bold"), bg=ACCENT_GREEN,
-                      fg="white", activebackground=ACCENT_GREEN,
+                      fg=_ink(ACCENT_GREEN), activebackground=ACCENT_GREEN,
                       relief=tk.FLAT, padx=14, pady=6, cursor="hand2",
                       borderwidth=0).pack(pady=12)
             fields["name"].focus_set()
@@ -7970,12 +8002,12 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="🔄", command=lambda: (_close(), self.open_money_hub()),
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_SLATE, activeforeground="white",
+                  activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                   relief=tk.FLAT, padx=8, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT, padx=(0, 6))
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -7993,7 +8025,7 @@ class BookReader:
             tk.Label(c, text=icon, bg=BG_PANEL, fg=color,
                      font=("Segoe UI", 20)).pack(side=tk.LEFT, padx=(0, 12))
             tk.Button(c, text="Open →", command=lambda: _jump(opener),
-                      font=("Segoe UI", 9, "bold"), bg=color, fg="white",
+                      font=("Segoe UI", 9, "bold"), bg=color, fg=_ink(color),
                       activebackground=color, relief=tk.FLAT, padx=10, pady=3,
                       cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
             mid = tk.Frame(c, bg=BG_PANEL); mid.pack(side=tk.LEFT, fill=tk.X,
@@ -8171,7 +8203,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -8245,7 +8277,7 @@ class BookReader:
                                 "your wealth automatically.")
                 _render()
             tk.Button(form, text="✍ Sign the contract", command=_sign,
-                      font=("Segoe UI", 11, "bold"), bg=ACCENT_TEAL, fg="white",
+                      font=("Segoe UI", 11, "bold"), bg=ACCENT_TEAL, fg=_ink(ACCENT_TEAL),
                       activebackground=ACCENT_TEAL, relief=tk.FLAT, padx=16,
                       pady=6, cursor="hand2", borderwidth=0).pack(anchor="w",
                                                                   pady=(12, 2))
@@ -8298,7 +8330,7 @@ class BookReader:
                     "the other half.")
                 new_var.set(""); _render()
             tk.Button(rr, text="📈 Bank the raise", command=_log,
-                      font=("Segoe UI", 10, "bold"), bg=ACCENT_TEAL, fg="white",
+                      font=("Segoe UI", 10, "bold"), bg=ACCENT_TEAL, fg=_ink(ACCENT_TEAL),
                       activebackground=ACCENT_TEAL, relief=tk.FLAT, padx=12,
                       pady=4, cursor="hand2", borderwidth=0).pack(side=tk.LEFT,
                                                                   padx=(8, 0))
@@ -8321,7 +8353,7 @@ class BookReader:
                 tk.Button(body, text=f"💸 Sweep this month (+{_finance.money_fmt(mo)} "
                           "to savings)", command=_sweep,
                           font=("Segoe UI", 10, "bold"), bg=ACCENT_EMERALD,
-                          fg="white", activebackground=ACCENT_EMERALD,
+                          fg=_ink(ACCENT_EMERALD), activebackground=ACCENT_EMERALD,
                           relief=tk.FLAT, padx=12, pady=5, cursor="hand2",
                           borderwidth=0).pack(anchor="w", pady=(6, 4))
 
@@ -8349,7 +8381,7 @@ class BookReader:
                 self._db_exec("UPDATE smart_contract SET signed=0 WHERE id=1"),
                 _render()),
                 font=("Segoe UI", 8, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                activebackground=ACCENT_SLATE, activeforeground="white",
+                activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                 relief=tk.FLAT, padx=8, pady=2, cursor="hand2",
                 borderwidth=0).pack(anchor="e", pady=(4, 0))
 
@@ -8493,7 +8525,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -8719,7 +8751,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -8757,7 +8789,7 @@ class BookReader:
             self._subs_add(nm, a, cycle_var.get())
             name_var.set(""); amt_var.set(""); _render()
         tk.Button(arow, text="+ Add", command=_add,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=12, pady=3,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
         name_ent.bind("<Return>", lambda _e: _add())
@@ -8771,7 +8803,7 @@ class BookReader:
         runbar = tk.Frame(win, bg=BG_DARK, padx=12); runbar.pack(fill=tk.X)
         tk.Button(runbar, text="▶  Run the Zero-Based Audit",
                   command=lambda: (self._run_zero_based_audit(), _render()),
-                  font=("Segoe UI", 11, "bold"), bg=ACCENT_RED, fg="white",
+                  font=("Segoe UI", 11, "bold"), bg=ACCENT_RED, fg=_ink(ACCENT_RED),
                   activebackground=ACCENT_RED, relief=tk.FLAT, padx=14, pady=6,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, pady=(2, 6))
 
@@ -8821,7 +8853,7 @@ class BookReader:
                                   self._subs_set_active(s, 0), _render()),
                               font=("Segoe UI", 9, "bold"), bg=BG_INPUT,
                               fg=FG_MUTED, activebackground=ACCENT_RED,
-                              activeforeground="white", relief=tk.FLAT, padx=8,
+                              activeforeground=_ink(ACCENT_RED), relief=tk.FLAT, padx=8,
                               pady=2, cursor="hand2", borderwidth=0).pack(
                                   side=tk.RIGHT, padx=(0, 4))
                 else:
@@ -8829,7 +8861,7 @@ class BookReader:
                                   self._subs_set_active(s, 1), _render()),
                               font=("Segoe UI", 9, "bold"), bg=BG_INPUT,
                               fg=FG_MUTED, activebackground=ACCENT_GREEN,
-                              activeforeground="white", relief=tk.FLAT, padx=8,
+                              activeforeground=_ink(ACCENT_GREEN), relief=tk.FLAT, padx=8,
                               pady=2, cursor="hand2", borderwidth=0).pack(
                                   side=tk.RIGHT, padx=(0, 4))
 
@@ -8992,11 +9024,11 @@ class BookReader:
                 pass
             state["i"] += 1; _show()
         tk.Button(btnrow, text="✅ Yes — keep it", command=_keep,
-                  font=("Segoe UI", 11, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 11, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=16, pady=7,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=6)
         tk.Button(btnrow, textvariable=no_btn_text, command=_cancel,
-                  font=("Segoe UI", 11, "bold"), bg=ACCENT_RED, fg="white",
+                  font=("Segoe UI", 11, "bold"), bg=ACCENT_RED, fg=_ink(ACCENT_RED),
                   activebackground=ACCENT_RED, relief=tk.FLAT, padx=16, pady=7,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=6)
         tk.Button(win, text="Finish later", command=_finish,
@@ -9191,7 +9223,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -9218,7 +9250,7 @@ class BookReader:
         lsb.pack(side=tk.RIGHT, fill=tk.Y)
         listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         tk.Button(left, text="＋ New goal", command=lambda: _new(),
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=8, pady=3,
                   cursor="hand2", borderwidth=0).pack(fill=tk.X, pady=(4, 0))
         paned.add(left, minsize=180)
@@ -9321,12 +9353,12 @@ class BookReader:
         # 💾/🗑 restored: the "remove Save widgets" sweep orphaned _save
         # and _delete — goals could be typed here but never kept.
         tk.Button(srow, text="💾 Save goal", command=_save,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=14,
                   pady=5, cursor="hand2", borderwidth=0
                   ).pack(side=tk.RIGHT)
         tk.Button(srow, text="🗑 Delete", command=_delete,
-                  font=("Segoe UI", 10), bg=ACCENT_RED, fg="white",
+                  font=("Segoe UI", 10), bg=ACCENT_RED, fg=_ink(ACCENT_RED),
                   activebackground=ACCENT_RED, relief=tk.FLAT, padx=12,
                   pady=5, cursor="hand2", borderwidth=0
                   ).pack(side=tk.LEFT)
@@ -9469,7 +9501,7 @@ class BookReader:
                  font=("Segoe UI", 11, "bold")).pack(side=tk.LEFT, padx=(12, 0))
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -9556,7 +9588,7 @@ class BookReader:
         tk.Label(srow, textvariable=saved_var, bg=BG_DARK, fg=ACCENT_GREEN,
                  font=("Segoe UI", 12, "bold")).pack(side=tk.LEFT)
         tk.Button(srow, text="💾 Save today's goals", command=_save,
-                  font=("Segoe UI", 11, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 11, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=16,
                   pady=6, cursor="hand2", borderwidth=0
                   ).pack(side=tk.RIGHT)
@@ -9639,7 +9671,7 @@ class BookReader:
         badge_lbl.pack(side=tk.LEFT, padx=(12, 0))
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -9790,7 +9822,7 @@ class BookReader:
             self.set_status(f"💼 Job-readiness check-in saved: {pct}% ready.")
 
         tk.Button(srow, text="💾 Save check-in", command=_save,
-                  font=("Segoe UI", 11, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 11, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=16,
                   pady=6, cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
 
@@ -9935,7 +9967,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -9971,7 +10003,7 @@ class BookReader:
             sid = self._system_add(g)
             _refresh_systems(select=sid)
         tk.Button(left, text="＋ New system", command=_new_system,
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=8, pady=3,
                   cursor="hand2", borderwidth=0).pack(fill=tk.X, pady=(4, 0))
         paned.add(left, minsize=200)
@@ -9996,7 +10028,7 @@ class BookReader:
                 _refresh_systems(select=self._system_current)
         tk.Button(title_row, text="✎", command=_rename, font=("Segoe UI", 9, "bold"),
                   bg=BG_PANEL, fg=FG_MUTED, activebackground=ACCENT_SLATE,
-                  activeforeground="white", relief=tk.FLAT, padx=8, pady=2,
+                  activeforeground=_ink(ACCENT_SLATE), relief=tk.FLAT, padx=8, pady=2,
                   cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
         # (🗑 Delete system removed — Delete/Remove widgets were taken out.)
 
@@ -10030,7 +10062,7 @@ class BookReader:
             self._step_add(self._system_current, t)
             step_var.set(""); _render_steps()
         tk.Button(arow, text="+ Add step", command=_add_step,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_TEAL, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_TEAL, fg=_ink(ACCENT_TEAL),
                   activebackground=ACCENT_TEAL, relief=tk.FLAT, padx=10, pady=3,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
         step_ent.bind("<Return>", lambda _e: _add_step())
@@ -10117,13 +10149,13 @@ class BookReader:
                 tk.Button(row, text="↓", command=lambda s=stp_id: (
                               self._step_move(sid, s, 1), _render_steps()),
                           font=("Segoe UI", 9), bg=rb, fg=FG_MUTED,
-                          activebackground=ACCENT_SLATE, activeforeground="white",
+                          activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                           relief=tk.FLAT, padx=4, cursor="hand2",
                           borderwidth=0).pack(side=tk.RIGHT)
                 tk.Button(row, text="↑", command=lambda s=stp_id: (
                               self._step_move(sid, s, -1), _render_steps()),
                           font=("Segoe UI", 9), bg=rb, fg=FG_MUTED,
-                          activebackground=ACCENT_SLATE, activeforeground="white",
+                          activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                           relief=tk.FLAT, padx=4, cursor="hand2",
                           borderwidth=0).pack(side=tk.RIGHT)
 
@@ -10258,7 +10290,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -10295,7 +10327,7 @@ class BookReader:
             lt.set(""); lcur.set(""); ltar.set(""); lun.set("")
             _render()
         tk.Button(lar, text="+ Lag", command=_add_lag, font=("Segoe UI", 9, "bold"),
-                  bg=ACCENT_RED, fg="white", activebackground=ACCENT_RED,
+                  bg=ACCENT_RED, fg=_ink(ACCENT_RED), activebackground=ACCENT_RED,
                   relief=tk.FLAT, padx=8, pady=2, cursor="hand2",
                   borderwidth=0).pack(side=tk.LEFT, padx=(4, 0))
 
@@ -10312,7 +10344,7 @@ class BookReader:
         tk.Button(lhead, text="⚙ Edit leads",
                   command=lambda: (self._open_scoreboard_editor(), _render()),
                   font=("Segoe UI", 8, "bold"), bg="#064e3b", fg="#a7f3d0",
-                  activebackground=ACCENT_GREEN, activeforeground="white",
+                  activebackground=ACCENT_GREEN, activeforeground=_ink(ACCENT_GREEN),
                   relief=tk.FLAT, padx=8, pady=2, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT, padx=(0, 8))
         lead_rows = tk.Frame(leadwrap, bg="#052e1a"); lead_rows.pack(fill=tk.BOTH,
@@ -10345,7 +10377,7 @@ class BookReader:
                 # (🗑 Delete lag removed — Delete/Remove widgets were taken out.)
                 tk.Button(row, text="✎ reading", command=lambda i=lid: _upd(i),
                           font=("Segoe UI", 8, "bold"), bg="#3b0a0a", fg="#fecaca",
-                          activebackground=ACCENT_SLATE, activeforeground="white",
+                          activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                           relief=tk.FLAT, padx=6, cursor="hand2",
                           borderwidth=0).pack(side=tk.RIGHT, padx=(0, 4))
             # ----- lead rows -----
@@ -10505,7 +10537,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -10568,7 +10600,7 @@ class BookReader:
             self.set_status("🔁 Habit stacked. Tiny + anchored = it sticks.")
             _render()
         tk.Button(form, text="＋ Stack this habit", command=_save,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_INDIGO, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_INDIGO, fg=_ink(ACCENT_INDIGO),
                   activebackground=ACCENT_INDIGO, relief=tk.FLAT, padx=12, pady=4,
                   cursor="hand2", borderwidth=0).pack(anchor="w")
 
@@ -10606,7 +10638,7 @@ class BookReader:
                           font=("Segoe UI", 9, "bold"),
                           bg=(ACCENT_GREEN if done else BG_INPUT),
                           fg=("white" if done else FG_MUTED),
-                          activebackground=ACCENT_GREEN, activeforeground="white",
+                          activebackground=ACCENT_GREEN, activeforeground=_ink(ACCENT_GREEN),
                           relief=tk.FLAT, padx=8, pady=2, cursor="hand2",
                           borderwidth=0).pack(side=tk.LEFT)
                 if streak:
@@ -10758,7 +10790,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -10770,7 +10802,7 @@ class BookReader:
                      justify=tk.CENTER).pack(expand=True, pady=20)
             tk.Button(win, text="🔁 Open Habit Stacker",
                       command=lambda: (_close(), self.open_habits()),
-                      font=("Segoe UI", 11, "bold"), bg=ACCENT_INDIGO, fg="white",
+                      font=("Segoe UI", 11, "bold"), bg=ACCENT_INDIGO, fg=_ink(ACCENT_INDIGO),
                       activebackground=ACCENT_INDIGO, relief=tk.FLAT, padx=14,
                       pady=6, cursor="hand2", borderwidth=0).pack(pady=(0, 20))
             return
@@ -10803,7 +10835,7 @@ class BookReader:
 
         btn_today = tk.Button(win, text="✅ I did it today!",
                               font=("Segoe UI", 13, "bold"), bg=ACCENT_GREEN,
-                              fg="white", activebackground=ACCENT_GREEN,
+                              fg=_ink(ACCENT_GREEN), activebackground=ACCENT_GREEN,
                               relief=tk.FLAT, padx=16, pady=8, cursor="hand2",
                               borderwidth=0)
         btn_today.pack(pady=(6, 6))
@@ -11111,7 +11143,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -11155,7 +11187,7 @@ class BookReader:
             pid = self._pert_add_plan(g, tgt.strip())
             _refresh_plans(select=pid)
         tk.Button(left, text="＋ New plan", command=_new_plan,
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=8, pady=3,
                   cursor="hand2", borderwidth=0).pack(fill=tk.X, pady=(4, 0))
         paned.add(left, minsize=180)
@@ -11211,7 +11243,7 @@ class BookReader:
                                 _finance.money_parse(wk_var.get()) or 1)
             nm_var.set(""); wk_var.set("4"); _render()
         tk.Button(arow, text="+ Add", command=_add_step,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GOLD, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GOLD, fg=_ink(ACCENT_GOLD),
                   activebackground=ACCENT_GOLD, relief=tk.FLAT, padx=10, pady=3,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
         nm_e.bind("<Return>", lambda _e: _add_step())
@@ -11318,13 +11350,13 @@ class BookReader:
                 tk.Button(row, text="↓", command=lambda i=sid: (
                               self._pert_step_move(pid, i, 1), _render()),
                           font=("Segoe UI", 9), bg=rb, fg=FG_MUTED,
-                          activebackground=ACCENT_SLATE, activeforeground="white",
+                          activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                           relief=tk.FLAT, padx=4, cursor="hand2",
                           borderwidth=0).pack(side=tk.RIGHT)
                 tk.Button(row, text="↑", command=lambda i=sid: (
                               self._pert_step_move(pid, i, -1), _render()),
                           font=("Segoe UI", 9), bg=rb, fg=FG_MUTED,
-                          activebackground=ACCENT_SLATE, activeforeground="white",
+                          activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                           relief=tk.FLAT, padx=4, cursor="hand2",
                           borderwidth=0).pack(side=tk.RIGHT)
 
@@ -11535,7 +11567,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -11558,7 +11590,7 @@ class BookReader:
             if paths:
                 _render()
         tk.Button(tb, text="🖼 Add images", command=_add_images,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_SKY, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_SKY, fg=_ink(ACCENT_SKY),
                   activebackground=ACCENT_SKY, relief=tk.FLAT, padx=12, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
 
@@ -11578,14 +11610,14 @@ class BookReader:
                 pass
             _refresh_music()
         tk.Button(tb, text="🎵 Music", command=_pick_music,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_PURPLE, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_PURPLE, fg=_ink(ACCENT_PURPLE),
                   activebackground=ACCENT_PURPLE, relief=tk.FLAT, padx=12, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(6, 0))
         tk.Label(tb, textvariable=music_var, bg=BG_DARK, fg=FG_MUTED,
                  font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(6, 0))
 
         tk.Button(tb, text="▶ Play (60s)", command=lambda: self._play_vision(),
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=14, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
 
@@ -11647,13 +11679,13 @@ class BookReader:
                 tk.Button(card, text="↓", command=lambda i=vid: (
                               self._vision_move(i, 1), _render()),
                           font=("Segoe UI", 9), bg=BG_PANEL, fg=FG_MUTED,
-                          activebackground=ACCENT_SLATE, activeforeground="white",
+                          activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                           relief=tk.FLAT, padx=4, cursor="hand2",
                           borderwidth=0).pack(side=tk.RIGHT)
                 tk.Button(card, text="↑", command=lambda i=vid: (
                               self._vision_move(i, -1), _render()),
                           font=("Segoe UI", 9), bg=BG_PANEL, fg=FG_MUTED,
-                          activebackground=ACCENT_SLATE, activeforeground="white",
+                          activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                           relief=tk.FLAT, padx=4, cursor="hand2",
                           borderwidth=0).pack(side=tk.RIGHT)
 
@@ -11891,7 +11923,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -12112,7 +12144,7 @@ class BookReader:
         pmenu.pack(side=tk.RIGHT, padx=(0, 8))
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -12146,7 +12178,7 @@ class BookReader:
                               note_var.get().strip())
             amt_var.set(""); note_var.set(""); _render()
         tk.Button(er, text="+ Log", command=_add,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GOLD, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GOLD, fg=_ink(ACCENT_GOLD),
                   activebackground=ACCENT_GOLD, relief=tk.FLAT, padx=12, pady=3,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
         amt_e.bind("<Return>", lambda _e: _add())
@@ -12339,7 +12371,7 @@ class BookReader:
                  fg=FG_TEXT, font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -12375,10 +12407,10 @@ class BookReader:
                                highlightbackground=color)
                 col.grid(row=0, column=ci, sticky="nsew", padx=5, pady=2)
                 hd = tk.Frame(col, bg=color, padx=8, pady=6); hd.pack(fill=tk.X)
-                tk.Label(hd, text=label, bg=color, fg="white",
+                tk.Label(hd, text=label, bg=color, fg=_ink(color),
                          font=("Segoe UI", 12, "bold")).pack(anchor="w")
                 tk.Label(hd, text=f"{_finance.money_fmt(bt)}   ·   {pct:.0f}%",
-                         bg=color, fg="white",
+                         bg=color, fg=_ink(color),
                          font=("Segoe UI", 14, "bold")).pack(anchor="w")
                 # share bar
                 bar = tk.Canvas(col, height=8, bg=dark, highlightthickness=0)
@@ -12413,7 +12445,7 @@ class BookReader:
                     tk.Button(r, text="→", command=lambda i=hid, b=key: (
                                   self._asset_move(i, _next_bucket(b)), _render()),
                               font=("Segoe UI", 9, "bold"), bg=BG_PANEL, fg=color,
-                              activebackground=ACCENT_SLATE, activeforeground="white",
+                              activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                               relief=tk.FLAT, padx=4, cursor="hand2",
                               borderwidth=0).pack(side=tk.RIGHT, padx=(0, 2))
 
@@ -12439,7 +12471,7 @@ class BookReader:
                         return
                     self._asset_add(b, nme, amt); _render()
                 tk.Button(ar2, text="+ Add", command=_add,
-                          font=("Segoe UI", 9, "bold"), bg=color, fg="white",
+                          font=("Segoe UI", 9, "bold"), bg=color, fg=_ink(color),
                           activebackground=color, relief=tk.FLAT, padx=8, pady=2,
                           cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
                 ne.bind("<Return>", lambda _e, f=_add: f())
@@ -12547,7 +12579,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -12707,7 +12739,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -12886,7 +12918,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -13077,7 +13109,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -13123,7 +13155,7 @@ class BookReader:
             cell.grid(row=r, column=c, sticky="nsew", padx=6, pady=6)
             grid.rowconfigure(r, weight=1)
             tk.Button(cell, text=label, command=opener,
-                      font=("Segoe UI", 12, "bold"), bg=color, fg="white",
+                      font=("Segoe UI", 12, "bold"), bg=color, fg=_ink(color),
                       activebackground=color, relief=tk.FLAT, pady=8,
                       cursor="hand2", borderwidth=0).pack(fill=tk.X)
             tk.Label(cell, text=desc, bg=BG_PANEL, fg=FG_MUTED,
@@ -13169,7 +13201,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -13204,7 +13236,7 @@ class BookReader:
             cell.grid(row=r, column=c, sticky="nsew", padx=6, pady=6)
             grid.rowconfigure(r, weight=1)
             tk.Button(cell, text=label, command=opener,
-                      font=("Segoe UI", 12, "bold"), bg=color, fg="white",
+                      font=("Segoe UI", 12, "bold"), bg=color, fg=_ink(color),
                       activebackground=color, relief=tk.FLAT, pady=8,
                       cursor="hand2", borderwidth=0).pack(fill=tk.X)
             tk.Label(cell, text=desc, bg=BG_PANEL, fg=FG_MUTED,
@@ -13250,7 +13282,7 @@ class BookReader:
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
@@ -13311,7 +13343,7 @@ class BookReader:
             for i, (label, opener, color) in enumerate(tools):
                 r, c = divmod(i, cols)
                 tk.Button(grid, text=label, command=opener,
-                          font=("Segoe UI", 11, "bold"), bg=color, fg="white",
+                          font=("Segoe UI", 11, "bold"), bg=color, fg=_ink(color),
                           activebackground=color, relief=tk.FLAT, pady=8,
                           cursor="hand2", borderwidth=0).grid(
                               row=r, column=c, sticky="nsew", padx=4, pady=4)
@@ -13448,10 +13480,10 @@ class BookReader:
                     pass
             for k, b in ss_buttons.items():
                 if k == "wheel":
-                    b.configure(bg=self._WHEEL_TAB_COLOR, fg="white")
+                    b.configure(bg=self._WHEEL_TAB_COLOR, fg=_ink(self._WHEEL_TAB_COLOR))
                 else:
                     b.configure(bg=ACCENT_SLATE if k == key else BG_INPUT,
-                                fg="white" if k == key else FG_TEXT)
+                                fg=_ink(ACCENT_SLATE) if k == key else FG_TEXT)
 
         # F3 Phase A (Blueprint §12, owner's design 2026-07-26): ONE
         # visible tab — ☸ Wheel of Life in its own identity color. The
@@ -13467,11 +13499,11 @@ class BookReader:
             b = tk.Button(tabbar, text=label,
                           command=lambda k=key: _show_ss(k),
                           font=("Segoe UI", 10, "bold"), bg=BG_INPUT, fg=FG_TEXT,
-                          activebackground=ACCENT_SLATE, activeforeground="white",
+                          activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                           relief=tk.FLAT, padx=10, pady=6, cursor="hand2",
                           borderwidth=0)
             if key == "wheel":
-                b.configure(bg=self._WHEEL_TAB_COLOR, fg="white",
+                b.configure(bg=self._WHEEL_TAB_COLOR, fg=_ink(self._WHEEL_TAB_COLOR),
                             activebackground=self._WHEEL_TAB_COLOR)
                 b.pack(side=tk.LEFT, padx=(0, 3))
             ss_buttons[key] = b
@@ -13487,14 +13519,14 @@ class BookReader:
         self._track_btn = self._review_btn = tk.Button(
             tabbar, text="📊 Track", command=self.open_track_hub,
             font=("Segoe UI", 10, "bold"), bg=self._TRACK_TAB_COLOR,
-            fg="white", activebackground=self._TRACK_TAB_COLOR,
-            activeforeground="white",
+            fg=_ink(self._TRACK_TAB_COLOR), activebackground=self._TRACK_TAB_COLOR,
+            activeforeground=_ink(self._TRACK_TAB_COLOR),
             relief=tk.FLAT, padx=10, pady=6, cursor="hand2", borderwidth=0)
         self._track_btn.pack(side=tk.LEFT, padx=(0, 3))
         tk.Button(tabbar, text="📓 Study", command=self.open_study_workspace,
                   font=("Segoe UI", 10, "bold"), bg=self._STUDY_TAB_COLOR,
-                  fg="white", activebackground=self._STUDY_TAB_COLOR,
-                  activeforeground="white",
+                  fg=_ink(self._STUDY_TAB_COLOR), activebackground=self._STUDY_TAB_COLOR,
+                  activeforeground=_ink(self._STUDY_TAB_COLOR),
                   relief=tk.FLAT, padx=10, pady=6, cursor="hand2",
                   borderwidth=0).pack(side=tk.LEFT, padx=(0, 3))
 
@@ -13510,14 +13542,14 @@ class BookReader:
         self._planning_btn = tk.Button(
             _doors, text="📋 Planning hub", command=self.open_planning_hub,
             font=("Segoe UI", 9, "bold"), bg=BG_INPUT, fg=FG_TEXT,
-            activebackground=ACCENT_SLATE, activeforeground="white",
+            activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
             relief=tk.FLAT, padx=8, pady=3, cursor="hand2", borderwidth=0)
         self._planning_btn.pack(side=tk.LEFT, padx=(8, 4))
         self._ideas_btn = self._ten_goals_btn = self._vision_btn = \
             self._planning_btn
         tk.Button(_doors, text="💰 Treasury", command=self.open_money_panel,
                   font=("Segoe UI", 9, "bold"), bg=BG_INPUT, fg=FG_TEXT,
-                  activebackground=ACCENT_SLATE, activeforeground="white",
+                  activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                   relief=tk.FLAT, padx=8, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.LEFT, padx=(0, 4))
 
@@ -13748,20 +13780,20 @@ class BookReader:
                 print(f"Error starting session: {e}")
 
         tk.Button(btn_row, text="Begin Session  ▶", command=_begin,
-                  bg=ACCENT_GREEN, fg="white",
+                  bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   font=("Segoe UI", 11, "bold"),
                   relief=tk.FLAT, padx=18, pady=8,
                   cursor="hand2", borderwidth=0
                   ).pack(side=tk.LEFT, padx=(0, 8))
         tk.Button(btn_row, text="🤖 Chat", command=self.open_ai_chat,
-                  bg=ACCENT_ORANGE, fg="white",
+                  bg=ACCENT_ORANGE, fg=_ink(ACCENT_ORANGE),
                   font=("Segoe UI", 11, "bold"),
                   activebackground=ACCENT_ORANGE, relief=tk.FLAT,
                   padx=18, pady=8, cursor="hand2", borderwidth=0
                   ).pack(side=tk.LEFT, padx=(0, 8))
         if dismiss is not None:
             tk.Button(btn_row, text="Skip for now", command=dismiss,
-                      bg=ACCENT_SLATE, fg="white",
+                      bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                       font=("Segoe UI", 10),
                       relief=tk.FLAT, padx=12, pady=6,
                       cursor="hand2", borderwidth=0
@@ -13882,13 +13914,13 @@ class BookReader:
         # ✓ Save restored: the sweep orphaned _save — the End-of-Session
         # wizard could be filled in but the handoff was never written.
         tk.Button(btn_row, text="✓ Save handoff", command=_save,
-                  bg=ACCENT_GREEN, fg="white",
+                  bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   font=("Segoe UI", 10, "bold"),
                   relief=tk.FLAT, padx=16, pady=6,
                   cursor="hand2", borderwidth=0
                   ).pack(side=tk.RIGHT)
         tk.Button(btn_row, text="Cancel", command=_close,
-                  bg=ACCENT_SLATE, fg="white",
+                  bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   font=("Segoe UI", 10),
                   relief=tk.FLAT, padx=12, pady=6,
                   cursor="hand2", borderwidth=0
@@ -14100,7 +14132,7 @@ class BookReader:
             return tk.Button(
                 parent, text=text, command=cmd,
                 font=("Segoe UI", 10, "bold"),
-                bg=color, fg="white", activebackground=color,
+                bg=color, fg=_ink(color), activebackground=color,
                 relief=tk.FLAT, padx=10, pady=5, cursor="hand2", borderwidth=0,
             )
 
@@ -14136,7 +14168,7 @@ class BookReader:
             tk.Button(btn_row, text=_sl,
                       command=lambda k=_sk: self._library_open_study_tab(k),
                       font=("Segoe UI", 9, "bold"), bg=BG_INPUT, fg=FG_TEXT,
-                      activebackground=ACCENT_SLATE, activeforeground="white",
+                      activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                       relief=tk.FLAT, padx=6, pady=5, cursor="hand2",
                       borderwidth=0).pack(side=tk.LEFT, padx=(0, 2))
         # (Library bottom-row buttons removed at Shannon's request
@@ -14530,7 +14562,7 @@ class BookReader:
         tk.Button(
             ftr, text="Close", command=rw.destroy,
             font=("Segoe UI", 10, "bold"),
-            bg=ACCENT_SLATE, fg="white", activebackground=ACCENT_SLATE,
+            bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE), activebackground=ACCENT_SLATE,
             relief=tk.FLAT, padx=14, pady=6, cursor="hand2", borderwidth=0,
         ).pack(side=tk.RIGHT)
 
@@ -15220,7 +15252,7 @@ class BookReader:
 
         add_btn = tk.Button(brow, text="➕ Add checked terms to Glossary",
                   command=_add_approved, font=("Segoe UI", 11, "bold"),
-                  bg=ACCENT_GREEN, fg="white",
+                  bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT,
                   padx=16, pady=6, cursor="hand2",
                   borderwidth=0)
@@ -15240,7 +15272,7 @@ class BookReader:
             v.trace_add("write", _update_count)
         _update_count()
         tk.Button(brow, text="Cancel", command=win.destroy,
-                  font=("Segoe UI", 10), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 10), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE, relief=tk.FLAT,
                   padx=14, pady=6, cursor="hand2",
                   borderwidth=0).pack(side=tk.LEFT)
@@ -15637,7 +15669,7 @@ class BookReader:
         def b(text, cmd, color):
             return tk.Button(row, text=text, command=cmd,
                              font=("Segoe UI", 11, "bold"),
-                             bg=color, fg="white", activebackground=color,
+                             bg=color, fg=_ink(color), activebackground=color,
                              relief=tk.FLAT, padx=14, pady=8,
                              cursor="hand2", borderwidth=0)
         b("+  Add commentaries…", add_files,       ACCENT_GREEN
@@ -16904,18 +16936,18 @@ class BookReader:
         me.bind("<Return>", lambda _e: (_add(), "break")[1])
 
         tk.Button(addf, text="➕ Add / update", command=_add,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=12, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, pady=(6, 0))
         tk.Button(addf, text="🎤 Fix last heard", command=_fix_last,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_MIC, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_MIC, fg=_ink(ACCENT_MIC),
                   activebackground=ACCENT_MIC, relief=tk.FLAT, padx=12, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(8, 0),
                                                       pady=(6, 0))
 
         # (🗑 Delete selected removed — Delete/Remove widgets were taken out.)
         tk.Button(foot, text="Close", command=_close,
-                  font=("Segoe UI", 10), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 10), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=12, pady=5,
                   cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
 
@@ -16986,7 +17018,7 @@ class BookReader:
                           command=lambda w=word: (meant_var.set(w),
                                                   _show_picture(w), me.focus_set()),
                           font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_TEXT,
-                          activebackground=ACCENT_SLATE, activeforeground="white",
+                          activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                           relief=tk.FLAT, padx=6, pady=2, cursor="hand2",
                           borderwidth=0).pack(side=tk.LEFT)
                 # (🔊 chip removed — read-aloud feature was taken out.)
@@ -16998,7 +17030,7 @@ class BookReader:
                 self._speak_word(ev.char)
 
         tk.Button(sh_head, text="🔎 Find", command=_find_spellings,
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_CYAN, fg="white",
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
                   activebackground=ACCENT_CYAN, relief=tk.FLAT, padx=8, pady=2,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
         # (🔊 Hear removed — read-aloud feature was taken out.)
@@ -17245,7 +17277,7 @@ class BookReader:
         # Right-click an entry → New / Delete (in addition to the buttons).
         list_menu = tk.Menu(lb, tearoff=0, bg=BG_PANEL, fg=FG_TEXT,
                             activebackground=ACCENT_SLATE,
-                            activeforeground="white")
+                            activeforeground=_ink(ACCENT_SLATE))
         list_menu.add_command(label="➕  New entry",
                               command=self._prompt_lib_new)
         list_menu.add_command(label="🗃  Archive this entry",
@@ -17277,7 +17309,7 @@ class BookReader:
         br.pack(side=tk.BOTTOM, fill=tk.X, padx=10, pady=(4, 10))
 
         def _mk(text, cmd, color):
-            tk.Button(br, text=text, command=cmd, bg=color, fg="white",
+            tk.Button(br, text=text, command=cmd, bg=color, fg=_ink(color),
                       font=("Segoe UI", 10, "bold"), relief=tk.FLAT,
                       padx=12, pady=6, cursor="hand2", borderwidth=0
                       ).pack(side=tk.LEFT, padx=(0, 6))
@@ -18173,12 +18205,12 @@ class BookReader:
         btn_row = tk.Frame(dlg, bg=BG_DARK, padx=14, pady=10)
         btn_row.pack(fill=tk.X)
         tk.Button(btn_row, text="Add", command=commit,
-                  font=("Segoe UI", 11, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 11, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT,
                   padx=14, pady=6, cursor="hand2", borderwidth=0,
                   ).pack(side=tk.RIGHT, padx=(6, 0))
         tk.Button(btn_row, text="Cancel", command=dlg.destroy,
-                  font=("Segoe UI", 11, "bold"), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 11, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE, relief=tk.FLAT,
                   padx=14, pady=6, cursor="hand2", borderwidth=0,
                   ).pack(side=tk.RIGHT)
@@ -18340,11 +18372,11 @@ class BookReader:
         row = tk.Frame(dlg, bg=BG_DARK, padx=14, pady=12)
         row.pack(side=tk.BOTTOM, fill=tk.X)
         tk.Button(row, text="OK", command=ok, font=("Segoe UI", 11, "bold"),
-                  bg=ACCENT_GREEN, fg="white", activebackground=ACCENT_GREEN,
+                  bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN), activebackground=ACCENT_GREEN,
                   relief=tk.FLAT, padx=16, pady=6, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT, padx=(6, 0))
         tk.Button(row, text="Cancel", command=dlg.destroy,
-                  font=("Segoe UI", 11, "bold"), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 11, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE, relief=tk.FLAT,
                   padx=14, pady=6, cursor="hand2", borderwidth=0,
                   ).pack(side=tk.RIGHT)
@@ -18489,13 +18521,13 @@ class BookReader:
             self._reward_draw_and_show("idea-collision-forged")
         claim_btn = tk.Button(
             row, text="⚒ Forged it — claim the draw", command=_claim,
-            font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg="white",
+            font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
             activebackground=ACCENT_GREEN, relief=tk.FLAT,
             padx=12, pady=5, cursor="hand2", borderwidth=0)
         claim_btn.pack(side=tk.LEFT)
         tk.Button(row, text="Close", command=dlg.destroy,
                   font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE,
-                  fg="white", activebackground=ACCENT_SLATE,
+                  fg=_ink(ACCENT_SLATE), activebackground=ACCENT_SLATE,
                   relief=tk.FLAT, padx=12, pady=5, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
         body = scrolledtext.ScrolledText(
@@ -18530,7 +18562,7 @@ class BookReader:
         # nothing is a defect (classroom-code).
         ro_menu = tk.Menu(body, tearoff=0, bg=BG_PANEL, fg=FG_TEXT,
                           activebackground=ACCENT_SLATE,
-                          activeforeground="white")
+                          activeforeground=_ink(ACCENT_SLATE))
         ro_menu.add_command(
             label="Copy", command=lambda: body.event_generate("<<Copy>>"))
         ro_menu.add_command(
@@ -18561,12 +18593,12 @@ class BookReader:
                                    self._edit_glossary_entry(
                                        term=term, definition=definition,
                                        source=source)),
-                  font=("Segoe UI", 11, "bold"), bg=ACCENT_CYAN, fg="white",
+                  font=("Segoe UI", 11, "bold"), bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
                   activebackground=ACCENT_CYAN, relief=tk.FLAT, padx=14, pady=6,
                   cursor="hand2", borderwidth=0,
                   ).pack(side=tk.LEFT)
         tk.Button(row, text="Close", command=dlg.destroy,
-                  font=("Segoe UI", 11, "bold"), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 11, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE, relief=tk.FLAT,
                   padx=14, pady=6, cursor="hand2", borderwidth=0,
                   ).pack(side=tk.RIGHT)
@@ -18664,12 +18696,12 @@ class BookReader:
         # 💾 restored: the sweep orphaned save() — glossary entries could
         # be typed but never stored.
         tk.Button(row, text="💾 Save", command=save,
-                  font=("Segoe UI", 11, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 11, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT,
                   padx=16, pady=6, cursor="hand2", borderwidth=0,
                   ).pack(side=tk.LEFT)
         tk.Button(row, text="Cancel", command=dlg.destroy,
-                  font=("Segoe UI", 11, "bold"), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 11, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE, relief=tk.FLAT,
                   padx=14, pady=6, cursor="hand2", borderwidth=0,
                   ).pack(side=tk.RIGHT)
@@ -18856,7 +18888,7 @@ class BookReader:
                 command=lambda k=key: self._show_study_tab(k),
                 font=("Segoe UI", 9, "bold"),
                 bg=BG_INPUT, fg=FG_TEXT,
-                activebackground=ACCENT_SLATE, activeforeground="white",
+                activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                 relief=tk.FLAT, padx=6, pady=5, cursor="hand2", borderwidth=0,
             )
             tabbar.add(b)
@@ -18879,24 +18911,24 @@ class BookReader:
         # QA-22: was bg=ACCENT_CYAN — the active tab's colour. See
         # ACCENT_FILE's definition for why this had to stop being blue.
         tabbar.add(tk.Button(tabbar, text="📂 Open", command=self.open_file,
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_FILE, fg="white",
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_FILE, fg=_ink(ACCENT_FILE),
                   activebackground=ACCENT_FILE, relief=tk.FLAT, padx=6, pady=5,
                   cursor="hand2", borderwidth=0))
         tabbar.add(tk.Button(tabbar, text="📚 Library", command=self.open_library,
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_PURPLE, fg="white",
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_PURPLE, fg=_ink(ACCENT_PURPLE),
                   activebackground=ACCENT_PURPLE, relief=tk.FLAT, padx=6, pady=5,
                   cursor="hand2", borderwidth=0))
         # Prompts library — moved here from the top action bar so it lives
         # with the rest of the Study tools, at the same compact button size.
         tabbar.add(tk.Button(tabbar, text="🗒 Prompts", command=self.open_prompt_library,
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=6, pady=5,
                   cursor="hand2", borderwidth=0))
         # 🧠 Review — FSRS spaced-repetition flashcards over the Glossary
         # (Sprint 2 of RELAY-SRS-001). Badge shows how many cards are due.
         self._srs_review_btn = tk.Button(
             tabbar, text="🧠 Review", command=self.open_srs_review,
-            font=("Segoe UI", 9, "bold"), bg=ACCENT_INDIGO, fg="white",
+            font=("Segoe UI", 9, "bold"), bg=ACCENT_INDIGO, fg=_ink(ACCENT_INDIGO),
             activebackground=ACCENT_INDIGO, relief=tk.FLAT, padx=6, pady=5,
             cursor="hand2", borderwidth=0)
         tabbar.add(self._srs_review_btn)
@@ -18911,7 +18943,7 @@ class BookReader:
             tabbar, text="—  Minimize",
             command=lambda: win.iconify(),
             font=("Segoe UI", 9, "bold"),
-            bg=ACCENT_SLATE, fg="white", activebackground=ACCENT_SLATE,
+            bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE), activebackground=ACCENT_SLATE,
             relief=tk.FLAT, padx=8, pady=5, cursor="hand2", borderwidth=0,
         )
         tabbar.add(min_btn)
@@ -18967,7 +18999,7 @@ class BookReader:
             return tk.Button(
                 list_btns, text=text, command=cmd,
                 font=("Segoe UI", 9, "bold"),
-                bg=color, fg="white", activebackground=color,
+                bg=color, fg=_ink(color), activebackground=color,
                 relief=tk.FLAT, padx=8, pady=4, cursor="hand2", borderwidth=0,
             )
         lb("+ New",   self._audit_new,             ACCENT_GREEN
@@ -19038,7 +19070,7 @@ class BookReader:
         action_row.pack(fill=tk.X)
         tk.Button(action_row, text="+ Add Finding",
                   command=self._audit_add_finding,
-                  bg=ACCENT_CYAN, fg="white",
+                  bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
                   font=("Segoe UI", 10, "bold"),
                   relief=tk.FLAT, padx=10, pady=5,
                   cursor="hand2", borderwidth=0
@@ -19427,7 +19459,7 @@ class BookReader:
             return tk.Button(
                 list_btns, text=text, command=cmd,
                 font=("Segoe UI", 9, "bold"),
-                bg=color, fg="white", activebackground=color,
+                bg=color, fg=_ink(color), activebackground=color,
                 relief=tk.FLAT, padx=8, pady=4,
                 cursor="hand2", borderwidth=0,
             )
@@ -19440,7 +19472,7 @@ class BookReader:
         # Export below — full-width row to stand apart from list actions
         tk.Button(left, text="⤓ Export CSV",
                   command=self._prompts_export_csv,
-                  bg=ACCENT_CYAN, fg="white",
+                  bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
                   font=("Segoe UI", 9, "bold"),
                   relief=tk.FLAT, padx=8, pady=4,
                   cursor="hand2", borderwidth=0
@@ -19747,7 +19779,7 @@ class BookReader:
             key = fallback
         self._study_active_tab = key
         # QA-22 (2026-12-03): WCAG 1.4.1 Use of Color, LEVEL A. This was
-        # `configure(bg=ACCENT_CYAN, fg="white")` and nothing else -- the
+        # `configure(bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN))` and nothing else -- the
         # whole "you are here" signal was a background colour. Level A is
         # the floor, not the AA target, which made it the most serious
         # accessibility finding on the sweep board.
@@ -19770,7 +19802,7 @@ class BookReader:
                 font=("Segoe UI", 9, "bold"))
         self._study_tab_frames[key].pack(fill=tk.BOTH, expand=True)
         self._study_tab_buttons[key].configure(
-            bg=ACCENT_CYAN, fg="white",
+            bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
             text="▸ " + _labels.get(key,
                                     self._study_tab_buttons[key].cget("text")),
             font=("Segoe UI", 9, "bold", "underline"))
@@ -19835,7 +19867,7 @@ class BookReader:
         def b(text, cmd, color):
             return tk.Button(row, text=text, command=cmd,
                              font=("Segoe UI", 11, "bold"),
-                             bg=color, fg="white", activebackground=color,
+                             bg=color, fg=_ink(color), activebackground=color,
                              relief=tk.FLAT, padx=12, pady=6,
                              cursor="hand2", borderwidth=0)
         b("Jump to", self._jump_to_selected_highlight, ACCENT_CYAN).pack(side=tk.LEFT)
@@ -19914,7 +19946,7 @@ class BookReader:
             pass
         m = tk.Menu(self._highlights_listbox, tearoff=0,
                     bg=BG_PANEL, fg=FG_TEXT,
-                    activebackground=ACCENT_SLATE, activeforeground="white")
+                    activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE))
         m.add_command(label="📝  Add to Study Notes",
                       command=self._add_selected_highlight_to_study_notes)
         m.add_command(label="Jump to",
@@ -20002,7 +20034,7 @@ class BookReader:
         ltbtn = tk.Frame(left, bg=BG_DARK, pady=6)
         ltbtn.pack(side=tk.BOTTOM, fill=tk.X)
         tk.Button(ltbtn, text="+ New", command=self._create_new_topic,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=8, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(0, 4))
         # QA-06: the subtopic action gets a VISIBLE button, not only a
@@ -20014,7 +20046,7 @@ class BookReader:
         # defect on purpose. The menu gets the two refiling commands as
         # well; this button is the one that teaches the feature exists.
         tk.Button(ltbtn, text="↳ Subtopic", command=self._create_subtopic,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=8, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(0, 4))
         list_frame = tk.Frame(left, bg=BG_DARK)
@@ -20040,7 +20072,7 @@ class BookReader:
         # floating toolbar (Add / Remove), so the panel stays uncluttered.
         topic_menu = tk.Menu(self._topics_listbox, tearoff=0, bg=BG_PANEL,
                              fg=FG_TEXT, activebackground=ACCENT_SLATE,
-                             activeforeground="white")
+                             activeforeground=_ink(ACCENT_SLATE))
         topic_menu.add_command(label="✏  Rename topic",
                                command=self._rename_selected_topic)
         # QA-06: refiling an EXISTING topic. Creating a new subtopic is on
@@ -20097,7 +20129,7 @@ class BookReader:
             lambda _e: self._load_topic_entry_into_pane())
         entry_menu = tk.Menu(self._topic_entries_listbox, tearoff=0,
                             bg=BG_PANEL, fg=FG_TEXT,
-                            activebackground=ACCENT_SLATE, activeforeground="white")
+                            activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE))
         entry_menu.add_command(label="🔊  Read aloud",
                                command=self._read_topic_entry)
         entry_menu.add_command(label="↪  Jump to source",
@@ -20667,11 +20699,11 @@ class BookReader:
         btns = tk.Frame(win, bg=BG_DARK, padx=14)
         btns.pack(fill=tk.X, side=tk.BOTTOM, pady=(0, 12))
         tk.Button(btns, text="↳ File under", command=_commit,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=10,
                   pady=4, cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
         tk.Button(btns, text="Cancel", command=win.destroy,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=10,
                   pady=4, cursor="hand2", borderwidth=0).pack(side=tk.LEFT,
                                                               padx=(6, 0))
@@ -20800,12 +20832,12 @@ class BookReader:
             tk.Button(btns, text="🔊 Read",
                       command=lambda: self._study_read_pane(body),
                       font=("Segoe UI", 11, "bold"),
-                      bg=ACCENT_CYAN, fg="white", activebackground=ACCENT_CYAN,
+                      bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN), activebackground=ACCENT_CYAN,
                       relief=tk.FLAT, padx=14, pady=6, cursor="hand2",
                       borderwidth=0).pack(side=tk.LEFT, padx=(0, 8))
         tk.Button(btns, text="Close", command=dlg.destroy,
                   font=("Segoe UI", 11, "bold"),
-                  bg=ACCENT_SLATE, fg="white", activebackground=ACCENT_SLATE,
+                  bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE), activebackground=ACCENT_SLATE,
                   relief=tk.FLAT, padx=14, pady=6, cursor="hand2",
                   borderwidth=0).pack(side=tk.LEFT)
 
@@ -20932,7 +20964,7 @@ class BookReader:
         def b(text, cmd, color):
             return tk.Button(row, text=text, command=cmd,
                              font=("Segoe UI", 11, "bold"),
-                             bg=color, fg="white", activebackground=color,
+                             bg=color, fg=_ink(color), activebackground=color,
                              relief=tk.FLAT, padx=12, pady=6,
                              cursor="hand2", borderwidth=0)
         b("Jump to", self._jump_to_selected_bookmark, ACCENT_CYAN).pack(side=tk.LEFT)
@@ -21285,7 +21317,7 @@ class BookReader:
                       command=lambda k=kind: _pick(k),
                       font=("Segoe UI", 11, "bold"), bg=BG_INPUT,
                       fg=FG_TEXT, activebackground=ACCENT_SLATE,
-                      activeforeground="white", relief=tk.FLAT,
+                      activeforeground=_ink(ACCENT_SLATE), relief=tk.FLAT,
                       padx=10, pady=4, cursor="hand2", borderwidth=0,
                       anchor="w").pack(fill=tk.X)
             tk.Label(row, text=meta["claim"], bg=BG_DARK, fg=FG_MUTED,
@@ -21293,7 +21325,7 @@ class BookReader:
                      anchor="w", wraplength=340).pack(fill=tk.X)
         tk.Button(win, text="■ Off", command=_off,
                   font=("Segoe UI", 11, "bold"), bg=BG_INPUT, fg=FG_TEXT,
-                  activebackground=ACCENT_SLATE, activeforeground="white",
+                  activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                   relief=tk.FLAT, padx=10, pady=4, cursor="hand2",
                   borderwidth=0).pack(fill=tk.X, pady=(6, 0))
         # Position near the pointer, sized by its own content (no fixed
@@ -21497,7 +21529,7 @@ class BookReader:
 
         show_btn = tk.Button(
             btnrow, text="👁  Show answer   (Space)", command=_show_answer,
-            font=("Segoe UI", 12, "bold"), bg=ACCENT_SLATE, fg="white",
+            font=("Segoe UI", 12, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
             activebackground=ACCENT_SLATE, relief=tk.FLAT, cursor="hand2",
             borderwidth=0)
         rate_btns = []
@@ -21507,7 +21539,7 @@ class BookReader:
                                     (4, "4  Easy", ACCENT_CYAN)):
             rate_btns.append(tk.Button(
                 btnrow, text=r_txt, command=lambda r=r_val: _rate(r),
-                font=("Segoe UI", 11, "bold"), bg=r_col, fg="white",
+                font=("Segoe UI", 11, "bold"), bg=r_col, fg=_ink(r_col),
                 activebackground=r_col, relief=tk.FLAT, pady=8,
                 cursor="hand2", borderwidth=0))
 
@@ -21601,7 +21633,7 @@ class BookReader:
         ltbtn.pack(side=tk.BOTTOM, fill=tk.X)
         tk.Button(ltbtn, text="+ Add",
                   command=lambda: self._edit_glossary_entry(),
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=8, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(0, 4))
         # ⚡ Idea Collision (Blueprint §13, owner-approved 2026-07-26):
@@ -21611,7 +21643,7 @@ class BookReader:
         tk.Button(ltbtn, text="⚡ Collide",
                   command=self._idea_collision,
                   font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE,
-                  fg="white", activebackground=ACCENT_SLATE,
+                  fg=_ink(ACCENT_SLATE), activebackground=ACCENT_SLATE,
                   relief=tk.FLAT, padx=8, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
         list_frame = tk.Frame(left, bg=BG_DARK)
@@ -21632,7 +21664,7 @@ class BookReader:
         # Secondary actions on right-click — home base is the floating toolbar.
         gmenu = tk.Menu(self._glossary_listbox, tearoff=0, bg=BG_PANEL,
                         fg=FG_TEXT, activebackground=ACCENT_SLATE,
-                        activeforeground="white")
+                        activeforeground=_ink(ACCENT_SLATE))
         gmenu.add_command(label="✏  Edit entry",
                           command=self._edit_glossary_selected)
         gmenu.add_command(label="🔊  Read", command=lambda:
@@ -21844,7 +21876,7 @@ class BookReader:
         def lb_btn(text, cmd, color):
             return tk.Button(ltbtn, text=text, command=cmd,
                              font=("Segoe UI", 10, "bold"),
-                             bg=color, fg="white", activebackground=color,
+                             bg=color, fg=_ink(color), activebackground=color,
                              relief=tk.FLAT, padx=8, pady=4,
                              cursor="hand2", borderwidth=0)
         lb_btn("+ Today", self._new_today_journal_entry, ACCENT_GREEN).pack(side=tk.LEFT, padx=(0, 4))
@@ -21876,7 +21908,7 @@ class BookReader:
         tk.Button(rtbtn, text="🧹 Clear",
                   command=self._clear_current_journal_entry,
                   font=("Segoe UI", 11, "bold"),
-                  bg=ACCENT_SLATE, fg="white", activebackground=ACCENT_SLATE,
+                  bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE), activebackground=ACCENT_SLATE,
                   relief=tk.FLAT, padx=14, pady=6,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
         # 🎤 Voice dictation into the journal entry.
@@ -22233,7 +22265,7 @@ class BookReader:
                 command=lambda k=filter_key: self._set_workflow_filter(k),
                 font=("Segoe UI", 10, "bold"),
                 bg=BG_INPUT, fg=FG_TEXT,
-                activebackground=ACCENT_SLATE, activeforeground="white",
+                activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                 relief=tk.FLAT, padx=10, pady=4,
                 cursor="hand2", borderwidth=0,
             )
@@ -22265,7 +22297,7 @@ class BookReader:
         def lb_btn(parent, text, cmd, color):
             return tk.Button(parent, text=text, command=cmd,
                              font=("Segoe UI", 10, "bold"),
-                             bg=color, fg="white", activebackground=color,
+                             bg=color, fg=_ink(color), activebackground=color,
                              relief=tk.FLAT, padx=10, pady=4,
                              cursor="hand2", borderwidth=0)
         lb_btn(ltbtn, "+ New folder", self._create_new_workflow_folder,
@@ -22354,7 +22386,7 @@ class BookReader:
             try:
                 btn.configure(text=tab_labels.get(key, ""))
                 if key == self._workflow_filter_color:
-                    btn.configure(bg=ACCENT_CYAN, fg="white")
+                    btn.configure(bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN))
                 else:
                     btn.configure(bg=BG_INPUT, fg=FG_TEXT)
             except tk.TclError:
@@ -22529,12 +22561,12 @@ class BookReader:
         # ✓ restored: commit() was reachable only via a hidden Enter-key
         # binding after the sweep — invisible, so folders "couldn't" be made.
         tk.Button(row, text="✓ Create", command=commit,
-                  font=("Segoe UI", 11, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 11, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT,
                   padx=16, pady=6, cursor="hand2", borderwidth=0,
                   ).pack(side=tk.LEFT)
         tk.Button(row, text="Cancel", command=dlg.destroy,
-                  font=("Segoe UI", 11, "bold"), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 11, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE, relief=tk.FLAT,
                   padx=14, pady=6, cursor="hand2", borderwidth=0,
                   ).pack(side=tk.RIGHT)
@@ -23111,7 +23143,7 @@ class BookReader:
         ltbtn.pack(side=tk.BOTTOM, fill=tk.X)
         tk.Button(ltbtn, text="+ Add",
                   command=lambda: self._edit_commentary_entry(),
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=8, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(0, 4))
         list_frame = tk.Frame(left, bg=BG_DARK)
@@ -23131,7 +23163,7 @@ class BookReader:
         # Secondary actions on right-click — home base is the floating toolbar.
         cmenu = tk.Menu(self._commentary_listbox, tearoff=0, bg=BG_PANEL,
                         fg=FG_TEXT, activebackground=ACCENT_SLATE,
-                        activeforeground="white")
+                        activeforeground=_ink(ACCENT_SLATE))
         cmenu.add_command(label="✏  Edit entry",
                           command=self._edit_commentary_selected)
         cmenu.add_command(label="🔊  Read", command=lambda:
@@ -23346,11 +23378,11 @@ class BookReader:
         row = tk.Frame(dlg, bg=BG_DARK, padx=14, pady=10)
         row.pack(fill=tk.X, side=tk.BOTTOM)
         tk.Button(row, text="💾 Save", command=save,
-                  font=("Segoe UI", 11, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 11, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=16, pady=6,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
         tk.Button(row, text="Cancel", command=dlg.destroy,
-                  font=("Segoe UI", 11, "bold"), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 11, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=14, pady=6,
                   cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
         body_w.pack(fill=tk.BOTH, expand=True, padx=14, pady=4)
@@ -23455,7 +23487,7 @@ class BookReader:
         # (Study Notes header 💾 Save removed — Save widgets were taken out.)
         tk.Button(
             head, text="＋ New", command=self._new_study_note,
-            font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg="white",
+            font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
             activebackground=ACCENT_SLATE, relief=tk.FLAT,
             padx=10, pady=4, cursor="hand2", borderwidth=0,
         ).pack(side=tk.RIGHT, padx=4)
@@ -24344,7 +24376,7 @@ class BookReader:
                  bg=BG_PANEL, fg=FG_MUTED,
                  font=("Segoe UI", 9)).pack(side=tk.LEFT, padx=8)
         tk.Button(r3, text="File it", command=self._grid_save,
-                  bg=ACCENT_SLATE, fg="white", relief=tk.FLAT, padx=14,
+                  bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE), relief=tk.FLAT, padx=14,
                   pady=3, cursor="hand2",
                   font=("Segoe UI", 10, "bold")).pack(side=tk.RIGHT)
         tk.Button(r3, text="Clear form", command=self._grid_clear_form,
@@ -24591,7 +24623,7 @@ class BookReader:
         def _nv(text, cmd):
             return tk.Button(head, text=text, command=cmd,
                              font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE,
-                             fg="white", activebackground=ACCENT_SLATE,
+                             fg=_ink(ACCENT_SLATE), activebackground=ACCENT_SLATE,
                              relief=tk.FLAT, padx=10, pady=4, cursor="hand2",
                              borderwidth=0)
         _nv("Next ▶", self._planner_next_week).pack(side=tk.RIGHT, padx=(6, 0))
@@ -24634,11 +24666,11 @@ class BookReader:
             hdr = tk.Frame(col, bg=hdr_bg, padx=6, pady=4)
             hdr.pack(fill=tk.X)
             tk.Label(hdr, text=f"{names[i]} {d.strftime('%m-%d')}",
-                     bg=hdr_bg, fg="white", font=("Segoe UI", 10, "bold")
+                     bg=hdr_bg, fg=_ink(hdr_bg), font=("Segoe UI", 10, "bold")
                      ).pack(side=tk.LEFT)
             tvar = tk.StringVar(value="")
             self._planner_total_vars[dstr] = tvar
-            tk.Label(hdr, textvariable=tvar, bg=hdr_bg, fg="white",
+            tk.Label(hdr, textvariable=tvar, bg=hdr_bg, fg=_ink(hdr_bg),
                      font=("Segoe UI", 9)).pack(side=tk.RIGHT)
 
             # Controls at the TOP: a multi-line input box (so long dictation is
@@ -25477,8 +25509,8 @@ class BookReader:
             # dressed as gates — a ridge border for the carved-plaque
             # look; still copy/color/border only (§13 Law 1).
             tk.Button(r, text=f"{label} Gate", command=_area_goal,
-                      width=16, anchor="w", bg=_color, fg="white",
-                      activebackground=_color, activeforeground="white",
+                      width=16, anchor="w", bg=_color, fg=_ink(_color),
+                      activebackground=_color, activeforeground=_ink(_color),
                       relief=tk.RIDGE, borderwidth=2, cursor="hand2",
                       font=("Segoe UI", 11, "bold"), padx=6,
                       ).pack(side=tk.LEFT)
@@ -25646,7 +25678,7 @@ class BookReader:
         # 📸 Save snapshot — the Wheel's "check-in". Each save is a dated point
         # that feeds the roundness trend + progress readout above.
         tk.Button(foot, text="📸 Save snapshot", command=_save,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=12, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(12, 0))
         def _all_areas_goals():
@@ -25666,7 +25698,7 @@ class BookReader:
             tk.Button(foot, text="🎯 Set goals on weak areas",
                       command=_all_areas_goals,
                       font=("Segoe UI", 10, "bold"), bg=ACCENT_PURPLE,
-                      fg="white", activebackground=ACCENT_PURPLE,
+                      fg=_ink(ACCENT_PURPLE), activebackground=ACCENT_PURPLE,
                       relief=tk.FLAT, padx=12, pady=4, cursor="hand2",
                       borderwidth=0).pack(side=tk.RIGHT)
         # F3 Phase A (Blueprint §12): the flow ENDS at Start — with the
@@ -25676,7 +25708,7 @@ class BookReader:
             tk.Button(foot, text="▶ Start session",
                       command=goto_start,
                       font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE,
-                      fg="white", activebackground=ACCENT_SLATE,
+                      fg=_ink(ACCENT_SLATE), activebackground=ACCENT_SLATE,
                       relief=tk.FLAT, padx=12, pady=4, cursor="hand2",
                       borderwidth=0).pack(side=tk.RIGHT, padx=(0, 8))
 
@@ -25785,13 +25817,12 @@ class BookReader:
         # load). Progressive disclosure keeps function: clicking the
         # badge opens the area menu only when asked.
         area_badge = tk.Menubutton(
-            meta, textvariable=area_var, fg="white",
-            activeforeground="white", relief=tk.FLAT,
+            meta, textvariable=area_var, relief=tk.FLAT,
             font=("Segoe UI", 10, "bold"), padx=10, pady=3,
             cursor="hand2", borderwidth=0)
         _area_pick = tk.Menu(area_badge, tearoff=0, bg=BG_PANEL,
                              fg=FG_TEXT, activebackground=ACCENT_SLATE,
-                             activeforeground="white")
+                             activeforeground=_ink(ACCENT_SLATE))
         for _k, _lab in self._WHEEL_AREAS:
             _area_pick.add_command(
                 label=_lab, command=lambda l=_lab: area_var.set(l))
@@ -25801,7 +25832,11 @@ class BookReader:
         def _paint_area_badge(*_a):
             c = self._WHEEL_AREA_COLORS.get(
                 self._zz_area_key(area_var.get()), ACCENT_SLATE)
-            area_badge.configure(bg=c, activebackground=c)
+            # QA-20: the ink is repainted WITH the fill. Fixing it in
+            # the constructor would measure only whichever area was
+            # selected first and mis-ink the other six.
+            area_badge.configure(bg=c, activebackground=c,
+                                 fg=_ink(c), activeforeground=_ink(c))
         area_var.trace_add("write", _paint_area_badge)
         _paint_area_badge()
         tk.Label(meta, text="Target date", bg=BG_DARK, fg=FG_TEXT,
@@ -25846,7 +25881,7 @@ class BookReader:
         now_s = _scale(checkin_row, 1, 10, 1)
         now_s.pack(side=tk.LEFT, padx=(6, 10))
         tk.Button(checkin_row, text="✔ Log check-in", command=lambda: _log_checkin(),
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=10, pady=3,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
 
@@ -26041,7 +26076,7 @@ class BookReader:
             self.set_status(f"Added to {dstr}: {task}")
 
         tk.Button(tie, text="➕ Add to calendar", command=_add_to_calendar,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_CYAN, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
                   activebackground=ACCENT_CYAN, relief=tk.FLAT, padx=10, pady=3,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
 
@@ -26306,17 +26341,17 @@ class BookReader:
             _refresh_list()
 
         tk.Button(lbtn, text="＋ New", command=_clear_form,
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=8, pady=3,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
         # 💾/🗑 restored: the sweep orphaned _save_goal and _delete_goal —
         # the worksheet could be filled in but never saved.
         tk.Button(lbtn, text="💾 Save", command=_save_goal,
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=8, pady=3,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(6, 0))
         tk.Button(lbtn, text="🗑 Delete", command=_delete_goal,
-                  font=("Segoe UI", 9), bg=ACCENT_RED, fg="white",
+                  font=("Segoe UI", 9), bg=ACCENT_RED, fg=_ink(ACCENT_RED),
                   activebackground=ACCENT_RED, relief=tk.FLAT, padx=8, pady=3,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(6, 0))
 
@@ -26417,7 +26452,7 @@ class BookReader:
         capbtn = tk.Frame(cap, bg=BG_DARK)
         capbtn.pack(side=tk.LEFT, padx=(8, 0))
         tk.Button(capbtn, text="➕ Add", command=_add,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=10, pady=4,
                   cursor="hand2", borderwidth=0).pack(fill=tk.X)
 
@@ -26440,11 +26475,11 @@ class BookReader:
                        f"{tmr.strftime('%a %b %d')}. A minute planning saves ten.")
             self.set_status("🌙 Plan-tomorrow mode — 📅 schedules onto tomorrow.")
         tk.Button(ctl, text="🌙 Plan tomorrow", command=_plan_tomorrow,
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_PURPLE, fg="white",
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_PURPLE, fg=_ink(ACCENT_PURPLE),
                   activebackground=ACCENT_PURPLE, relief=tk.FLAT, padx=8, pady=2,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(0, 8))
         tk.Button(ctl, text="🎯 Intention", command=lambda: _intention(),
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_CYAN, fg="white",
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
                   activebackground=ACCENT_CYAN, relief=tk.FLAT, padx=8, pady=2,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(0, 14))
         tk.Label(ctl, text="A·must  B·should  C·nice  D·delegate  E·eliminate",
@@ -26546,7 +26581,7 @@ class BookReader:
                                command=lambda val, t=tid: _set_priority(t, val))
             _style_optionmenu(pm)
             pm.configure(width=2, font=("Segoe UI", 10, "bold"), bg=pcolor,
-                         fg="white", highlightbackground=pcolor)
+                         fg=_ink(pcolor), highlightbackground=pcolor)
             pm.pack(side=tk.LEFT, padx=(0, 6))
             tk.Button(rf, text="⭐" if bt else "☆",
                       command=lambda t=tid, c=bt, bo=big_open: _toggle_big(t, c, bo),
@@ -26561,7 +26596,7 @@ class BookReader:
             sched_txt = f"📅 {sd}" if st == "scheduled" else "📅 Add"
             tk.Button(rf, text=sched_txt,
                       command=lambda t=tid, x=txt: _schedule(t, x),
-                      font=("Segoe UI", 9, "bold"), bg=ACCENT_CYAN, fg="white",
+                      font=("Segoe UI", 9, "bold"), bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
                       activebackground=ACCENT_CYAN, relief=tk.FLAT, padx=6, pady=2,
                       cursor="hand2", bd=0).pack(side=tk.RIGHT, padx=(4, 0))
             # Rule of Three: when a Big Three exists, dim the rest so the eye
@@ -26778,11 +26813,11 @@ class BookReader:
                     pass
 
             tk.Button(br_, text="📅 Save to calendar", command=_save_intention,
-                      font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg="white",
+                      font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                       activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=12, pady=5,
                       cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
             tk.Button(br_, text="Cancel", command=d.destroy,
-                      font=("Segoe UI", 10), bg=ACCENT_SLATE, fg="white",
+                      font=("Segoe UI", 10), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                       activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=12, pady=5,
                       cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
             first.focus_set()
@@ -26829,7 +26864,7 @@ class BookReader:
         self._scoreboard_summary_lbl.pack(side=tk.LEFT, padx=(10, 0))
         tk.Button(bar, text="⚙", command=self._open_scoreboard_editor,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_SLATE, activeforeground="white",
+                  activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                   relief=tk.FLAT, padx=8, pady=2, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
         self._scoreboard_cards_frame = tk.Frame(bar, bg=BG_DARK)
@@ -27094,11 +27129,11 @@ class BookReader:
         # this dialog with a working _save() and NO way to call it — typed
         # measures were silently lost. Enter in any box saves too.
         tk.Button(br_, text="💾 Save", command=_save,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=16, pady=5,
                   cursor="hand2", borderwidth=0).pack(side=tk.RIGHT, padx=(8, 0))
         tk.Button(br_, text="Cancel", command=_close,
-                  font=("Segoe UI", 10), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 10), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=14, pady=5,
                   cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
         win.bind("<Return>", lambda _e: _save())
@@ -27276,7 +27311,7 @@ class BookReader:
         self._block_btn = tk.Button(
             ctrl, text="🔒 Block now",
             command=lambda: self._toggle_site_block(_dur_minutes()),
-            font=("Segoe UI", 10, "bold"), bg=ACCENT_RED, fg="white",
+            font=("Segoe UI", 10, "bold"), bg=ACCENT_RED, fg=_ink(ACCENT_RED),
             activebackground=ACCENT_RED, relief=tk.FLAT, padx=12, pady=4,
             cursor="hand2", borderwidth=0)
         self._block_btn.pack(side=tk.RIGHT)
@@ -27354,7 +27389,7 @@ class BookReader:
                 var.set(""); _refresh()
             ent.bind("<Return>", lambda _e: (_add(), "break")[1])
             tk.Button(addrow, text="➕", command=_add, font=("Segoe UI", 10, "bold"),
-                      bg=ACCENT_GREEN, fg="white", activebackground=ACCENT_GREEN,
+                      bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN), activebackground=ACCENT_GREEN,
                       relief=tk.FLAT, padx=8, pady=2, cursor="hand2",
                       borderwidth=0).pack(side=tk.LEFT, padx=(4, 0))
 
@@ -27675,7 +27710,7 @@ class BookReader:
 
         def _fbtn(text, cmd, color):
             return tk.Button(inner, text=text, command=cmd,
-                             font=("Segoe UI", 11, "bold"), bg=color, fg="white",
+                             font=("Segoe UI", 11, "bold"), bg=color, fg=_ink(color),
                              activebackground=color, relief=tk.FLAT, padx=14,
                              pady=7, cursor="hand2", borderwidth=0)
         _fbtn("✓ Done", _done, ACCENT_GREEN).pack(side=tk.LEFT, padx=4)
@@ -27768,7 +27803,7 @@ class BookReader:
 
         tk.Button(win, text="Cancel (Esc)", command=_cancel,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
-                  activebackground=ACCENT_RED, activeforeground="white",
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=12, pady=4, cursor="hand2",
                   borderwidth=0).pack(pady=(0, 16))
 
@@ -27980,20 +28015,20 @@ class BookReader:
         foot = tk.Frame(win, bg=BG_PANEL, padx=12, pady=10)
         foot.pack(fill=tk.X)
         tk.Button(foot, text="➕ Add role", command=lambda: _add_row(),
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=10, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
         # (💾 Save removed — Save widgets were taken out of the project.)
         tk.Button(foot, text="Next ▶", command=lambda: _go(1),
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=8, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.RIGHT, padx=(6, 8))
         tk.Button(foot, text="Today", command=lambda: _go(None),
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=8, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
         tk.Button(foot, text="◀ Prev", command=lambda: _go(-1),
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=8, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.RIGHT, padx=(0, 6))
 
@@ -28045,7 +28080,7 @@ class BookReader:
         def _tbtn(parent_w, text, cmd, color):
             return tk.Button(
                 parent_w, text=text, command=cmd,
-                font=("Segoe UI", 10, "bold"), bg=color, fg="white",
+                font=("Segoe UI", 10, "bold"), bg=color, fg=_ink(color),
                 activebackground=color, relief=tk.FLAT,
                 padx=12, pady=5, cursor="hand2", borderwidth=0)
 
@@ -28521,7 +28556,7 @@ class BookReader:
                 box.insert(tk.END, f"  ✓  [{q}]  {ts}   {text}\n")
             box.configure(state=tk.DISABLED)
         tk.Button(win, text="Close", command=win.destroy,
-                  font=("Segoe UI", 10), bg=ACCENT_SLATE, fg="white",
+                  font=("Segoe UI", 10), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=12, pady=5,
                   cursor="hand2", borderwidth=0).pack(pady=10)
 
@@ -28536,7 +28571,7 @@ class BookReader:
                  font=("Segoe UI", 13)).pack(side=tk.LEFT, padx=(0, 6))
         tk.Button(bar, text="◀", command=self._matrix_prev_week,
                   font=("Segoe UI", 10, "bold"), bg=BG_INPUT, fg=FG_TEXT,
-                  activebackground=ACCENT_SLATE, activeforeground="white",
+                  activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                   relief=tk.FLAT, padx=8, pady=4,
                   cursor="hand2", borderwidth=0,
                   ).pack(side=tk.LEFT, padx=(0, 4))
@@ -28548,7 +28583,7 @@ class BookReader:
                 bar, text="—",
                 font=("Segoe UI", 10, "bold"),
                 bg=BG_INPUT, fg=FG_TEXT,
-                activebackground=ACCENT_SLATE, activeforeground="white",
+                activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                 relief=tk.FLAT, padx=10, pady=4,
                 cursor="hand2", borderwidth=0,
             )
@@ -28557,14 +28592,14 @@ class BookReader:
 
         tk.Button(bar, text="▶", command=self._matrix_next_week,
                   font=("Segoe UI", 10, "bold"), bg=BG_INPUT, fg=FG_TEXT,
-                  activebackground=ACCENT_SLATE, activeforeground="white",
+                  activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                   relief=tk.FLAT, padx=8, pady=4,
                   cursor="hand2", borderwidth=0,
                   ).pack(side=tk.LEFT, padx=(4, 10))
 
         tk.Button(bar, text="Today", command=self._matrix_jump_today,
                   font=("Segoe UI", 10, "bold"),
-                  bg=ACCENT_CYAN, fg="white",
+                  bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
                   activebackground=ACCENT_CYAN, relief=tk.FLAT,
                   padx=10, pady=4, cursor="hand2", borderwidth=0,
                   ).pack(side=tk.LEFT)
@@ -28589,10 +28624,10 @@ class BookReader:
                           command=lambda dd=d: self._matrix_select_date(dd))
             # Active = selected; outline = today.
             if d == sel:
-                btn.configure(bg=ACCENT_RED, fg="white",
+                btn.configure(bg=ACCENT_RED, fg=_ink(ACCENT_RED),
                                activebackground=ACCENT_RED)
             elif d == today:
-                btn.configure(bg=ACCENT_CYAN, fg="white",
+                btn.configure(bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
                                activebackground=ACCENT_CYAN)
             else:
                 btn.configure(bg=BG_INPUT, fg=FG_TEXT,
@@ -28619,9 +28654,9 @@ class BookReader:
     def _build_matrix_do_now_panel(self, cell: tk.Frame) -> None:
         bar = tk.Frame(cell, bg=ACCENT_RED, padx=10, pady=6)
         bar.pack(fill=tk.X)
-        tk.Label(bar, text="🔥 Do Now", bg=ACCENT_RED, fg="white",
+        tk.Label(bar, text="🔥 Do Now", bg=ACCENT_RED, fg=_ink(ACCENT_RED),
                  font=("Segoe UI", 12, "bold")).pack(side=tk.LEFT)
-        tk.Label(bar, text="Urgent  &  Important", bg=ACCENT_RED, fg="white",
+        tk.Label(bar, text="Urgent  &  Important", bg=ACCENT_RED, fg=_ink(ACCENT_RED),
                  font=("Segoe UI", 10)).pack(side=tk.LEFT, padx=(10, 0))
 
         body = tk.Frame(cell, bg=BG_INPUT, padx=12, pady=12)
@@ -28657,21 +28692,21 @@ class BookReader:
         tk.Button(actions, text="▶  Start timer",
                   command=self._matrix_start_current_block,
                   font=("Segoe UI", 11, "bold"),
-                  bg=ACCENT_GREEN, fg="white", activebackground=ACCENT_GREEN,
+                  bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN), activebackground=ACCENT_GREEN,
                   relief=tk.FLAT, padx=14, pady=6,
                   cursor="hand2", borderwidth=0,
                   ).pack(side=tk.LEFT, padx=(0, 6))
         tk.Button(actions, text="✓  Mark done",
                   command=self._matrix_mark_current_done,
                   font=("Segoe UI", 11, "bold"),
-                  bg=ACCENT_CYAN, fg="white", activebackground=ACCENT_CYAN,
+                  bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN), activebackground=ACCENT_CYAN,
                   relief=tk.FLAT, padx=14, pady=6,
                   cursor="hand2", borderwidth=0,
                   ).pack(side=tk.LEFT, padx=6)
         tk.Button(actions, text="✗  Clear",
                   command=self._matrix_clear_current,
                   font=("Segoe UI", 11, "bold"),
-                  bg=ACCENT_SLATE, fg="white", activebackground=ACCENT_SLATE,
+                  bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE), activebackground=ACCENT_SLATE,
                   relief=tk.FLAT, padx=14, pady=6,
                   cursor="hand2", borderwidth=0,
                   ).pack(side=tk.LEFT, padx=6)
@@ -28680,10 +28715,10 @@ class BookReader:
     def _build_matrix_schedule_panel(self, cell: tk.Frame) -> None:
         bar = tk.Frame(cell, bg=ACCENT_GREEN, padx=10, pady=6)
         bar.pack(fill=tk.X)
-        tk.Label(bar, text="🗓 Schedule", bg=ACCENT_GREEN, fg="white",
+        tk.Label(bar, text="🗓 Schedule", bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                  font=("Segoe UI", 12, "bold")).pack(side=tk.LEFT)
         tk.Label(bar, text="Important, Not Urgent — later today",
-                 bg=ACCENT_GREEN, fg="white",
+                 bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                  font=("Segoe UI", 10)).pack(side=tk.LEFT, padx=(10, 0))
 
         list_frame = tk.Frame(cell, bg=BG_DARK)
@@ -28712,7 +28747,7 @@ class BookReader:
         def bb(text, cmd, color):
             return tk.Button(row, text=text, command=cmd,
                              font=("Segoe UI", 10, "bold"),
-                             bg=color, fg="white", activebackground=color,
+                             bg=color, fg=_ink(color), activebackground=color,
                              relief=tk.FLAT, padx=10, pady=4,
                              cursor="hand2", borderwidth=0)
         bb("+ Add block", self._matrix_add_block_dialog,
@@ -28982,13 +29017,13 @@ class BookReader:
         # no way to save the block at all.
         tk.Button(row, text="💾 Save", command=commit,
                   font=("Segoe UI", 11, "bold"),
-                  bg=ACCENT_GREEN, fg="white", activebackground=ACCENT_GREEN,
+                  bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN), activebackground=ACCENT_GREEN,
                   relief=tk.FLAT, padx=16, pady=6,
                   cursor="hand2", borderwidth=0,
                   ).pack(side=tk.LEFT)
         tk.Button(row, text="Cancel", command=dlg.destroy,
                   font=("Segoe UI", 11, "bold"),
-                  bg=ACCENT_SLATE, fg="white", activebackground=ACCENT_SLATE,
+                  bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE), activebackground=ACCENT_SLATE,
                   relief=tk.FLAT, padx=14, pady=6,
                   cursor="hand2", borderwidth=0,
                   ).pack(side=tk.RIGHT)

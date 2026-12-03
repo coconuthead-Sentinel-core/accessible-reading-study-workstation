@@ -705,3 +705,20 @@
   any code moved. For the paper: the local-first architecture made the
   privacy documentation nearly free — when nothing leaves the machine,
   the compliance story is a description, not a redesign.
+
+- **2026-12-03 — Accessibility as arithmetic, and where the audit's own
+  scope hid half the defect.** A shell-wide WCAG 2.1 audit found ten of
+  sixteen accent colours carrying labels below the 4.5:1 floor at the
+  type size actually shipped — 11pt bold, below the spec's large-text
+  threshold, so the relaxed 3:1 figure was never available. The repair
+  was the label *ink*, chosen by measurement, rather than the fills:
+  darkening a fill to pass 1.4.3 pushes a control toward failing 1.4.11
+  against a near-black page, so only a fix satisfying both at once is a
+  fix. Nine of the ten failures were bright colours that a near-black
+  label resolves, so **not one hue changed** and every colour-coded
+  meaning the proprietor assigned survived. For the paper: the audit was
+  scoped to the named palette and therefore missed six further colours
+  reaching buttons from data tables as loop variables — **an audit's
+  scope is a finding about the audit**, and the fix was to harvest the
+  population from the source instead of listing it, so a colour added
+  later cannot ship below the line.

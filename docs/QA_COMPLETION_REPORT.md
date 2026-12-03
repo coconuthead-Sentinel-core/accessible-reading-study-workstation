@@ -6,7 +6,9 @@ Section numbering below follows that clause.
 **Tester:** Shannon Brian Kelley (Falcon One) — architect / QA
 **Scribe:** Claude, shop foreman (Falcon Two)
 **Opened:** 2026-12-01 · **Last updated:** 2026-12-03 ·
-**Status:** SWEEP CLOSED · FIX PHASE IN PROGRESS — Do Now quadrant complete
+**Status:** SWEEP CLOSED · FIX PHASE — 12 of 25 fixed; the 10 open all
+need either the running app or one shared layout pass. No finding is
+waiting on a decision.
 
 > **This file is for the repo and for humans. It is NOT the model's card.**
 > It grows every session and will pass 900 words, after which a note card
@@ -74,9 +76,10 @@ an employer does not get to round in its own favour.**
 ## 7.4.3 Test completion evaluation
 
 **Sweep complete: 12 of 12 areas walked, 25 findings.**
-**Fix phase in progress: 9 of 25 fixed — the entire Do Now quadrant.**
+**Fix phase: 12 of 25 fixed, 2 closed during the sweep, 1 closed as a
+pass by the tester. 10 open.**
 
-Fixed 2026-12-03, in four blocks, each with regression gates and a clean
+Fixed 2026-12-03, in seven blocks, each with regression gates and a clean
 suite before the next began:
 
 | Block | Findings | Commit | Suite after |
@@ -84,12 +87,26 @@ suite before the next began:
 | 1 | QA-24, QA-17, QA-05 | `e7b51da` | 643 passed, 15 skipped |
 | 2 | QA-18, QA-23 | `8aacf2c` | 651 passed, 15 skipped |
 | 3 | QA-01, QA-13 | `7dfda29` | 659 passed, 15 skipped |
-| 4 | QA-09, QA-22 | — | 667 passed, 15 skipped |
+| 4 | QA-09, QA-22 | `44a6262` | 667 passed, 15 skipped |
+| 5 | QA-06 + the `eliminate`/"Do Later" key | `e5450c6` | 687 passed, 15 skipped |
+| 6 | QA-19 | `627e28d` | 720 passed, 15 skipped |
+| 7 | QA-20 | — | 754 passed, 15 skipped |
 
-**31 new regression gates, zero regressions.** The suite rose 636 → 667
-and the skip count never moved off 15. Full detail, including what each
-fix turned out to be rather than what it was planned to be, is in
-`docs/QA_SWEEP_2026-12.md` under **WORK LOG**.
+Blocks 1–4 closed the **Do Now** quadrant entire. Blocks 5–7 closed the
+three **Scheduled** findings that were not blocked on the running app:
+QA-06 and the quadrant key once the tester ruled on both, then QA-19 and
+QA-20.
+
+**Four new pure kernels** were lifted out of the Tk shell so the logic
+could be tested headlessly at all: `lyceum/topic_tree.py` (hierarchy
+ordering), `lyceum/zones.py` (cognitive-load tiers), `lyceum/contrast.py`
+(WCAG arithmetic), plus `_planner_insert_task` as the single guarded
+insert path.
+
+**118 new regression gates, zero regressions.** The suite rose 636 → 754
+and the skip count never moved off 15 across all seven blocks. Full
+detail, including what each fix turned out to be rather than what it was
+planned to be, is in `docs/QA_SWEEP_2026-12.md` under **WORK LOG**.
 
 **Four of the nine were costed wrong on the plumb board, all too small.**
 QA-18 was written as "one guard" and was six insert call sites. QA-23's
@@ -103,10 +120,24 @@ next sweep:** a one-keyword fix can be costed from the finding; a fix
 that must *announce* something, or that *writes* something, cannot be
 costed until its callers have been read.
 
-**Remaining 16 findings** sit in the Scheduled (QA-07, 19, 20, 21, plus
-two awaiting the owner's decisions), Do Later (QA-03, 08, 10, 11, 12, 15,
-16, 25 — to be fixed as one layout convention, not eight patches) and
-Delegate quadrants.
+**Remaining 10 findings**, and what each is waiting on:
+
+| Blocked on | Findings |
+|---|---|
+| The app running — needs a live measurement | QA-21 (target size), QA-07 (the outer canvas half) |
+| One batch, one layout convention — not eight patches | QA-03, QA-08, QA-10, QA-11, QA-12, QA-15, QA-16, QA-25 |
+
+**Nothing is now blocked on a decision by the tester.** Both items that
+were — QA-06's hierarchy and the `eliminate`/"Do Later" key — were ruled
+on and shipped in Block 5; QA-14 he closed himself as a pass, being the
+only person with the source document.
+
+**Two items are recorded as his call and are NOT defects:** whether a new
+card should default to MEDIUM rather than HEAVY load (Block 6 preserved
+the existing HEAVY default rather than changing behaviour inside a
+rename), and which of `ACCENT_CYAN` / `ACCENT_TEAL` moves, the two being
+1.02:1 apart. After Block 7 both pass AA, so neither is failing a
+standard while it waits.
 
 **The finding that characterises this build:** the defect population has
 a single signature. Sorted by mechanism —
@@ -150,22 +181,38 @@ QA-07.
 - Dead controls found: **2** (QA-03, QA-15), both horizontal scrollbars
   on panes that cannot scroll horizontally. Enough to treat as a
   shell-wide pattern rather than two isolated patches.
-- **WCAG 2.1 contrast audit, shell-wide:** 10 of 16 accent colours fail
-  1.4.3 AA at the shipped 11pt-bold label size; 3 fail 1.4.11 against the
-  page background. Reading surfaces pass at **16.30:1** body and
+- **WCAG 2.1 contrast audit, shell-wide:** 10 of 16 accent colours failed
+  1.4.3 AA at the shipped 11pt-bold label size; 3 failed 1.4.11 against the
+  page background. **Closed Block 7** — and the true population was
+  larger than this line: **six further colours** in the runtime data
+  tables (time-audit categories, asset buckets) were also below the floor
+  and were never counted here, because the audit measured the `ACCENT_*`
+  constants and those colours live in tables. **A palette audit that
+  measures only the palette misses every button painted from data.** Reading surfaces pass at **16.30:1** body and
   **6.96:1** muted. 1.4.1 Use of Color **passes** — every tab carries an
   icon and a label — but **1.4.1 FAILS for active-tab STATE**, which is
   conveyed by colour alone (QA-22). **Level A, the strictest level.**
 - Palette duplication: **`ACCENT_CYAN` and `ACCENT_TEAL` are 1.02:1 apart**
-  — the same colour under two names.
+  — the same colour under two names. Still open; the tester's call. After
+  Block 7 both pass AA, so nothing is failing a standard while it waits.
 - **1.4.1 active-tab failure closed:** the active tab now carries a `▸`
   marker and an underlined label in addition to the colour, and 📂 Open
   moved off the active-tab constant onto `ACCENT_FILE = #9a3412` at
   **7.31:1** against white — up from `ACCENT_CYAN`'s **3.68:1**, which
   failed 1.4.3 AA for a 9pt bold label. One of the 10 failing colours is
-  therefore retired at its worst-placed use. **The other nine remain
-  open as QA-20** (5 blocks), which is a whole-palette decision and not a
-  patch.
+  therefore retired at its worst-placed use. ~~The other nine remain open
+  as QA-20.~~ **Closed Block 7, 2026-12-03.**
+- **QA-20 outcome, measured both ways:** nine of the ten failures are
+  BRIGHT colours, and a bright fill carrying the page's own near-black as
+  its label passes 1.4.3 **and** passes 1.4.11 against a dark page. So
+  **not one hue changed** — every colour-coded meaning the tester
+  assigned survives, and only the ink moved. The single exception is
+  `ACCENT_SKY`, which measured 4.10:1 with white and 4.36:1 with the dark
+  ink — **failing both** — and is now `#38bdf8` at 8.33:1.
+- **The ink is applied at 263 call sites** (175 `fg="white"`, 88
+  `activeforeground="white"`) through one helper over
+  `lyceum/contrast.py`. **Zero hard-coded white labels remain**, and the
+  gate fails if one returns.
 - **Defect composition — the headline measure.** Of 25 findings, exactly
   **ONE is a code defect** (QA-24, `getattr` for `.get`). The rest are
   display, vocabulary, silence, dead controls or layout. **The logic
@@ -205,8 +252,20 @@ QA-07.
   is why the final count needed no revision upward or downward.
 - QA-04 (doubled topic names) is unresolved between dictation capture and
   a code echo. Named experiment pending, nothing changed meanwhile.
-- QA-06: the tester believes Topics has a parent/child hierarchy. It does
-  not. Filing habits built on it are expensive to undo later.
+- ~~QA-06: the tester believes Topics has a parent/child hierarchy. It does
+  not.~~ **Closed `e5450c6`** — he ruled yes, and it does now. NULL
+  `parent_id` means top level, so no existing row was reinterpreted.
+- **The contrast gate measures the source, not the screen.** It recomputes
+  every ratio from the published formula against the colours the file
+  declares. It cannot see a colour Tk substitutes at run time, a theme
+  override, or what the tester's monitor actually emits. The arithmetic is
+  verified; the perception is not, and only he can report on that.
+- **QA-20 was fixed without the app running.** Contrast is arithmetic over
+  declared colours, so this is legitimate in a way a layout fix would not
+  be — but the nine bright buttons now carry DARK labels where he has
+  only ever seen white ones. That is a visible change to every tab and
+  button he uses, it is the deliberate consequence of the fix, and he
+  has not seen it yet.
 
 ## 7.4.7 Lessons learned
 
@@ -258,6 +317,43 @@ QA-07.
   another and how many blues there were; the contrast audit run first had
   not caught it, because the numbers were right and the question was
   wrong. QA-09 he simply described: *"it's still out of frame."*
+- **An audit scoped to the palette misses every button painted from
+  data.** The QA-20 audit measured the 16 `ACCENT_*` constants and
+  reported 10 failures. Applying the fix turned up a second colour
+  population — time-audit categories, asset buckets, wheel areas, the
+  three door colours — reaching buttons as loop variables, with **six
+  more colours below the floor.** The audit was not wrong about what it
+  measured; it was wrong about what it had measured. **Harvest the
+  population from the source rather than listing it**, which is what the
+  gate now does.
+- **"Nothing matched, so the rest must be exempt" is the same error in a
+  new coat.** The mechanical rewrite reached 203 of 246 sites. The 43
+  left over looked like an exemption — labels on non-accent backgrounds.
+  Reading them showed almost all were the missed second palette. **A
+  leftover set is a question, not a result.**
+- **A rule applied at 263 sites is not a rule until it is one function.**
+  `fg="white"` was written 175 times and `activeforeground="white"` 88.
+  Fixing each by hand would be 263 chances to get it wrong and would
+  leave the next colour unprotected. Computed from the formula in one
+  kernel, it cannot be got wrong twice.
+- **The helper may degrade; the audit may not.** `ink_for` returns the
+  old white ink for a colour it cannot parse, so one odd value cannot
+  take the window down — the worst case of the new rule is the previous
+  behaviour. `audit` reports `measurable: False` instead, because an
+  audit that quietly skipped what it could not measure would let the gate
+  read silence as compliance. **A silent decline is a defect** (shop
+  law); a documented, tested, no-worse-than-before default is not. The
+  distinction is whether anything is *concealed*.
+- **Two implementations of one formula, on purpose.** The gate does not
+  import the kernel it checks. It carries its own copy of the WCAG
+  luminance arithmetic, so a mistake has to be made twice, identically,
+  to pass. The shell is separately asserted not to contain the weights,
+  so the formula lives in exactly one place in the product.
+- **A gate that cannot fail is decoration.** Each QA-20 assertion was
+  proven to bite by breaking the code three ways — reverting
+  `ACCENT_SKY`, restoring one white label, stopping the badge repainting
+  its ink — then restoring the source and byte-comparing it. **Checking
+  that a gate passes is not checking that it works.**
 
 ---
 
@@ -276,6 +372,10 @@ Entry rule applies: hash or it does not appear.
 | Measurement over description | "a sentence and a half"; 33-vs-1 wrap count | `a3932f8` |
 | Separating tool limits from item defects | Model fabrication filed outside the defect board | `65bc11a` |
 | Correcting the record against oneself | Board's own area list found wrong and fixed | `f7301da` |
+| Fix verified against an external standard, not an opinion | WCAG 2.1 SC 1.4.3 / 1.4.11 recomputed from the published formula at the shipped type size | Block 7 |
+| Gate proven to detect the defect's return | Three deliberate reintroductions, each failing the gate, source byte-restored | Block 7 |
+| Migration verified on a copy of live data, incl. untested paths | GREEN/YELLOW/RED tiers; two of three mappings existed in no real row | `627e28d` |
+| Logic lifted out of a 28k-line GUI so it could be tested at all | `lyceum/topic_tree.py`, `lyceum/zones.py`, `lyceum/contrast.py` | `e5450c6`, `627e28d`, Block 7 |
 
 **Update protocol:** this report is revised at the close of every area
 walked. Supersedes nothing; the board (`QA_SWEEP_2026-12.md`) remains the

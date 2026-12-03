@@ -709,6 +709,234 @@ class QA19OneVocabularyPerSystemTest(unittest.TestCase):
             "rows")
 
 
+def _accent_constants() -> dict:
+    """Every ACCENT_* colour the shell defines, read from the source.
+
+    Harvested rather than listed, so a colour added next year is measured
+    by this gate on the run it lands, without anyone remembering to come
+    back here. That is the point of the whole fix: the rule is computed,
+    not transcribed.
+    """
+    out = {}
+    for node in ast.walk(_app_tree()):
+        if not isinstance(node, ast.Assign):
+            continue
+        for t in node.targets:
+            if (isinstance(t, ast.Name) and t.id.startswith("ACCENT_")
+                    and isinstance(node.value, ast.Constant)
+                    and isinstance(node.value.value, str)
+                    and node.value.value.startswith("#")):
+                out[t.id] = node.value.value
+    return out
+
+
+def _runtime_colour_tables() -> dict:
+    """The colour tables the shell paints buttons from at run time.
+
+    These are the ones the first pass missed. They are not in the accent
+    palette — they live in data tables (time-audit categories, asset
+    buckets, wheel areas, the three door colours) and reach a button as a
+    loop variable. Six of them were below the floor with a white label,
+    which is exactly as much of a defect as an accent being below it.
+    """
+    out = {}
+    tree = _app_tree()
+    wanted = ("TIME_AUDIT_CATEGORIES", "ASSET_BUCKETS", "_WHEEL_AREA_COLORS",
+              "_WHEEL_TAB_COLOR", "_TRACK_TAB_COLOR", "_STUDY_TAB_COLOR")
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assign):
+            continue
+        for t in node.targets:
+            name = getattr(t, "id", None) or getattr(t, "attr", None)
+            if name not in wanted:
+                continue
+            try:
+                value = ast.literal_eval(node.value)
+            except (ValueError, SyntaxError):
+                continue
+            _collect_hexes(out, name, value)
+    return out
+
+
+def _collect_hexes(out: dict, name, value) -> None:
+    """Pull every '#rrggbb' out of a nested literal, however it is shaped."""
+    if isinstance(value, str):
+        if value.startswith("#") and len(value) == 7:
+            out["%s[%d]" % (name, len(out))] = value
+        return
+    if isinstance(value, dict):
+        for k, v in value.items():
+            _collect_hexes(out, "%s.%s" % (name, k), v)
+        return
+    if isinstance(value, (list, tuple)):
+        for v in value:
+            _collect_hexes(out, name, v)
+
+
+def _best_ink(background: str) -> tuple:
+    """(ink, ratio) for whichever of the shell's two inks reads better.
+
+    The shell's light ink is Tk's name "white"; measured as #ffffff. Its
+    dark ink is BG_DARK, the page colour, so a dark label still belongs
+    to the palette rather than looking like a hole in the button.
+    """
+    dark = _module_constant("BG_DARK")
+    w = _contrast(background, "#ffffff")
+    d = _contrast(background, dark)
+    return ("white", w) if w >= d else (dark, d)
+
+
+class QA20ButtonContrastTest(unittest.TestCase):
+    """QA-20: label colour is measured, not assumed.
+
+    The owner raised this one: were the near-identical blues a defect,
+    and did the button colours and sizes meet what Britain, Scotland and
+    Germany publish for dyslexia, ADHD, dysgraphia and autism? He
+    guessed "maybe cosmetic". Measured against WCAG 2.1 SC 1.4.3 at the
+    size the shell draws, ten of sixteen accents carried white labels
+    below 4.5:1, and ACCENT_MIC was at 2.77:1 -- under even the relaxed
+    large-text figure it does not qualify for.
+
+    Every assertion in this class recomputes the ratio from the published
+    formula using this file's own implementation. Nothing trusts
+    lyceum.contrast, or a table, or this docstring: two independent
+    implementations have to agree, or the gate fails.
+
+    SC 1.4.3 is a real external standard with a real floor. The three
+    national guidance documents the owner asked about are guidance, not
+    law, and no law binds a personal desktop tool at all -- so the claim
+    this gate defends is the narrow, true one: 4.5:1 at the shipped size.
+    """
+
+    #: 11pt bold buttons, 9pt bold tabs. Both are BELOW the spec's
+    #: large-text threshold (>=14pt bold / >=18pt regular), so 3:1 is not
+    #: available here and 4.5:1 is the figure that applies.
+    FLOOR = 4.5
+
+    #: SC 1.4.11 Non-text Contrast: the control's own edge against the page.
+    NON_TEXT_FLOOR = 3.0
+
+    def test_every_accent_clears_45_to_1_with_the_ink_it_is_given(self):
+        """The finding, inverted into a standing requirement."""
+        failures = []
+        for name, hexv in sorted(_accent_constants().items()):
+            ink, ratio = _best_ink(hexv)
+            if ratio < self.FLOOR:
+                failures.append("%s (%s) is %.2f:1 with its best ink (%s)"
+                                % (name, hexv, ratio, ink))
+        self.assertEqual(
+            failures, [],
+            "WCAG 2.1 SC 1.4.3 AA needs %.1f:1 at 11pt bold:\n  %s"
+            % (self.FLOOR, "\n  ".join(failures)))
+
+    def test_every_runtime_colour_table_clears_the_same_floor(self):
+        """The half the first pass missed.
+
+        A button painted from a data table is still a button. Six colours
+        in these tables were under the floor with a white label, and the
+        mechanical rewrite skipped them because the colour arrives as a
+        loop variable rather than a constant on the same line.
+        """
+        tables = _runtime_colour_tables()
+        self.assertGreater(len(tables), 15,
+                           "the colour tables stopped being found -- the "
+                           "gate is now measuring almost nothing")
+        failures = []
+        for name, hexv in sorted(tables.items()):
+            ink, ratio = _best_ink(hexv)
+            if ratio < self.FLOOR:
+                failures.append("%s (%s) is %.2f:1 with its best ink (%s)"
+                                % (name, hexv, ratio, ink))
+        self.assertEqual(failures, [], "below %.1f:1:\n  %s"
+                         % (self.FLOOR, "\n  ".join(failures)))
+
+    def test_no_accent_needs_a_hue_change_to_pass(self):
+        """The fix is the ink. This asserts it STAYS the ink.
+
+        If a colour is ever added that fails with white AND with the dark
+        page colour, no choice of label saves it and the hue itself has
+        to move. That is a design decision for the owner, not something
+        to settle by darkening a fill -- which is how 1.4.11 gets broken.
+        """
+        for name, hexv in sorted(_accent_constants().items()):
+            ink, ratio = _best_ink(hexv)
+            with self.subTest(accent=name):
+                self.assertGreaterEqual(
+                    ratio, self.FLOOR,
+                    "%s (%s) cannot be fixed by ink alone -- it is %.2f:1 "
+                    "at best. The HUE has to change, and that is the "
+                    "owner's call." % (name, hexv, ratio))
+
+    def test_a_dark_inked_button_still_has_an_edge_against_the_page(self):
+        """The trap, as a standing check.
+
+        Darkening a fill until a white label passes 1.4.3 pushes the
+        button toward failing 1.4.11 against a near-black page. The ink
+        fix has to satisfy both at once, so both are measured here.
+        """
+        panel = _module_constant("BG_PANEL")
+        dark_ink = _module_constant("BG_DARK")
+        weak = []
+        for name, hexv in sorted(_accent_constants().items()):
+            ink, _ = _best_ink(hexv)
+            if ink != dark_ink:
+                continue           # white-inked buttons are the dark ones
+            edge = _contrast(hexv, panel)
+            if edge < self.NON_TEXT_FLOOR:
+                weak.append("%s (%s) is %.2f:1 against the panel"
+                            % (name, hexv, edge))
+        self.assertEqual(
+            weak, [],
+            "SC 1.4.11 needs %.1f:1 for a control's own boundary:\n  %s"
+            % (self.NON_TEXT_FLOOR, "\n  ".join(weak)))
+
+    def test_not_one_white_label_literal_survives_in_the_shell(self):
+        """The mechanical half.
+
+        A rule applied by hand at 263 sites is 263 chances to get it
+        wrong. The literal is gone, so the only way to colour a label is
+        to ask for it to be measured.
+        """
+        offenders = [n for n, line in _code_lines() if 'fg="white"' in line]
+        self.assertEqual(
+            offenders, [],
+            "a hard-coded white label is back at line(s) %s -- use "
+            "_ink(background) so the ink is measured" % offenders)
+
+    def test_the_ink_helper_delegates_to_the_tested_kernel(self):
+        """No second copy of the formula inside the 28,000-line shell."""
+        fn = _find_function("_ink")
+        src = ast.unparse(fn)
+        self.assertIn("_contrast.ink_for", src,
+                      "_ink must call the kernel, not reimplement the "
+                      "WCAG arithmetic in the shell")
+        self.assertNotIn("0.2126", src)
+        self.assertNotIn("12.92", src)
+
+    def test_the_shell_imports_the_kernel_rather_than_copying_it(self):
+        body = _app_source()
+        self.assertIn("from lyceum import contrast", body)
+        # The formula appears exactly once in the project: in the kernel.
+        self.assertNotIn("0.7152", body,
+                         "the luminance weights are in the shell again -- "
+                         "they belong in lyceum/contrast.py alone")
+
+    def test_a_runtime_painted_badge_repaints_its_ink_with_its_fill(self):
+        """The one site a same-line rewrite could not reach.
+
+        The life-area badge takes its background from whichever of seven
+        area colours is selected, applied by a later .configure(). An ink
+        fixed in the constructor would be measured against whichever area
+        happened to be selected first and wrong for the other six.
+        """
+        fn = _find_function("_paint_area_badge")
+        src = ast.unparse(fn)
+        self.assertIn("bg=", src)
+        self.assertIn("fg=_ink(", src,
+                      "_paint_area_badge sets the fill but not the ink, so "
+                      "six of the seven areas get an unmeasured label")
+
+
 def _app_tree_source_of(relpath: str) -> str:
     with open(os.path.join(_REPO, relpath), encoding="utf-8") as fh:
         return fh.read()

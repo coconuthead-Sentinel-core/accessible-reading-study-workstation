@@ -1326,6 +1326,116 @@ standard while it waits.
 
 **Suite:** 720 passed, 15 skipped.
 
+#### Block 7 — CLOSED 2026-12-03 · QA-20 · the whole palette, measured
+
+**He found this one.** Two questions, asked together: were the
+near-identical blues on the toolbar a defect, and did the button colours
+and sizes meet what Britain, Scotland and Germany publish for dyslexia,
+ADHD, dysgraphia and autism? He guessed it was "maybe cosmetic".
+
+It was not cosmetic. Measured against **WCAG 2.1 SC 1.4.3 Contrast
+(Minimum)** at the size the shell actually draws, **ten of sixteen
+accent colours were carrying white labels below the 4.5:1 floor.**
+`ACCENT_MIC` was at **2.77:1** — under even the relaxed large-text
+figure, which it does not qualify for anyway.
+
+**Why 4.5:1 and not 3:1.** The spec allows 3:1 for *large* text, defined
+as ≥18pt regular or ≥14pt bold. This shell ships **11pt bold buttons and
+a 9pt bold tab strip**. Both are below that threshold, so the shortcut
+that would have declared the palette compliant without changing anything
+is not available. `required_ratio()` is a function rather than a constant
+for exactly this reason: no call site has to remember whether 11pt bold
+counts as large. It does not.
+
+**Why the fix is the INK and not the fills.** The obvious repair is to
+darken each failing colour until a white label passes. That trades one
+failure for another: the page is near-black, so every step darker pushes
+the button toward failing **1.4.11 Non-text Contrast** against its own
+background. This board had already recorded the trap — *raising one ratio
+lowers the other, so a fix must satisfy both at once or it will merely
+move the failure* — and `tests/test_contrast.py::TheTrapTest` is now that
+sentence made executable, with a worked example: `#0b5121` passes 1.4.3
+with a white label and fails 1.4.11 against the panel.
+
+Measuring both inks gave a better answer. **Nine of the ten failures are
+BRIGHT colours, and a bright fill with a near-black label passes 1.4.3
+comfortably and passes 1.4.11 against a dark page** — brightness is
+precisely what the page lacks. So **not one hue changed.** Every
+colour-coded meaning he assigned survives; only the label ink moves, and
+it moves by measurement.
+
+**One colour could not be saved by ink.** `ACCENT_SKY #0284c7` measured
+4.10:1 with white and 4.36:1 with the dark ink — failing *both*. It is
+now `#38bdf8`: **8.33:1** with dark ink, 6.83:1 against the panel. That
+was the only hue change in the block, and the gate re-derives the figure
+rather than trusting this paragraph.
+
+**The second palette, which the first pass missed.** The mechanical
+rewrite matched `bg=ACCENT_X` and `fg="white"` on one line, and it
+reached 203 sites. Forty-three were left. The easy conclusion — that
+those sit on non-accent backgrounds and are exempt — was wrong. Most are
+painted from **data tables**: time-audit categories, asset buckets, the
+seven wheel-area colours, the three door colours. The colour arrives as a
+loop variable, so no same-line rule could see it. Measured, **six of
+those twenty-one were below the floor** (`#16a34a`, `#0891b2`, `#0d9488`,
+`#d97706` twice, `#16a34a` again). A button painted from a table is still
+a button. All now route through `_ink()`, which is strictly better than a
+constant would be, because the ink is computed from whatever the table
+holds today.
+
+**Two sites needed reading rather than a rule:**
+- The savings-box status label sits on the dark panel, not an accent —
+  routed anyway, so there is one rule rather than one rule and an
+  exception.
+- **The life-area badge takes its background at run time** from whichever
+  of seven area colours is selected, applied by a later `.configure()`.
+  An ink fixed in the constructor would be measured against whichever
+  area happened to be selected first and wrong for the other six. The
+  ink is now repainted *with* the fill, and the gate parses
+  `_paint_area_badge` to check it.
+
+**Why this is a kernel, not 263 careful edits.** `fg="white"` was written
+at 175 sites and `activeforeground="white"` at 88. A rule applied by hand
+263 times is 263 chances to get it wrong. `lyceum/contrast.py` applies it
+once, computed from the published formula, so **a colour added next year
+cannot quietly ship below the line** — `_accent_constants()` harvests the
+palette from the source rather than listing it, and the gate measures
+whatever it finds.
+
+**The helper is allowed to degrade, the audit is not.** `ink_for()` runs
+at 263 call sites, a dozen fed from data tables, and Tk also accepts
+names like `"red"` that this module cannot measure. A helper applied that
+widely must not be able to take the window down over a colour, so an
+unmeasurable background returns the light ink — exactly what shipped
+before QA-20, so the worst case of the new rule is the old behaviour.
+`audit()` does the **opposite** and reports `measurable: False`: if it
+quietly skipped what it could not measure, the gate would read silence as
+compliance. A silent decline is a defect (shop law); a documented,
+tested, no-worse-than-before default is not.
+
+**Two independent implementations.** The gate does not import
+`lyceum.contrast`. It carries its own copy of the luminance formula and
+recomputes every ratio, so the kernel and the gate have to agree or the
+suite fails. The shell is also asserted *not* to contain the weights
+(`0.7152`), so the formula exists in exactly one place in the project.
+
+**The gate was verified by breaking the code three ways.** A gate that
+cannot fail is decoration, so each assertion was proven to bite:
+reverting `ACCENT_SKY` to the failing blue, restoring one hard-coded
+white label, and stopping the badge from repainting its ink. All three
+failed the gate; the source was restored and byte-compared afterward.
+
+**Suite:** 754 passed, 15 skipped (720 + 34 new: 26 kernel, 8 gate).
+
+**Still the owner's call, and nothing is failing a standard while it
+waits:** `ACCENT_CYAN` and `ACCENT_TEAL` are 1.02:1 apart — the same
+colour under two names. Which one moves is a design choice.
+
+**QA-21 is NOT closed by this block.** Target size needs `winfo_height()`
+on live buttons; see below.
+
+---
+
 ### Still owed on the Do Now findings
 - **QA-09 needs a live re-test by the owner.** Paste two sentences into
   Topics, press 🔊 Read, watch whether the highlight stays visible for the
@@ -1357,7 +1467,7 @@ Things that lose data, mislead the reader, or fail a textbook check.
 | # | What | Blocks | Blocked on |
 |---|---|---|---|
 | **QA-19** | **GREEN means two things across tabs** | **4** | **schema CHECK + load map + stored rows** |
-| **QA-20** | **10 of 16 button colours fail WCAG 1.4.3 AA** | **5** | **must satisfy 1.4.3 AND 1.4.11 together** |
+| ~~QA-20~~ | ~~10 of 16 button colours fail WCAG 1.4.3 AA~~ | 5 | **FIXED Block 7, 2026-12-03** — ink measured, no hue changed but `ACCENT_SKY` |
 | QA-21 | measure real button target sizes | 1 | needs the app running |
 | QA-07 | nested scrolling, four vertical bars | 3 | layout rework, needs a design pass |
 | QA-06 | no subtopic hierarchy | ? | **his decision** — `parent_id` or not |
@@ -1496,6 +1606,11 @@ that the fix schedule is built on. A defect count is only useful if
 entries have to earn their place.
 
 ### QA-20 · Shell-wide · ten of sixteen button colours fail WCAG 1.4.3 AA
+> **FIXED — Block 7, 2026-12-03.** The label ink is now chosen by
+> measurement (`lyceum/contrast.py`) at 263 sites. No hue changed
+> except `ACCENT_SKY`, the one colour that failed with both inks.
+> The fix also closed six colours in the runtime data tables that
+> this finding never counted. 26 kernel tests + 8 gates.
 **Severity: important — measured against an external standard**
 **Found:** 2026-12-02. **The owner raised this**, asking whether the
 similar blues were a defect and whether button colour and size met the
