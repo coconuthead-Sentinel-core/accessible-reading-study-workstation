@@ -519,8 +519,27 @@ dashboards.
   `fontsize_debug.log` (every A−/A+ click with sizes) — both in
   `%LOCALAPPDATA%\SentinelForge\`. This method solved the A−/A+ case in
   one file read. New user-facing pathways get a breadcrumb at build time.
-- The copy Shannon RUNS is `Desktop\Sentinel-Forge` — after every
-  push, pull there, or he sees stale code.
+- **CORRECTED 2026-12-04.** This note used to say *"the copy Shannon
+  RUNS is `Desktop\Sentinel-Forge` — after every push, pull there."*
+  **That is no longer true and following it would do harm.** All three
+  desktop shortcuts, the one he actually uses included, resolve to:
+
+      C:\Users\sbrya\OneDrive\Sentinel personal development\run_sentinel.bat
+
+  So **the live install IS this repo** — edit here, commit here, and
+  the work is delivered. No second pull is needed, and none should be
+  made.
+
+  `Desktop\Sentinel-Forge` still exists and is a **stale orphan
+  clone** of the same GitHub repo, last at `26e0bd3` (2026-11-29).
+  Nothing launches it. It is dangerous precisely because it looks
+  live: a session trusting the old note would have "synced" days of
+  work into a folder nobody opens, and reported a delivery that had
+  not happened. Leave it, or let the owner delete it — do not treat it
+  as a mirror.
+
+  (Also seen: `SentinelForge.lnk` on the Desktop has an EMPTY target —
+  a broken shortcut. Harmless, worth deleting.)
 - His scoreboard slots are full with his own measures — never evict.
 - Grep for swallowed exceptions FIRST when "X doesn't work."
 - Check `voice_debug.log` for anything voice-related.
