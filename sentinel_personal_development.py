@@ -324,6 +324,7 @@ ACCENT_MIC    = "#0ea5e9"   # mic button idle (sky-blue); turns red while record
 from lyceum import contrast as _contrast
 from lyceum import labels as _labels
 from lyceum import dates as _dates
+from lyceum import tts_status as _tts_status
 from lyceum import scrollfit as _scrollfit
 
 
@@ -1005,11 +1006,32 @@ class BookReader:
                         label = f.replace(".onnx", "").replace("en_US-", "").title()
                         self.available_voices.append(label)
                         self._voice_paths[label] = os.path.join(vd, f)
+        else:
+            # GATE-04 (owner, 2026-12-04): the two neural voices were
+            # gone from the picker and the app said NOTHING. He found it
+            # by REMEMBERING a feature, which is the worst possible
+            # detection mechanism -- an owner who had forgotten would
+            # simply have been served a lower-quality voice forever.
+            #
+            # `tts/` is gitignored BY DESIGN (line 31) and binaries do
+            # not belong in git; that decision was right. What was
+            # missing was any check that the assets a correct decision
+            # excludes are actually PRESENT on the machine.
+            #
+            # Law 3: stop and say so. Never a silent pass.
+            self._piper_missing_reason = _tts_status.describe(
+                PIPER_EXE, _VOICES_DIR)
+            _qlog(f"voices: DECLINED — {self._piper_missing_reason}")
         for name in self._installed_sapi_voice_names():
             label = f"Windows: {name}"
             self.available_voices.append(label)
             self._sapi_voice_names[label] = name
         self.available_voices.append("Microsoft System")
+        if not HAS_PIPER:
+            # The absence is in the LIST, where he looks, not only in a
+            # log he has no reason to open. Selecting it explains the
+            # situation and names the script that fixes it.
+            self.available_voices.append(_tts_status.MISSING_ENTRY)
         self.voice_var = tk.StringVar(value=self.available_voices[0])
 
         # QA-03 (2026-12-03): the microphone button's three states, in
@@ -2957,6 +2979,23 @@ class BookReader:
 
     def _on_voice_change(self, value=None) -> None:
         voice = self.voice_var.get()
+        # GATE-04: the picker's last entry is the ABSENCE of the neural
+        # voices, not a voice. Selecting it explains the situation and
+        # names the script that restores them, then puts the picker back
+        # where it was -- it must never be left selected, since nothing
+        # can speak with it.
+        if voice == _tts_status.MISSING_ENTRY:
+            self.set_status(getattr(self, "_piper_missing_reason", "")
+                            or _tts_status.describe(PIPER_EXE, _VOICES_DIR))
+            try:
+                usable = [v for v in self.available_voices
+                          if v != _tts_status.MISSING_ENTRY]
+                self.voice_var.set(getattr(self, "_last_usable_voice", "")
+                                   or (usable[0] if usable else ""))
+            except Exception:
+                pass
+            return
+        self._last_usable_voice = voice
         _vlog(f"_on_voice_change ENTER  value_arg={value!r}  voice_var.get()={voice!r}  is_reading={getattr(self, 'is_reading', False)}")
         # If a read is mid-flight, stop it so the next 🔊 Read aloud
         # picks up the new voice cleanly — otherwise the worker thread

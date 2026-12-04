@@ -465,5 +465,74 @@ class GoalFormTest(unittest.TestCase):
         self.assertIn("_labels.wrap", _calls(fn))
 
 
+class GATE04VoiceSilenceTest(unittest.TestCase):
+    """The neural voices were absent and the app said nothing. He found
+    it by REMEMBERING a feature -- the worst detection mechanism there
+    is, because an owner who had forgotten never would."""
+
+    def test_the_has_piper_branch_has_an_else(self):
+        """`if HAS_PIPER:` with no else was the whole defect: the app
+        KNOWS the voices are gone and passes silently."""
+        for node in ast.walk(_tree()):
+            if not isinstance(node, ast.If):
+                continue
+            if isinstance(node.test, ast.Name) and node.test.id == "HAS_PIPER":
+                self.assertTrue(
+                    node.orelse,
+                    "`if HAS_PIPER:` has no else again -- the missing "
+                    "voices are silent and a lower-quality voice is "
+                    "served without a word")
+                return
+        self.fail("the HAS_PIPER branch has vanished entirely")
+
+    def test_the_absence_appears_in_the_picker_itself(self):
+        """A log he has no reason to open is not telling him.
+
+        PARSED, not scanned. The first version of this gate searched the
+        file for "_tts_status.MISSING_ENTRY" and passed with the picker
+        entry deleted, because the name still appears in
+        _on_voice_change. That is the exact trap this file's docstring
+        warns about, and it caught me inside the file that warns about
+        it. Only a gate that finds the APPEND CALL can bite.
+        """
+        appended = False
+        for node in ast.walk(_tree()):
+            if not (isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "append"):
+                continue
+            target = node.func.value
+            if not (isinstance(target, ast.Attribute)
+                    and target.attr == "available_voices"):
+                continue
+            for arg in node.args:
+                if (isinstance(arg, ast.Attribute)
+                        and arg.attr == "MISSING_ENTRY"):
+                    appended = True
+        self.assertTrue(
+            appended,
+            "the voice picker no longer carries the warning entry -- "
+            "the absence is back to being invisible where he looks")
+
+    def test_selecting_the_absence_explains_rather_than_breaks(self):
+        """It sits in a list of things that can speak and cannot speak.
+        Leaving it selected would mean every later Read fails."""
+        fn = _function("_on_voice_change")
+        self.assertIsNotNone(fn)
+        dumped = ast.dump(fn)
+        self.assertIn("MISSING_ENTRY", dumped,
+                      "_on_voice_change no longer handles the warning "
+                      "entry -- selecting it would leave nothing able "
+                      "to speak")
+        self.assertIn("self.set_status", _calls(fn),
+                      "the explanation must reach the status bar")
+
+    def test_the_decline_is_logged_as_a_decline(self):
+        """Shop law: a silent decline is a defect. It is recorded as
+        DECLINED so the log can be searched for them."""
+        fn_src = open(_APP, encoding="utf-8").read()
+        self.assertIn('voices: DECLINED', fn_src)
+
+
 if __name__ == "__main__":
     unittest.main()

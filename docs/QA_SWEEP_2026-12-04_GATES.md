@@ -302,7 +302,7 @@ position has its own cost.
 ---
 
 ### GATE-04 · Read / voices · the neural voices are gone and the app never said so
-**Severity: HIGH — a feature silently absent, found only because he remembered it**
+**Severity: HIGH — CODE FIXED 2026-12-04; the assets await the owner's go-ahead**
 **Found:** 2026-12-04. The owner noticed the two custom voices missing
 from the Read picker and asked for it to be recorded.
 
@@ -984,3 +984,60 @@ from `_load` left it defined, uncalled, and the gate still green — the
 same shape as the one blind gate caught in the previous batch. It now
 parses `_load` and requires the call. **Every fix in this block was
 verified by deliberate reintroduction; six of six now bite.**
+
+---
+
+## A4 — GATE-04, 2026-12-04: the silence is fixed, the voices are not yet
+
+**Two halves, and only one of them is mine to do.**
+
+**The code half is done.** `if HAS_PIPER:` had no `else` — the
+application computed the answer, knew the neural voices were gone, and
+passed in silence while serving a Windows voice instead. Now:
+
+- the picker carries a final entry, **⚠ Neural voices not installed**,
+  so the absence is where he *looks* rather than only in a log he has no
+  reason to open;
+- selecting it explains the cause and names
+  `scripts/install_tts.ps1`, then restores the previous selection — it
+  must never be left selected, since nothing can speak with it;
+- the decline is logged as `voices: DECLINED`, so the log can be
+  searched for silent passes;
+- `lyceum/tts_status.py` distinguishes the **three** causes — no engine,
+  no voice files, neither — because they need different repairs and one
+  vague message would hide which applies. 8 tests.
+
+A working install stays **silent**, deliberately: an app that announces
+every functioning feature teaches its user to ignore its messages, and
+then the message that matters is ignored too.
+
+**The asset half needs the owner.** `scripts/install_tts.ps1` downloads
+from two external sources:
+
+| what | from |
+|---|---|
+| `piper_windows_amd64.zip` | `github.com/rhasspy/piper` (release 2023.11.14-2) |
+| `en_US-amy-medium.onnx` + `.json` | `huggingface.co/rhasspy/piper-voices` |
+
+**Not run.** Downloading is the owner's call, not the shop's.
+
+**And the script does not restore what he remembers.** He described
+**two** voices, *"a female and a male voice that you had specially
+built… open source."* The script's `-Voice` parameter takes **one** name
+and defaults to `en_US-amy-medium` — a single female voice. Restoring a
+male voice means a second run with a different model name (for example
+`en_US-ryan-medium`), which the script supports but does not do by
+itself and does not mention.
+
+**So GATE-04 has a second, smaller finding inside it:** the installer
+restores one voice where the app previously offered two, and nothing
+records which two they were. Logged, not fixed — the right repair is for
+the script to take a list and default to both, but which two models were
+originally installed is a fact only the owner has.
+
+**Two blind gates were found and fixed in this block.** One asserted the
+warning entry's *name* appeared in the file — it still appears in
+`_on_voice_change`, so deleting the picker entry left the gate green.
+That is precisely the text-scan trap documented at the top of the gate
+file, and it caught me **inside the file that warns about it**. Both now
+parse for the call.
