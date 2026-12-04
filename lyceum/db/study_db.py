@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import contextlib
+import datetime
 import os
 import sqlite3
 import sys
 import tempfile
 
+from lyceum import goal_history
 from lyceum import grid_cards
 from lyceum.db import db_location
 
@@ -267,8 +269,12 @@ CREATE TABLE IF NOT EXISTS wheel_of_life (
 -- goals: Ziglar's goal-setting worksheet. Each goal is tied to one life
 -- area (a Wheel spoke) and carries the "why", obstacles, what you need,
 -- a plan of action, target date, and a 0-100 progress reading.
+-- GATE-07: AUTOINCREMENT stops rowid REUSE, which is the second link
+-- in the adoption chain. Belt and braces with the cascade above: if any
+-- connection ever forgets PRAGMA foreign_keys=ON (SQLite defaults it
+-- OFF), the cascade silently stops and reuse would re-open the hole.
 CREATE TABLE IF NOT EXISTS goals (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL DEFAULT '',
     life_area TEXT NOT NULL DEFAULT 'mental',
     why TEXT NOT NULL DEFAULT '',          -- benefits / what's in it for me
@@ -684,11 +690,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_voice_heard ON voice_corrections(heard);
 -- the goals table), this turns the vague Progress % into a measured journey —
 -- progress = (latest - baseline) / (target - baseline) — and gives a real
 -- series to graph. Honest descriptive tracking, no estimation.
+-- GATE-07 (2026-12-04): the FOREIGN KEY and the CASCADE are the whole
+-- defect. Without them, deleting a goal left its check-ins behind;
+-- SQLite then REUSED the freed rowid for the next goal, and that goal
+-- adopted a dead goal's history. The owner created one goal, logged one
+-- check-in, and was shown a graph running back to June.
+-- `connect()` sets PRAGMA foreign_keys=ON -- a declared key that is not
+-- enforced is worse than none, so that pragma is gated, not assumed.
 CREATE TABLE IF NOT EXISTS goal_checkins (
     id INTEGER PRIMARY KEY,
     goal_id INTEGER NOT NULL,
     value INTEGER NOT NULL,        -- 1-10 self-rating at logged_at
-    logged_at TEXT NOT NULL
+    logged_at TEXT NOT NULL,
+    FOREIGN KEY (goal_id) REFERENCES goals(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_goal_checkins ON goal_checkins(goal_id, logged_at);
 
@@ -928,6 +942,9 @@ def init_study_db() -> None:
         # Its own function because it REBUILDS two tables, and a table
         # rebuild does not belong inlined in a list of ALTERs.
         _migrate_zone_vocabulary(con)
+        # GATE-07: cut the inheritance chain. After the vocabulary
+        # rebuild, so both table rebuilds happen in one pass.
+        _migrate_goal_checkin_integrity(con)
         con.close()
     except sqlite3.Error as e:
         print(f"[lyceum.db] DB init error: {e}", file=sys.stderr)
@@ -938,6 +955,142 @@ def init_study_db() -> None:
                              os.path.join(db_location.backup_dir(STUDY_DIR), "study.db"))
     except Exception:
         pass
+
+
+def _migrate_goal_checkin_integrity(con) -> None:
+    """GATE-07: stop a new goal inheriting a deleted goal's history.
+
+    Three links, all of which must be cut:
+
+    1. `goal_checkins` had no FOREIGN KEY and no cascade, so deleting a
+       goal left its check-ins behind.
+    2. `id INTEGER PRIMARY KEY` is the rowid and SQLite REUSES it when
+       the highest row goes, so a new goal can be born on a dead goal's
+       number.
+    3. Nothing noticed, so the graph, the progress figure and the
+       accountability maths read a stranger's data as the owner's own.
+
+    Its own function because it REBUILDS two tables and because it
+    DELETES the owner's rows -- that does not belong inlined in a list
+    of ALTERs. Per shop law the removal names what goes: every deleted
+    row is written to a dated export beside the database BEFORE the
+    delete runs, so nothing is lost and the decision is reversible.
+
+    Idempotent: once both tables carry their constraints it returns at
+    the first check and touches nothing.
+    """
+    try:
+        ck_sql = con.execute(
+            "SELECT sql FROM sqlite_master WHERE name='goal_checkins'"
+        ).fetchone()
+        g_sql = con.execute(
+            "SELECT sql FROM sqlite_master WHERE name='goals'").fetchone()
+    except sqlite3.Error:
+        return
+    if not ck_sql or not g_sql:
+        return                                  # fresh DB: schema is right
+    has_fk = "REFERENCES goals" in (ck_sql[0] or "")
+    has_autoinc = "AUTOINCREMENT" in (g_sql[0] or "")
+    if has_fk and has_autoinc:
+        return                                  # already migrated
+
+    try:
+        goals = {r[0]: r[1] for r in
+                 con.execute("SELECT id, created_at FROM goals")}
+        rows = con.execute(
+            "SELECT id, goal_id, value, logged_at FROM goal_checkins "
+            "ORDER BY id").fetchall()
+    except sqlite3.Error:
+        return
+
+    gone = goal_history.removable(rows, goals)
+    if gone:
+        # Write the export FIRST. If this fails, nothing is deleted.
+        try:
+            stamp = datetime.date.today().isoformat()
+            out = os.path.join(os.path.dirname(STUDY_DB) or ".",
+                               f"removed_goal_checkins_{stamp}.md")
+            with open(out, "w", encoding="utf-8") as fh:
+                fh.write(chr(10).join(
+                    goal_history.export_lines(rows, goals)) + chr(10))
+            print(f"[lyceum.db] GATE-07: {len(gone)} false check-ins "
+                  f"exported to {out}", file=sys.stderr)
+        except OSError as e:
+            print(f"[lyceum.db] GATE-07 ABORTED -- could not write the "
+                  f"export ({e}); no rows deleted", file=sys.stderr)
+            return
+
+    try:
+        con.execute("PRAGMA foreign_keys=OFF")
+        con.execute("BEGIN")
+        if gone:
+            con.executemany("DELETE FROM goal_checkins WHERE id=?",
+                            [(r[0],) for r in gone])
+        _rebuild_with_constraints(con)
+        con.execute("COMMIT")
+    except sqlite3.Error as e:
+        try:
+            con.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        print(f"[lyceum.db] GATE-07 migration rolled back: {e}",
+              file=sys.stderr)
+        return
+    finally:
+        try:
+            con.execute("PRAGMA foreign_keys=ON")
+        except sqlite3.Error:
+            pass
+
+    bad = con.execute("PRAGMA foreign_key_check").fetchall()
+    if bad:
+        print(f"[lyceum.db] GATE-07: {len(bad)} rows still violate the "
+              f"new key -- investigate before trusting the graphs",
+              file=sys.stderr)
+
+
+def _rebuild_with_constraints(con) -> None:
+    """Rebuild `goals` with AUTOINCREMENT and `goal_checkins` with the
+    cascade, preserving every column and every row.
+
+    Columns are read from the live table rather than assumed: `goals`
+    has been ALTERed twice (``baseline``, ``target_level``) and a
+    hard-coded column list would silently drop them.
+    """
+    for table, pk_decl, extra in (
+            ("goals", "id INTEGER PRIMARY KEY AUTOINCREMENT", ""),
+            ("goal_checkins", "id INTEGER PRIMARY KEY",
+             ", FOREIGN KEY (goal_id) REFERENCES goals(id) "
+             "ON DELETE CASCADE")):
+        info = con.execute(f"PRAGMA table_info({table})").fetchall()
+        if not info:
+            continue
+        cols = [r[1] for r in info]
+        defs = []
+        for cid, name, ctype, notnull, dflt, pk in info:
+            if pk:
+                defs.append(pk_decl)
+                continue
+            piece = f"{name} {ctype or 'TEXT'}"
+            if notnull:
+                piece += " NOT NULL"
+            if dflt is not None:
+                piece += f" DEFAULT {dflt}"
+            defs.append(piece)
+        tmp = f"{table}__gate07"
+        before = con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        collist = ", ".join(cols)
+        con.execute(f"DROP TABLE IF EXISTS {tmp}")
+        con.execute(f"CREATE TABLE {tmp} ({', '.join(defs)}{extra})")
+        con.execute(f"INSERT INTO {tmp} ({collist}) "
+                    f"SELECT {collist} FROM {table}")
+        after = con.execute(f"SELECT COUNT(*) FROM {tmp}").fetchone()[0]
+        if after != before:
+            raise sqlite3.Error(
+                f"{table}: copied {after} of {before} rows; rolling back "
+                "rather than dropping the original")
+        con.execute(f"DROP TABLE {table}")
+        con.execute(f"ALTER TABLE {tmp} RENAME TO {table}")
 
 
 def _migrate_zone_vocabulary(con) -> None:

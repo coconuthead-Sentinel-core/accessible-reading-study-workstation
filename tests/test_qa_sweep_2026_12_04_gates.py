@@ -257,5 +257,68 @@ class TheScrollContractTest(unittest.TestCase):
                          "the 720 px minimum height is missing or changed")
 
 
+class GATE07SchemaTest(unittest.TestCase):
+    """A new goal inherited a deleted goal's history. These gates guard
+    the schema that stops it -- in the DB module, not the shell."""
+
+    @staticmethod
+    def _db_source() -> str:
+        path = os.path.join(_REPO, "lyceum", "db", "study_db.py")
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_the_cascade_is_declared(self):
+        """Without it, deleting a goal leaves its check-ins behind and
+        the next goal to take that rowid adopts them."""
+        self.assertIn("ON DELETE CASCADE", self._db_source())
+        self.assertIn("REFERENCES goals(id)", self._db_source())
+
+    def test_the_pragma_that_ENFORCES_it_is_still_set_on_every_connection(self):
+        """SQLite defaults foreign_keys OFF. A declared key that is not
+        enforced is worse than none: it reads as protection in the
+        schema while the cascade silently never fires.
+
+        Parsed, not scanned -- the schema comment above the table says
+        'PRAGMA foreign_keys=ON' in prose and a text search matches it.
+        """
+        import ast as _ast
+        tree = _ast.parse(self._db_source())
+        fn = None
+        for node in _ast.walk(tree):
+            if isinstance(node, _ast.FunctionDef) and node.name == "connect":
+                fn = node
+        self.assertIsNotNone(fn, "study_db.connect() is gone")
+        pragmas = [a.value for c in _ast.walk(fn)
+                   if isinstance(c, _ast.Call)
+                   for a in c.args if isinstance(a, _ast.Constant)
+                   and isinstance(a.value, str)]
+        self.assertTrue(
+            any("foreign_keys" in p and "ON" in p.upper() for p in pragmas),
+            "connect() no longer turns foreign keys on; the cascade "
+            "stops firing and GATE-07 returns silently")
+
+    def test_rowid_reuse_is_blocked_too(self):
+        """Belt and braces. If the pragma is ever lost, AUTOINCREMENT
+        still stops a freed id reaching a new goal."""
+        self.assertIn("AUTOINCREMENT", self._db_source())
+
+    def test_the_migration_exports_before_it_deletes(self):
+        """Shop law: the removal names what goes. Order is the point --
+        a delete that runs before a failed write loses the rows."""
+        import ast as _ast
+        tree = _ast.parse(self._db_source())
+        fn = None
+        for node in _ast.walk(tree):
+            if isinstance(node, _ast.FunctionDef)                     and node.name == "_migrate_goal_checkin_integrity":
+                fn = node
+        self.assertIsNotNone(fn, "the GATE-07 migration is gone")
+        names = _calls(fn)
+        self.assertIn("goal_history.export_lines", names)
+        self.assertIn("con.executemany", names)
+        self.assertLess(names.index("goal_history.export_lines"),
+                        names.index("con.executemany"),
+                        "the export must be written BEFORE the delete")
+
+
 if __name__ == "__main__":
     unittest.main()

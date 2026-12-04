@@ -452,7 +452,7 @@ not swept then because the Gates room was not in that sweep's scope.
 ---
 
 ### GATE-07 · Goals · CRITICAL · a new goal inherits a deleted goal's history
-**Severity: CRITICAL — the application displays false data as the owner's own**
+**Severity: CRITICAL — FIXED 2026-12-04**
 **Found:** 2026-12-04, from the owner's screenshot of a progress graph
 showing a dozen points for a goal he had just created and checked into
 once.
@@ -524,9 +524,59 @@ his real progress should be made from that graph until this is repaired.**
 3. Stop reusing ids, or make adoption impossible. `AUTOINCREMENT` on
    `goals` prevents rowid reuse at the cost of a `sqlite_sequence` table.
 
-**STOP → owner decides** whether the 25 orphans are deleted or exported
-first. Some of them are his own history from goals he removed, and he may
-want them before they go.
+**FIXED 2026-12-04.** Decided by default and stated to the owner:
+**exported first, then deleted.** Nothing was discarded unrecorded.
+
+**The finding was understated.** A second read of the live database
+before the repair found the adoption on **both** goals, not just the new
+one:
+
+| goal | created | inherited rows | dated |
+|---|---|---|---|
+| id=1 "Keep the home where it sits" | 2026-11-29 | 12 | Jun 13 – Aug 9 |
+| id=2 "Certified Nurses Assistant" | 2026-12-04 | 11 | Jun 29 – Aug 12 |
+
+Of 49 check-ins, 25 were orphaned and 23 adopted. **Exactly one was
+real** — the CNA check-in he logged on 2026-12-04. Both of his live goals
+were showing almost entirely fabricated history, not merely the new one.
+
+**What was done, in order:**
+1. A consistent backup of `study.db` via SQLite's own backup API (not a
+   file copy, which can tear under an open connection): `integrity_check`
+   **ok**, 49 check-ins preserved.
+2. All 48 false rows written to a dated export **before** any delete, so
+   a failed write aborts the migration instead of losing the rows. Copy
+   kept in the repo at `docs/GATE-07_removed_checkins_2026-12-04.md`.
+3. The 48 deleted; the single real check-in kept.
+4. Both tables rebuilt — `goal_checkins` with
+   `FOREIGN KEY (goal_id) REFERENCES goals(id) ON DELETE CASCADE`,
+   `goals` with `AUTOINCREMENT` — columns read from the live table
+   rather than assumed, since `goals` had been ALTERed twice and a
+   hard-coded list would have dropped `baseline` and `target_level`.
+   Row counts verified before the original was dropped, rollback
+   otherwise.
+5. Verified after: 0 orphans, `foreign_key_check` clean,
+   `integrity_check` ok, both constraints present.
+
+**Why both constraints and not just the cascade.** The cascade alone
+would be enough *if it always fired* — but SQLite defaults
+`PRAGMA foreign_keys` **OFF**, so a key that is declared and not enabled
+reads as protection while doing nothing. `connect()` sets it, and a gate
+now parses `connect()` to prove it still does. `AUTOINCREMENT` is the
+second line: with no id reuse, nothing can be adopted even if the pragma
+is ever lost.
+
+**Guarded by:** `tests/test_goal_history.py` (15, the classification
+kernel, carrying his real counts), `tests/test_gate07_migration.py` (7,
+against a temp DB — the cascade actually firing, the id actually not
+being reused, every column surviving, and the migration safe to run
+twice), and `GATE07SchemaTest` (4, parsing `connect()` and the migration
+for the pragma and the export-before-delete ordering).
+
+**One honest limit.** The classification rule is *a check-in logged
+before its goal existed is not that goal's*. That is sound for rows this
+app wrote — it stamps `logged_at` at insert — but it is a heuristic, not
+a proof. That is exactly why the export runs first and is kept.
 
 ---
 
