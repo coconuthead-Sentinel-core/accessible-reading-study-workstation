@@ -374,7 +374,7 @@ voices greyed out with an install prompt, or simply state the fallback
 once at startup.
 
 ### GATE-05 · Goals · the goal you typed cannot be read back
-**Severity: HIGH — QA-05's twin, in a widget where QA-05's fix cannot work**
+**Severity: HIGH — FIXED 2026-12-04**
 **Found:** 2026-12-04, the owner's first real goal in the Gates room.
 
 He typed, through the Financial Gate:
@@ -429,7 +429,7 @@ changes what the Save key does.
 ---
 
 ### GATE-06 · Goals · the empty-state message is cut off mid-word
-**Severity: LOW — third instance today of the same family**
+**Severity: LOW — FIXED 2026-12-04**
 **Found:** 2026-12-04, same screenshots.
 
 The left-hand list reads:
@@ -581,7 +581,7 @@ a proof. That is exactly why the export runs first and is kept.
 ---
 
 ### GATE-08 · Goals · a target date in the wrong format is accepted and then ignored
-**Severity: HIGH — the goal becomes invisible to every accountability feature**
+**Severity: HIGH — FIXED 2026-12-04**
 **Found:** 2026-12-04.
 
 He typed `12/10/2026` into **Target date**. It was accepted without
@@ -622,7 +622,7 @@ an unparseable string silently is the one option that must go.
 ---
 
 ### GATE-09 · Goals · two date fields, two formats, one form
-**Severity: MEDIUM — the trap that produced GATE-08 and GATE-10 together**
+**Severity: MEDIUM — FIXED 2026-12-04**
 **Found:** 2026-12-04.
 
 The same panel contains:
@@ -643,7 +643,7 @@ complains.
 ---
 
 ### GATE-10 · Goals · the calendar ignores the target date you just set
-**Severity: MEDIUM — reported by the owner from the field**
+**Severity: MEDIUM — FIXED 2026-12-04**
 **Found:** 2026-12-04. His words: *"I set the date on the calendar, and
 it did not take it to the date that I set it to… By default, the app used
 today's date, the 4th, instead of moving it to the date that it was set
@@ -937,3 +937,50 @@ same Entry six more times tests the typist, not the program.
 - [ ] **Track hub** (the garage door) — never walked
 
 Recorded here so the gap does not get lost twice.
+
+---
+
+## A3 closed — the goal form, 2026-12-04
+
+Five findings, one panel, one commit.
+
+**The chain mattered more than the count.** GATE-08 was the root: a target
+date the application cannot parse cannot be *inherited* either, so GATE-10
+could not be fixed before it, and GATE-09 was the inconsistency that
+produced both. One kernel — `lyceum/dates.py` — resolved all three.
+
+**The defect was never the format. It was the silence.** A field that
+accepts what it cannot use is worse than one that refuses it, because the
+user leaves believing the work is done. The owner typed `12/10/2026`, the
+app stored it verbatim, and every accountability feature read his goal as
+*no date set* — it could not go overdue, fall behind, or be on track, and
+nothing said so. So the rule is now:
+
+> A date the user types is read generously, normalised to one stored
+> form, and **echoed back in words**. What cannot be read is refused out
+> loud, naming what was expected. Nothing is accepted and ignored.
+
+The echo is what makes generosity safe: `12/10/2026` is December 10th in
+the United States and October 12th in most of Europe. The kernel picks
+one and then *says which*, so a wrong reading is visible at the moment it
+is made rather than discovered weeks later. Checked against his own
+words — he named Thursday, and the parser reads it as **Thursday, 10
+December 2026**.
+
+**GATE-05 needed the widget replaced, not a keyword.** QA-05 was a
+`tk.Text` with `wrap=tk.NONE`; that repair cannot transfer here, because
+a `tk.Entry` is single-line and **has no `wrap` option at all**. The goal
+field is now a three-line wrapping `tk.Text`, with all six call sites
+converted off Entry syntax — `.delete(0, END)` on a Text raises, so a
+missed site would have been a crash rather than a cosmetic slip.
+
+**GATE-06 wrapped rather than shortened.** `labels.fit` would have made
+the cut honest, but an *instruction* that has been cut is still useless.
+A 70-character sentence in a 26-wide Listbox now breaks across rows.
+
+**One blind gate was found and fixed before commit.** The first GATE-10
+gate asserted `_sync_calendar_day` **existed**. Deleting its call site
+from `_load` left it defined, uncalled, and the gate still green — the
+same shape as the one blind gate caught in the previous batch. It now
+parses `_load` and requires the call. **Every fix in this block was
+verified by deliberate reintroduction; six of six now bite.**

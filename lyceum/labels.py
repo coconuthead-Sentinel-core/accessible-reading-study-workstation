@@ -98,3 +98,38 @@ def preview(body: str, width: int) -> str:
     marked.
     """
     return fit(" ".join(("" if body is None else str(body)).split()), width)
+
+def wrap(text: str, width: int) -> list:
+    """`text` broken into lines of at most `width` characters.
+
+    GATE-06. A `tk.Listbox` row cannot wrap, so a sentence longer than
+    the box simply stops: the owner's goals pane read *"No goals behind
+    the 💰 Financ"*. `fit` would make that cut honest — but an
+    INSTRUCTION that has been cut is still useless, and this sentence
+    exists to tell him what to do next. So it is broken across rows
+    instead of shortened.
+
+    Words longer than `width` are split rather than allowed to overflow,
+    because a row that overflows is the defect this prevents.
+    """
+    words = ("" if text is None else str(text)).split()
+    if width is None or width <= 0:
+        return []
+    lines, cur = [], ""
+    for word in words:
+        while len(word) > width:
+            if cur:
+                lines.append(cur)
+                cur = ""
+            lines.append(word[:width])
+            word = word[width:]
+        if not cur:
+            cur = word
+        elif len(cur) + 1 + len(word) <= width:
+            cur += " " + word
+        else:
+            lines.append(cur)
+            cur = word
+    if cur:
+        lines.append(cur)
+    return lines

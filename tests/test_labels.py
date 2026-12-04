@@ -85,6 +85,59 @@ class WidestTest(unittest.TestCase):
         self.assertEqual(labels.widest(("abc", None)), 3)
 
 
+class WrapTest(unittest.TestCase):
+    """GATE-06: the goals pane read "No goals behind the 💰 Financ"."""
+
+    def test_the_owners_clipped_sentence_now_fits_in_its_box(self):
+        msg = ("No goals behind the 💰 Financial gate yet. "
+               "Name one above, then Save.")
+        lines = labels.wrap(msg, 26)
+        for line in lines:
+            self.assertLessEqual(len(line), 26, line)
+        self.assertEqual(" ".join(lines), " ".join(msg.split()))
+
+    def test_no_line_ever_exceeds_the_width(self):
+        text = "the quick brown fox jumps over the lazy dog"
+        for width in range(1, 40):
+            with self.subTest(width=width):
+                for line in labels.wrap(text, width):
+                    self.assertLessEqual(len(line), width)
+
+    def test_nothing_is_lost_or_duplicated(self):
+        """A wrap that drops a word is worse than a cut, because the
+        sentence still reads as complete.
+
+        Compared with whitespace removed: at a width narrower than the
+        longest word the wrap must BREAK that word, so rejoining with
+        spaces cannot be the property -- every character surviving, in
+        order, is.
+        """
+        text = "Name one above, then Save."
+        want = "".join(text.split())
+        for width in range(4, 30):
+            with self.subTest(width=width):
+                got = "".join("".join(labels.wrap(text, width)).split())
+                self.assertEqual(got, want)
+
+    def test_words_are_kept_whole_whenever_they_fit(self):
+        """Breaking a word that had room is a different defect."""
+        text = "Name one above, then Save."
+        for width in (6, 10, 14, 26, 40):
+            with self.subTest(width=width):
+                self.assertEqual(" ".join(labels.wrap(text, width)),
+                                 " ".join(text.split()))
+
+    def test_a_word_longer_than_the_box_is_split_not_overflowed(self):
+        lines = labels.wrap("supercalifragilistic", 8)
+        self.assertTrue(all(len(x) <= 8 for x in lines), lines)
+        self.assertEqual("".join(lines), "supercalifragilistic")
+
+    def test_empty_and_zero_width_are_safe(self):
+        self.assertEqual(labels.wrap("", 10), [])
+        self.assertEqual(labels.wrap(None, 10), [])
+        self.assertEqual(labels.wrap("abc", 0), [])
+
+
 class CleanTitleTest(unittest.TestCase):
 
     def test_the_owners_dangling_dash_is_gone(self):

@@ -323,6 +323,7 @@ ACCENT_MIC    = "#0ea5e9"   # mic button idle (sky-blue); turns red while record
 # and the QA-20 gate re-measure the whole palette on every run.
 from lyceum import contrast as _contrast
 from lyceum import labels as _labels
+from lyceum import dates as _dates
 from lyceum import scrollfit as _scrollfit
 
 
@@ -26170,9 +26171,39 @@ class BookReader:
                      font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(6, 1))
 
         _flabel("Goal")
-        title_e = tk.Entry(form, bg=BG_INPUT, fg=FG_TEXT, insertbackground=FG_TEXT,
-                           relief=tk.FLAT, font=("Segoe UI", 11))
+        # GATE-05 (owner, 2026-12-04): he typed "My goal is to get my
+        # Certified Nurses Assistant Certification renewed. It is not
+        # current at the moment and I would like to get it renewed." and
+        # the field showed "oal is to get my Certified Nurses Assistant
+        # Certification renewed It is not current..." -- "My g" scrolled
+        # off the left edge and could not be read back. His words: "I
+        # stated my goal and now you can't read it. It's not in the box."
+        #
+        # This is QA-05 again and that fix does NOT transfer: QA-05 was
+        # a tk.Text needing wrap=tk.NONE removed. A tk.Entry is SINGLE
+        # LINE and has no `wrap` option at all, so no keyword can fix
+        # it. The widget itself is the defect, so the widget changes.
+        #
+        # Three lines, wrapping on words: long enough for a real goal,
+        # short enough that the form below it does not get pushed off.
+        title_e = tk.Text(form, bg=BG_INPUT, fg=FG_TEXT,
+                          insertbackground=FG_TEXT, relief=tk.FLAT,
+                          font=("Segoe UI", 11), height=3,
+                          wrap=tk.WORD, undo=True)
         title_e.pack(fill=tk.X, ipady=4)
+
+        def _title_text() -> str:
+            """The goal as one line, however many it was typed across."""
+            return " ".join(title_e.get("1.0", tk.END).split())
+
+        def _set_title(value: str) -> None:
+            title_e.delete("1.0", tk.END)
+            if value:
+                title_e.insert("1.0", value)
+
+        # A title is one line of meaning even when it wraps across
+        # three, so Return leaves the field rather than growing it.
+        title_e.bind("<Return>", lambda _e: (title_e.tk_focusNext().focus_set(), "break")[1])
 
         meta = tk.Frame(form, bg=BG_DARK)
         meta.pack(fill=tk.X, pady=(6, 0))
@@ -26214,6 +26245,31 @@ class BookReader:
         target_e = tk.Entry(meta, bg=BG_INPUT, fg=FG_TEXT, insertbackground=FG_TEXT,
                             relief=tk.FLAT, font=("Segoe UI", 10), width=12)
         target_e.pack(side=tk.LEFT, padx=(6, 14))
+        # GATE-08/09: the field took any text in SILENCE while the
+        # calendar field two rows down refused anything but ISO with a
+        # modal error. Two date fields, two formats, one form. The
+        # defect is not the format -- it is that a field which accepts
+        # what it cannot use lets the user leave believing the work is
+        # done. So: read generously, then SAY what was understood.
+        target_echo = tk.Label(meta, text="", bg=BG_DARK, fg=FG_MUTED,
+                               font=("Segoe UI", 9))
+        target_echo.pack(side=tk.LEFT, padx=(0, 10))
+
+        def _echo_target(*_a):
+            msg = _dates.explain(target_e.get())
+            typed_target = target_e.get()
+            unreadable = bool(typed_target.strip()) and not _dates.parse(
+                typed_target)
+            target_echo.configure(
+                text=msg,
+                fg=ACCENT_AMBER if unreadable else FG_MUTED)
+        target_e.bind("<KeyRelease>", _echo_target)
+        target_e.bind("<FocusOut>", _echo_target)
+        # GATE-10: editing the target date moves the calendar with it.
+        # Bound late -- _sync_calendar_day is defined further down, so
+        # this resolves at event time rather than at build time.
+        target_e.bind("<FocusOut>",
+                      lambda _e: _sync_calendar_day(), add="+")
         tk.Label(meta, text="Status", bg=BG_DARK, fg=FG_TEXT,
                  font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
         status_var = tk.StringVar(value="active")
@@ -26389,15 +26445,15 @@ class BookReader:
             if isinstance(w, tk.Text) and w.get("1.0", tk.END).strip():
                 self._review_read_widget(w); return
             # Goal title is an Entry → speak it aloud (no highlight, but it reads).
-            if w is title_e and title_e.get().strip():
-                self._speak_word(title_e.get().strip()); return
+            if w is title_e and _title_text():
+                self._speak_word(_title_text()); return
             # Otherwise read the first field that actually has text.
             t = next((t for t in _goal_text_fields
                       if t.get("1.0", tk.END).strip()), None)
             if t is not None:
                 self._review_read_widget(t); return
-            if title_e.get().strip():
-                self._speak_word(title_e.get().strip()); return
+            if _title_text():
+                self._speak_word(_title_text()); return
             self.set_status("Nothing to read yet — type or dictate some text first.")
 
         # (Goals 🎤 Voice + Mic accuracy mode removed — microphone
@@ -26413,19 +26469,51 @@ class BookReader:
         day_e.insert(0, date.today().strftime("%Y-%m-%d"))
         day_e.pack(side=tk.LEFT, padx=(6, 6))
 
+        def _sync_calendar_day(*_a):
+            """Point the calendar field at the goal's target date.
+
+            GATE-10. The goal's date is in the same form, on screen, two
+            rows up, and this field never read it -- so the owner set
+            Thu 12-10 and his step landed on Fri 12-04. Falls back to
+            today when the goal has no readable date, and never
+            overwrites a date the user typed here themselves.
+            """
+            if day_e.get().strip() and getattr(day_e, "_user_typed", False):
+                return
+            want = (_dates.normalise(target_e.get())
+                    or date.today().strftime("%Y-%m-%d"))
+            if day_e.get().strip() != want:
+                day_e.delete(0, tk.END)
+                day_e.insert(0, want)
+
+        def _mark_day_typed(_e=None):
+            day_e._user_typed = True
+        day_e.bind("<KeyRelease>", _mark_day_typed)
+
         def _add_to_calendar():
             steps = [ln.strip() for ln in
                      action_t.get("1.0", tk.END).splitlines() if ln.strip()]
             if not steps:
                 self.set_status("Add a plan-of-action step first.")
                 return
-            dstr = day_e.get().strip() or date.today().strftime("%Y-%m-%d")
-            try:
-                datetime.strptime(dstr, "%Y-%m-%d")
-            except ValueError:
-                messagebox.showerror("Bad date", "Use the format YYYY-MM-DD.")
+            # GATE-10: the owner set a target date of Thu 12-10 and his
+            # step landed on Fri 12-04, because this field was prefilled
+            # with today and never looked at the goal -- whose target
+            # date is in the same form, on screen, two rows up. Same
+            # class as the back room's dominant finding: the app holds
+            # the answer and does not use it.
+            typed = day_e.get().strip()
+            dstr = (_dates.normalise(typed) if typed
+                    else _dates.normalise(target_e.get())
+                    or date.today().strftime("%Y-%m-%d"))
+            if not dstr:
+                # GATE-09: was `messagebox.showerror("Bad date", "Use the
+                # format YYYY-MM-DD.")`. Telling the user they are wrong
+                # without telling them how to be right is half a message.
+                messagebox.showerror(
+                    "Date not recognised", _dates.explain(typed))
                 return
-            gt = title_e.get().strip() or "Goal"
+            gt = _title_text() or "Goal"
             task = f"🎯 {gt}: {steps[0]}"
             try:
                 # QA-18: was a bare INSERT. This path is easy to repeat --
@@ -26488,12 +26576,20 @@ class BookReader:
                     pass
             if not rows:
                 # An empty box is a mystery; a sentence is not.
-                lb.insert(tk.END, _goals.empty_state_line(
-                    self._zz_area_label(area) if area else None))
-                try:
-                    lb.itemconfig(0, foreground=FG_MUTED)
-                except tk.TclError:
-                    pass
+                # GATE-06: the sentence is ~70 characters and this
+                # Listbox is 26 wide, so it read "No goals behind the
+                # 💰 Financ" -- clipped mid-word. A Listbox row cannot
+                # wrap and a cut INSTRUCTION is useless, so it is broken
+                # across rows rather than shortened.
+                msg = _goals.empty_state_line(
+                    self._zz_area_label(area) if area else None)
+                for i, line in enumerate(
+                        _labels.wrap(msg, int(lb.cget("width")) or 26)):
+                    lb.insert(tk.END, line)
+                    try:
+                        lb.itemconfig(i, foreground=FG_MUTED)
+                    except tk.TclError:
+                        pass
             goals_showing_var.set(
                 "Showing: " + (self._zz_area_label(area) if area
                                else "every area"))
@@ -26518,9 +26614,14 @@ class BookReader:
             (gtitle, area, why, obst, skills, people, action, target,
              prog, status, baseline, target_level) = r[0]
             state["id"] = gid
-            title_e.delete(0, tk.END); title_e.insert(0, gtitle or "")
+            _set_title(gtitle or "")
             area_var.set(self._zz_area_label(area))
             target_e.delete(0, tk.END); target_e.insert(0, target or "")
+            # GATE-10: the calendar field was prefilled with today and
+            # never changed, so loading a goal dated the 10th still
+            # filed its step on the 4th. It follows the goal now; the
+            # user can still type over it.
+            _sync_calendar_day()
             status_var.set(status or "active")
             progress_s.set(int(prog or 0))
             baseline_s.set(int(baseline) if baseline else 1)
@@ -26538,7 +26639,7 @@ class BookReader:
 
         def _clear_form():
             state["id"] = None
-            title_e.delete(0, tk.END)
+            _set_title("")
             area_var.set(self._WHEEL_AREAS[0][1])
             target_e.delete(0, tk.END)
             status_var.set("active")
@@ -26581,7 +26682,7 @@ class BookReader:
         self._zz_enter_goals_room = _enter_goals_room
 
         def _save_goal():
-            gtitle = title_e.get().strip()
+            gtitle = _title_text()
             if not gtitle:
                 self.set_status("Give the goal a title first.")
                 return
@@ -26595,7 +26696,13 @@ class BookReader:
                 skills_t.get("1.0", tk.END).strip(),
                 people_t.get("1.0", tk.END).strip(),
                 action_t.get("1.0", tk.END).strip(),
-                target_e.get().strip(),
+                # GATE-08: was `target_e.get().strip()`, stored verbatim.
+                # The owner typed 12/10/2026; every accountability
+                # feature parses ISO, so his goal read as NO DATE SET --
+                # it could not go overdue, fall behind or be on track,
+                # and nothing said so. Normalise here, at the one place
+                # the value enters the database.
+                _dates.normalise(target_e.get()),
                 int(progress_s.get()),
                 status_var.get(),
                 int(baseline_s.get()),

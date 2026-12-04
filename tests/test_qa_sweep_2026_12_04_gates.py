@@ -320,5 +320,150 @@ class GATE07SchemaTest(unittest.TestCase):
                         "the export must be written BEFORE the delete")
 
 
+class GoalFormTest(unittest.TestCase):
+    """GATE-05, 06, 08, 09, 10 -- five findings, one panel."""
+
+    @staticmethod
+    def _goal_panel():
+        fn = _function("_build_goals_panel")
+        assert fn is not None, "_build_goals_panel is gone"
+        return fn
+
+    # ---- GATE-05: the goal you typed could not be read back ----------
+    def test_the_goal_field_is_a_wrapping_text_not_an_entry(self):
+        """A tk.Entry is single-line and has NO `wrap` option, so the
+        QA-05 repair (removing wrap=tk.NONE) cannot transfer here. The
+        widget itself was the defect."""
+        fn = self._goal_panel()
+        for node in ast.walk(fn):
+            if not (isinstance(node, ast.Assign) and isinstance(
+                    node.value, ast.Call)):
+                continue
+            names = [t.id for t in node.targets if isinstance(t, ast.Name)]
+            if "title_e" not in names:
+                continue
+            call = node.value
+            self.assertEqual(
+                getattr(call.func, "attr", None), "Text",
+                "the goal field is a tk.Entry again -- a long goal "
+                "scrolls off the left edge and cannot be read back")
+            kw = {k.arg: k.value for k in call.keywords}
+            self.assertIn("wrap", kw, "the goal field must wrap")
+            self.assertEqual(getattr(kw["wrap"], "attr", None), "WORD")
+            return
+        self.fail("title_e is not assigned in _build_goals_panel")
+
+    def test_nothing_still_treats_the_goal_field_as_an_entry(self):
+        """`.get()` on a Text needs an index; `.delete(0, END)` raises.
+        A missed call site is a crash, not a cosmetic slip."""
+        fn = self._goal_panel()
+        for node in ast.walk(fn):
+            if not (isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "title_e"):
+                continue
+            if node.func.attr in ("delete", "insert"):
+                first = node.args[0] if node.args else None
+                self.assertFalse(
+                    isinstance(first, ast.Constant)
+                    and first.value == 0,
+                    f"title_e.{node.func.attr}(0, …) is Entry syntax")
+            if node.func.attr == "get":
+                self.assertTrue(
+                    node.args,
+                    "title_e.get() with no index is Entry syntax")
+
+    # ---- GATE-08/09/10: the dates --------------------------------------
+    def test_the_target_date_is_normalised_before_it_is_stored(self):
+        """He typed 12/10/2026, it was stored verbatim, and every
+        accountability feature read it as NO DATE SET."""
+        fn = self._goal_panel()
+        self.assertIn("_dates.normalise", _calls(fn))
+        # Look at the `fields` tuple that goes to the database, not at
+        # every mention of target_e: reading it to decide whether the
+        # box is EMPTY is legitimate and must not be flagged.
+        checked = False
+        for node in ast.walk(fn):
+            if not (isinstance(node, ast.Assign)
+                    and any(getattr(t, "id", "") == "fields"
+                            for t in node.targets)
+                    and isinstance(node.value, ast.Tuple)):
+                continue
+            checked = True
+            dumped = [ast.dump(e) for e in node.value.elts]
+            target_elts = [d for d in dumped if "target_e" in d]
+            self.assertTrue(target_elts,
+                            "the target date is no longer saved at all")
+            for d in target_elts:
+                self.assertIn(
+                    "normalise", d,
+                    "the target date is stored RAW again -- he typed "
+                    "12/10/2026 and every accountability feature read "
+                    "it as NO DATE SET")
+        self.assertTrue(checked, "the goal save tuple could not be found")
+
+    def test_what_the_user_typed_is_echoed_back(self):
+        """The echo is what makes a generous parser safe: 12/10/2026 is
+        December 10th in the US and October 12th in Europe."""
+        fn = self._goal_panel()
+        self.assertIn("_dates.explain", _calls(fn))
+
+    def test_the_calendar_field_follows_the_goals_target_date(self):
+        """It was prefilled with today and never read the goal, so a
+        goal dated the 10th filed its step on the 4th."""
+        fn = _function("_sync_calendar_day")
+        self.assertIsNotNone(
+            fn, "_sync_calendar_day is gone -- the calendar is back on "
+                "today regardless of the goal")
+        self.assertIn("_dates.normalise", _calls(fn))
+
+        # Existing is not enough. The first version of this gate passed
+        # with the helper DEFINED and never CALLED -- found only by
+        # deleting the call on purpose. A helper nothing invokes is
+        # exactly the shape the previous batch's one blind gate had.
+        loader = None
+        for node in ast.walk(self._goal_panel()):
+            if isinstance(node, ast.FunctionDef) and node.name == "_load":
+                loader = node
+        self.assertIsNotNone(loader, "the goal _load function is gone")
+        self.assertIn(
+            "_sync_calendar_day", _calls(loader),
+            "loading a goal no longer moves the calendar to its target "
+            "date -- a goal dated the 10th files its step on today")
+
+    def test_the_bad_date_dialog_says_what_was_expected(self):
+        """'Use the format YYYY-MM-DD' told him he was wrong without
+        telling him how to be right, and contradicted the field two rows
+        up that accepted anything."""
+        fn = self._goal_panel()
+        found = False
+        for node in ast.walk(fn):
+            if not (isinstance(node, ast.Call)
+                    and getattr(node.func, "attr", "") == "showerror"):
+                continue
+            dumped = ast.dump(node)
+            # Only the DATE refusal. The panel has other dialogs and
+            # they are not this gate's business.
+            if "date" not in dumped.lower():
+                continue
+            found = True
+            self.assertIn(
+                "explain", dumped,
+                "the date refusal must name what was expected. "
+                "'Use the format YYYY-MM-DD' told him he was wrong "
+                "without telling him how to be right, and contradicted "
+                "the field two rows up that accepted anything")
+        self.assertTrue(found, "the date refusal dialog has disappeared")
+
+    # ---- GATE-06: the clipped instruction ------------------------------
+    def test_the_empty_state_message_is_wrapped_not_clipped(self):
+        """A 70-character sentence in a 26-wide Listbox read 'No goals
+        behind the 💰 Financ'. A cut INSTRUCTION is useless, so it wraps
+        rather than being shortened."""
+        fn = self._goal_panel()
+        self.assertIn("_labels.wrap", _calls(fn))
+
+
 if __name__ == "__main__":
     unittest.main()
