@@ -1568,20 +1568,35 @@ class BookReader:
         # here, so A−/A+ read as dead "empty plugs". Styled as white/black sign
         # plates via a raised border. Together they are ONE toggle: the
         # last-pressed is white, the other black.
+        # GATE-03 (owner, 2026-12-04): "there's a minus sign, but
+        # there's no plus sign." A+ WAS drawn -- at the far LEFT of row
+        # 2, while A− ended row 1 at the far right. Registered as two
+        # separate flow items, the wrap was free to put a row boundary
+        # and the full width of the bar between two halves of one
+        # control, and the only user of this application looked at the
+        # bar and concluded a control did not exist.
+        #
+        # They go in one sub-frame added as a SINGLE flow item, so the
+        # wrap moves them together or not at all. Nothing else on the
+        # bar changes position: reordering a toolbar the owner has
+        # learned by position has its own cost, and this finding is
+        # about the PAIR, not the layout.
+        _font_pair = tk.Frame(body, bg=body.cget("bg"))
         dec_btn = tk.Button(
-            body, text="A−",
+            _font_pair, text="A−",
             command=lambda: (self._study_font_step(-1),
                              self._ftb_set_font_toggle("dec")),
             font=("Segoe UI", 13, "bold"), relief=tk.RAISED, bd=3,
             padx=9, pady=1, cursor="hand2", takefocus=0, borderwidth=3)
-        body.add(dec_btn)
+        dec_btn.pack(side=tk.LEFT)
         inc_btn = tk.Button(
-            body, text="A+",
+            _font_pair, text="A+",
             command=lambda: (self._study_font_step(+1),
                              self._ftb_set_font_toggle("inc")),
             font=("Segoe UI", 13, "bold"), relief=tk.RAISED, bd=3,
             padx=9, pady=1, cursor="hand2", takefocus=0, borderwidth=3)
-        body.add(inc_btn)
+        inc_btn.pack(side=tk.LEFT)
+        body.add(_font_pair)
         self._ftb_dec_btn = dec_btn
         self._ftb_inc_btn = inc_btn
         self._ftb_set_font_toggle(getattr(self, "_ftb_font_active", "dec"))
@@ -26812,8 +26827,21 @@ class BookReader:
                     # the Do-Now quadrant as a sourced bullet. Nothing
                     # re-typed. Editing an old goal still stays put.
                     from lyceum.flow_carry import next_action
+                    from lyceum import flow_carry as _carry_rules
                     carry, used_step = next_action(
                         gtitle, action_t.get("1.0", tk.END))
+                    # GATE-11: this used to file EVERY goal under "do".
+                    # Eisenhower's second quadrant is Important + Not
+                    # Urgent -> Schedule, and a goal dated days out is
+                    # exactly that. It matters because his Do Now box is
+                    # real -- rent, the oil cap, the lot-rent plan -- and
+                    # a goal due next week sitting beside those dilutes
+                    # the one box whose value depends on everything in it
+                    # being genuinely today.
+                    _today_iso = date.today().strftime("%Y-%m-%d")
+                    _target_iso = _dates.normalise(target_e.get())
+                    _quadrant = _carry_rules.quadrant_for(_target_iso,
+                                                          _today_iso)
                     try:
                         self.open_study_workspace()
                         self._show_study_tab("matrix")
@@ -26826,7 +26854,7 @@ class BookReader:
                                f"🎯 {area_var.get()}")
                         try:
                             landed = self.add_text_to_matrix_quadrant(
-                                "do", carry, source_label=src)
+                                _quadrant, carry, source_label=src)
                         except Exception:
                             landed = False
                     # §12 Phase C (owner's order, 2026-07-27): the carry
@@ -26838,7 +26866,13 @@ class BookReader:
                         from lyceum.flow_carry import planner_task_title
                         ptitle = planner_task_title(carry, gtitle,
                                                     used_step)
-                        today = date.today().strftime("%Y-%m-%d")
+                        # GATE-10's sibling: this was hard-coded to
+                        # today while the goal's target date sat in the
+                        # same form, so a goal due on the 10th put its
+                        # first step on the 4th and the 10th stayed
+                        # empty -- both confirmed in his screenshots.
+                        today = _carry_rules.carry_day(_target_iso,
+                                                       _today_iso)
                         try:
                             # QA-18: this was the ONLY guarded insert of
                             # six. Its check now lives in

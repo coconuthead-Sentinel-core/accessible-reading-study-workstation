@@ -131,3 +131,59 @@ class TheStoredFormTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EisenhowerRoutingTest(unittest.TestCase):
+    """GATE-11: every goal was filed under Do Now regardless of date."""
+
+    def setUp(self):
+        from lyceum import flow_carry
+        self.fc = flow_carry
+
+    def test_a_future_goal_is_SCHEDULED_not_filed_under_do_now(self):
+        """His case exactly: a goal dated the 10th, logged on the 4th.
+        Eisenhower's second quadrant is Important + Not Urgent."""
+        self.assertEqual(
+            self.fc.quadrant_for("2026-12-10", "2026-12-04"),
+            self.fc.SCHEDULE)
+
+    def test_a_goal_due_TODAY_is_do_now(self):
+        self.assertEqual(
+            self.fc.quadrant_for("2026-12-04", "2026-12-04"), self.fc.DO)
+
+    def test_an_OVERDUE_goal_is_do_now(self):
+        self.assertEqual(
+            self.fc.quadrant_for("2026-12-01", "2026-12-04"), self.fc.DO)
+
+    def test_an_undated_goal_is_do_now_not_hidden_in_schedule(self):
+        """A date with no deadline attached is not evidence that
+        something can wait; filing it under Schedule would hide it."""
+        for target in ("", None, "   "):
+            with self.subTest(target=target):
+                self.assertEqual(
+                    self.fc.quadrant_for(target, "2026-12-04"), self.fc.DO)
+
+    def test_an_unreadable_target_does_not_guess_a_routing(self):
+        """Guessing from text the app could not read is how GATE-08 did
+        its damage."""
+        for bad in ("12/10/2026", "soon", "rubbish", "2026-12"):
+            with self.subTest(target=bad):
+                self.assertEqual(
+                    self.fc.quadrant_for(bad, "2026-12-04"), self.fc.DO)
+
+    def test_the_planner_day_follows_the_target_date(self):
+        """GATE-10's sibling: his step landed on Fri 12-04 while Thu
+        12-10 sat empty."""
+        self.assertEqual(
+            self.fc.carry_day("2026-12-10", "2026-12-04"), "2026-12-10")
+
+    def test_the_planner_day_falls_back_to_today(self):
+        for target in ("", None, "2026-12-01", "2026-12-04", "nonsense"):
+            with self.subTest(target=target):
+                self.assertEqual(
+                    self.fc.carry_day(target, "2026-12-04"), "2026-12-04")
+
+    def test_an_iso_timestamp_does_not_break_the_comparison(self):
+        self.assertEqual(
+            self.fc.quadrant_for("2026-12-10T09:00:00", "2026-12-04"),
+            self.fc.SCHEDULE)

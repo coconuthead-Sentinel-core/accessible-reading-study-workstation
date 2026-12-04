@@ -605,5 +605,69 @@ class GATE0102QuestLineTest(unittest.TestCase):
         self.assertIn("_wheel.is_level", _calls(fn))
 
 
+class GATE0311Test(unittest.TestCase):
+    """A6: the split toolbar pair, and the matrix routing."""
+
+    def test_the_font_pair_is_ONE_flow_item(self):
+        """GATE-03. A+ was drawn -- at the far LEFT of row 2, while A−
+        ended row 1 at the far right. Registered as two separate flow
+        items, the wrap could put a row boundary and the full width of
+        the bar between two halves of one control, and the only user of
+        this application concluded a control did not exist.
+        """
+        src = open(_APP, encoding="utf-8").read()
+        tree = ast.parse(src)
+        # Neither button may be handed to body.add() on its own.
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call)
+                    and getattr(node.func, "attr", "") == "add"
+                    and getattr(getattr(node.func, "value", None), "id", "")
+                    == "body"):
+                continue
+            for arg in node.args:
+                self.assertNotIn(
+                    getattr(arg, "id", ""), ("dec_btn", "inc_btn"),
+                    "A− / A+ are registered as separate flow items "
+                    "again -- the wrap can split the pair across rows")
+
+    def test_both_buttons_share_one_parent(self):
+        src = open(_APP, encoding="utf-8").read()
+        for node in ast.walk(ast.parse(src)):
+            if not (isinstance(node, ast.Assign) and isinstance(
+                    node.value, ast.Call)):
+                continue
+            names = [t.id for t in node.targets if isinstance(t, ast.Name)]
+            if not set(names) & {"dec_btn", "inc_btn"}:
+                continue
+            first = node.value.args[0] if node.value.args else None
+            self.assertEqual(
+                getattr(first, "id", ""), "_font_pair",
+                f"{names} is no longer built inside the pair frame")
+
+    def test_the_matrix_quadrant_is_DECIDED_not_hard_coded(self):
+        """GATE-11. Every goal was filed under 'do' regardless of its
+        date. His Do Now box holds rent and the oil cap; a goal due next
+        week beside those dilutes the one box whose value depends on
+        everything in it being genuinely today."""
+        for node in ast.walk(_tree()):
+            if not (isinstance(node, ast.Call)
+                    and getattr(node.func, "attr", "")
+                    == "add_text_to_matrix_quadrant"):
+                continue
+            first = node.args[0] if node.args else None
+            self.assertFalse(
+                isinstance(first, ast.Constant) and first.value == "do",
+                "the matrix quadrant is hard-coded to 'do' again -- "
+                "Eisenhower's second quadrant is Important + Not "
+                "Urgent -> Schedule")
+
+    def test_the_planner_day_is_not_hard_coded_to_today(self):
+        """GATE-10's sibling: the step landed on Fri 12-04 while Thu
+        12-10, the date he set, sat empty."""
+        panel = _function("_build_goals_panel")
+        self.assertIsNotNone(panel)
+        self.assertIn("_carry_rules.carry_day", _calls(panel))
+
+
 if __name__ == "__main__":
     unittest.main()

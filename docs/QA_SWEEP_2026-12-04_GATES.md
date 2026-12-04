@@ -273,7 +273,7 @@ forces one colour, so the fix is structural rather than a colour swap.
 
 
 ### GATE-03 · Toolbar · A− and A+ are a pair split across a row break
-**Severity: LOW-MEDIUM — discoverability, reported by the owner as absence**
+**Severity: LOW-MEDIUM — FIXED 2026-12-04**
 **Found:** 2026-12-04, owner's screenshot of the docked toolbar.
 
 His words: *"there's a minus sign, but there's no plus sign."*
@@ -862,7 +862,7 @@ deliberate reintroduction of all three forms of the defect.
 ---
 
 ### GATE-11 · Matrix · a check-in files to Do Now regardless of its date
-**Severity: design question raised by the owner — logged, not graded**
+**Severity: design question raised by the owner — FIXED 2026-12-04**
 **Found:** 2026-12-04. His words: *"When you click log check-in, it puts
 it in the Do Now on the Eisenhower matrix… Would it be better to put it
 in the scheduled area? If you change the date for a future date, would it
@@ -1097,3 +1097,42 @@ be built **inside a loop over the shortlist**. Separately, the first
 version of these gates failed on clean source because eight functions in
 the shell are named `_recompute` and it had grabbed an unrelated one —
 now scoped to `_build_wheel_panel`.
+
+---
+
+## A6 — GATE-03 and GATE-11, 2026-12-04
+
+**GATE-03 needed no reordering.** A− and A+ now live in one sub-frame
+registered as a **single flow item**, so the wrap moves them together or
+not at all. Every other control keeps its position: reordering a toolbar
+the owner has learned by position has its own cost, and this finding was
+about the *pair*, not the layout.
+
+**GATE-11 decided by default: future → Schedule, today or overdue → Do
+Now.** His question was *"that may be a little bit nitpicky"* — it was
+not. Eisenhower's second quadrant is *Important, Not Urgent → Schedule*,
+and a goal dated six days out is that by construction.
+
+It matters more than an ordinary mislabel because **his Do Now box is
+real**: it holds rent, the oil cap and the lot-rent plan. A goal with a
+target a week away sitting beside those dilutes the one box whose entire
+value depends on everything in it being genuinely today.
+
+Two deliberate choices inside that rule:
+
+- an **undated** goal goes to **Do Now**, not Schedule. A goal with no
+  deadline attached is not evidence that it can wait, and filing it under
+  Schedule would hide it.
+- an **unparseable** target also goes to Do Now. Guessing a routing from
+  text the application could not read is precisely how GATE-08 did its
+  damage.
+
+**A fourth date defect was found and fixed here**, unreported, in the
+line below the quadrant: the planner insert was hard-coded to `today`
+while the goal's own target date sat in the same form. Same mechanism as
+GATE-10, a different control. `carry_day()` now sends the step to the
+goal's date when that date is in the future.
+
+---
+
+# The batch is closed — 13 findings, 2026-12-04

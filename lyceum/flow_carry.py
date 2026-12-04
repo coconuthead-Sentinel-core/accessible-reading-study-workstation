@@ -88,3 +88,64 @@ def is_duplicate_task(existing_titles, candidate: str) -> bool:
         return True
     return any(" ".join((t or "").lower().split()) == key
                for t in existing_titles)
+
+# ── Eisenhower routing — GATE-11 ────────────────────────────────────────
+#
+# The owner, 2026-12-04: *"When you click log check-in, it puts it in the
+# Do Now on the Eisenhower matrix… Would it be better to put it in the
+# scheduled area? If you change the date for a future date, would it need
+# to go to the schedule section? That may be a little bit nitpicky."*
+#
+# It is not nitpicky, it is the textbook definition. Eisenhower's second
+# quadrant is *Important, Not Urgent → Schedule*, and a goal dated six
+# days out is important and not urgent by construction.
+#
+# This matters more than an ordinary mislabel because his Do Now box is
+# REAL: it holds rent, the oil cap and the lot-rent plan. A goal with a
+# target a week away sitting beside those dilutes the one box whose
+# entire value depends on everything in it being genuinely today.
+
+#: The quadrant keys this shell uses. Renamed `eliminate` -> `later` on
+#: 2026-12-03 (e5450c6), so these are settled vocabulary.
+DO, SCHEDULE = "do", "schedule"
+
+
+def quadrant_for(target_date: str, today: str) -> str:
+    """`DO` or `SCHEDULE` for a goal with this target date.
+
+    Today, overdue, or no date at all -> **Do Now**. A date with no
+    deadline attached is not evidence that something can wait, and
+    filing an undated goal under Schedule would hide it.
+
+    A date in the future -> **Schedule**. That is Eisenhower's own
+    second quadrant, and it keeps Do Now meaning today.
+
+    Both arguments are ISO (`YYYY-MM-DD`). An unparseable target is
+    treated as no date, because guessing a routing from text the app
+    could not read is how GATE-08 did its damage.
+    """
+    if not target_date or not today:
+        return DO
+    try:
+        target = str(target_date).strip()[:10]
+        now = str(today).strip()[:10]
+    except (TypeError, AttributeError):
+        return DO
+    if len(target) != 10 or len(now) != 10:
+        return DO
+    # ISO dates compare correctly as strings, which is the whole reason
+    # the app stores them this way.
+    return SCHEDULE if target > now else DO
+
+
+def carry_day(target_date: str, today: str) -> str:
+    """The day the carried step should land on the planner.
+
+    GATE-10's sibling. The planner insert was hard-coded to today while
+    the goal's own target date sat in the same form -- so a goal due on
+    the 10th put its first step on the 4th, and the 10th stayed empty.
+    """
+    target = (str(target_date).strip()[:10] if target_date else "")
+    if len(target) == 10 and today and target > str(today).strip()[:10]:
+        return target
+    return today
