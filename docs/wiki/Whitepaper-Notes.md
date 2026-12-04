@@ -752,3 +752,29 @@
   record where it finished is the human instance of exactly that, and it
   was fixed the same way — by making the program (here, a checklist) say
   it rather than relying on anyone to remember.
+
+## 2026-12-04 — the Gates sweep fix batch
+
+A second QA sweep of a different area produced thirteen findings, of
+which **three were never reachable by walking the application**. They
+were found by static analysis against the source and by re-reading the
+live database — and two of those three sat in an area that a *completed*
+sweep had already passed as sound.
+
+This is the paper's strongest available argument that **manual
+acceptance testing measures coverage of the walk, not coverage of the
+defect**. The concrete case: a contract gate written while repairing one
+clipped panel found the identical defect in five more within seconds,
+because it searched for the defect's *signature* rather than counting
+instances. No amount of additional walking would have found them; nothing
+in those panels had ever been scrolled past the threshold that triggers
+it.
+
+Second usable result: **four regression gates were written that passed
+while their defect was absent from the code.** Each was caught only by
+deliberately reintroducing the defect and watching the gate stay green.
+One was a text scan that matched the fix's own explanatory comment —
+inside the very file whose docstring warns against text scans. A test
+suite's green is a claim about the tests, not about the code, until the
+tests have been shown to fail on purpose.
+

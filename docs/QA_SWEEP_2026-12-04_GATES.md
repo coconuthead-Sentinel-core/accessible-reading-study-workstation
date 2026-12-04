@@ -1136,3 +1136,67 @@ goal's date when that date is in the future.
 ---
 
 # The batch is closed — 13 findings, 2026-12-04
+
+**Closed 2026-12-04.** Thirteen findings logged, **twelve fixed**, one
+half-fixed and waiting on the owner. Six blocks, six commits, each one
+green before the next began.
+
+| | findings | commit |
+|---|---|---|
+| A1 | GATE-12, 13 | `3d00ba4` |
+| A2 | GATE-07 | `9ca0a9d` |
+| A3 | GATE-05, 06, 08, 09, 10 | `1d915ab` |
+| A4 | GATE-04 (code half) | `2a7e7be` |
+| A5 | GATE-01, 02 | `d2d0914` |
+| A6 | GATE-03, 11 | `70f3420` |
+
+Suite **806 → 946 passed**, skips **15 throughout**, no regressions.
+
+## What this sweep actually established
+
+**One defect class dominated, again, and it is not a UI problem.** Of
+thirteen findings, eight are the application *knowing something and not
+saying it*: the clipped gates, the silent voices, the date accepted and
+ignored, the calendar that never read the goal two rows up, the goal
+inheriting a dead goal's history. The shop's existing law — *a silent
+decline is a defect* — covers all of them, and the app kept breaking it
+in new rooms.
+
+**Three findings were never walked.** GATE-13 (five more clipped panels),
+the fourth date defect in the planner insert, and the second adoption on
+goal id=1 were all found by **static analysis or by re-reading the
+database**, not by anyone using the app. Two of the three were in a room
+a completed sweep had already passed.
+
+**So the headline from the December 2–3 sweep is wrong, and should be
+retired.** It read: *1 code defect in 25; the logic layer held across
+twelve areas; the presentation layer did not.* GATE-07 was a schema
+defect and GATE-13 was in all five of that room's panels. The honest
+restatement:
+
+> A sweep is evidence about what was **walked**. It is not evidence
+> about what is **there**. Every cross-cutting sweep should therefore end
+> with a contract gate that looks for the defect's signature across the
+> whole file — the one written during A1 found five more instances
+> within seconds.
+
+**Four blind gates were caught by deliberate reintroduction** — three in
+this batch plus the scoping error where eight functions share the name
+`_recompute`. Each would have shipped green while its defect returned.
+One of them was a text scan, caught **inside the file whose docstring
+warns against text scans**. The practice is not optional; it is the only
+thing that found them.
+
+## What still needs the owner
+
+1. **GATE-04 assets.** `scripts/install_tts.ps1` downloads from
+   `github.com` and `huggingface.co`. Not run — downloading is his call.
+   And the script restores **one** voice where he remembers two; which
+   two were originally installed is a fact only he has.
+2. **The tie rule (GATE-01)** was decided by default: lowest three, plus
+   anything tied with the third. Overrulable.
+3. **The sweep itself is unfinished.** Family, Career, Mental,
+   Spiritual, Physical and Social were never walked — GATE-12 blocked
+   the board before they could be. The Wheel's progress/trend section,
+   Review, and the Track hub are also still unwalked, and
+   `_goals_mic_btn` has never been exercised in either sweep.
