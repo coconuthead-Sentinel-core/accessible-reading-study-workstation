@@ -323,6 +323,7 @@ ACCENT_MIC    = "#0ea5e9"   # mic button idle (sky-blue); turns red while record
 # and the QA-20 gate re-measure the whole palette on every run.
 from lyceum import contrast as _contrast
 from lyceum import labels as _labels
+from lyceum import scrollfit as _scrollfit
 
 
 def _ink(background: str) -> str:
@@ -724,27 +725,89 @@ class BookReader:
             (0, 0), window=dash, anchor="nw",
         )
 
+        # GATE-12 (owner's report 2026-12-04, Gates sweep): the City
+        # Gates board clipped its lower gates — Career and Social could
+        # not be seen OR operated, and dragging the scrollbar to the
+        # bottom did not reveal them. The scrollbar was not broken; the
+        # SCROLLREGION was, and the bar was faithfully reporting it.
+        #
+        # The old code pinned an explicit height on the canvas window
+        # item on EVERY canvas <Configure>. Fired while the dashboard
+        # was still short, it pinned the viewport height — and a frame
+        # with an explicit height can no longer grow to its children.
+        # So when the gates panel filled in, `dash` did not resize, its
+        # <Configure> never fired, and the scrollregion was never
+        # refreshed. Reproduced headlessly: content needing 955 px with
+        # a region reaching 598 — 357 px unreachable at full scroll.
+        #
+        # Two things fix it, and BOTH are needed:
+        #   1. height=0 when the content is the taller one. Zero means
+        #      "use the window's own requested size", so the frame grows
+        #      and bbox("all") tells the truth. Pin a height ONLY in the
+        #      opposite case, where the viewport is taller and the frame
+        #      should stretch to fill it (preserving expand=True).
+        #   2. settle geometry before measuring. Tk defers layout, so
+        #      winfo_reqheight() read inside a <Configure> handler — or
+        #      straight after a .pack() — returns the PREVIOUS layout's
+        #      answer, which left the first attempt permanently one step
+        #      behind.
+        _dash_scroll_pending = {"id": None}
+
+        def _apply_dash_scroll():
+            """Recompute the window item's height and the scrollregion."""
+            _dash_scroll_pending["id"] = None
+            try:
+                dash.update_idletasks()          # settle layout FIRST (2)
+                natural_h = dash.winfo_reqheight()
+                view_h = dash_canvas.winfo_height()
+            except tk.TclError:
+                return                            # torn down mid-flight
+            want = _scrollfit.pin_height(view_h, natural_h)   # (1)
+            try:
+                cur = dash_canvas.itemcget(dash_window_id, "height")
+            except tk.TclError:
+                cur = None
+            if _scrollfit.needs_update(cur, want):
+                # Guarded: only touch it on a real change, so this
+                # cannot ping-pong with the <Configure> that calls it.
+                dash_canvas.itemconfig(dash_window_id, height=want)
+                try:
+                    dash.update_idletasks()
+                except tk.TclError:
+                    return
+            try:
+                dash_canvas.configure(
+                    scrollregion=dash_canvas.bbox("all"))
+            except tk.TclError:
+                pass
+
+        def _refresh_dash_scroll(_event=None):
+            """Ask for a recompute at idle; many events collapse into one.
+
+            Call this after ANY change that can alter the dashboard's
+            height — a panel built, a room swapped, a section shown or
+            hidden. A pinned frame cannot resize, so its <Configure>
+            will not fire and nothing else would notice.
+            """
+            if _dash_scroll_pending["id"] is None:
+                try:
+                    _dash_scroll_pending["id"] = dash_canvas.after_idle(
+                        _apply_dash_scroll)
+                except tk.TclError:
+                    pass
+
+        # Exposed so panels can announce their own growth (see the
+        # Session Start room-switcher).
+        self._refresh_dash_scroll = _refresh_dash_scroll
+
         def _on_dash_inner_configure(_event):
-            # Whenever the inner frame's natural size changes, refresh
-            # the scrollable region so the scrollbar can reach the bottom.
-            dash_canvas.configure(scrollregion=dash_canvas.bbox("all"))
+            _refresh_dash_scroll()
 
         def _on_dash_canvas_configure(event):
             # Match inner-frame width to the canvas so widgets resize
-            # horizontally as the window stretches. If the canvas is
-            # taller than the inner frame's natural height, stretch the
-            # inner frame to fill — that preserves the body's
-            # expand=True behavior on big windows.
+            # horizontally as the window stretches.
             dash_canvas.itemconfig(dash_window_id, width=event.width)
-            try:
-                natural_h = dash.winfo_reqheight()
-            except tk.TclError:
-                natural_h = 0
-            if event.height > natural_h:
-                dash_canvas.itemconfig(dash_window_id, height=event.height)
-            else:
-                # Let the inner frame keep its natural size — scrollbar engages.
-                dash_canvas.itemconfig(dash_window_id, height=natural_h)
+            _refresh_dash_scroll()
 
         dash.bind("<Configure>", _on_dash_inner_configure)
         dash_canvas.bind("<Configure>", _on_dash_canvas_configure)
@@ -1236,6 +1299,12 @@ class BookReader:
                                  highlightbackground=BG_PANEL, highlightthickness=1)
             ss_inline.pack(fill=tk.X, pady=(10, 0))
             self._build_session_start_panel(ss_inline)
+            # GATE-12: this panel is built LAST and is the tallest thing
+            # on the dashboard. Without this the canvas keeps the
+            # scrollregion it computed before the panel existed.
+            _refresh = getattr(self, "_refresh_dash_scroll", None)
+            if _refresh is not None:
+                _refresh()
         except Exception as e:
             print(f"[init] session-start inline panel: {e}", file=sys.stderr)
 
@@ -13579,6 +13648,14 @@ class BookReader:
             for f in ss_frames.values():
                 f.pack_forget()
             ss_frames[key].pack(fill=tk.BOTH, expand=True)
+            # GATE-12: the rooms are different heights — the Wheel asks
+            # for ~798 px against the Start room's handful. Swapping them
+            # changes the dashboard's requirement without resizing any
+            # frame, so no <Configure> fires and the scrollregion would
+            # keep the OLD room's height. Say so explicitly.
+            _refresh = getattr(self, "_refresh_dash_scroll", None)
+            if _refresh is not None:
+                _refresh()
             if key == "start" and ss_hooks.get("briefing"):
                 try:
                     ss_hooks["briefing"]()
@@ -20100,9 +20177,32 @@ class BookReader:
             canvas.configure(scrollregion=canvas.bbox("all"))
 
         def _fit_panel(event):
+            # GATE-12 (2026-12-04). This line used to read:
+            #     height=max(720, event.height)
+            # which keeps a 720 px FLOOR and silently makes 720 a
+            # CEILING on the content as well -- a frame pinned to an
+            # explicit height can no longer grow to its children, so a
+            # panel needing 900 px was pinned at 720 and the last 180 px
+            # could not be reached at ANY scroll position. Found in the
+            # City Gates board, then in all five of these Study panels
+            # by a contract gate; the 2026-12-02/03 sweep of this room
+            # missed it because nothing here was scrolled past 720 px.
             canvas.itemconfig(panel_window_id, width=event.width)
-            canvas.itemconfig(panel_window_id, height=max(720, event.height))
+            _fit_panel_height()
             _sync_scroll_region()
+
+        def _fit_panel_height():
+            """Pin only when the content is NOT the tallest thing."""
+            try:
+                panel.update_idletasks()        # settle layout first
+                want = _scrollfit.pin_height(
+                    canvas.winfo_height(), panel.winfo_reqheight(),
+                    min_height=720)
+                cur = canvas.itemcget(panel_window_id, "height")
+            except tk.TclError:
+                return
+            if _scrollfit.needs_update(cur, want):
+                canvas.itemconfig(panel_window_id, height=want)
 
         def _wheel_panel(event):
             try:
@@ -21691,9 +21791,32 @@ class BookReader:
             canvas.configure(scrollregion=canvas.bbox("all"))
 
         def _fit_panel(event):
+            # GATE-12 (2026-12-04). This line used to read:
+            #     height=max(720, event.height)
+            # which keeps a 720 px FLOOR and silently makes 720 a
+            # CEILING on the content as well -- a frame pinned to an
+            # explicit height can no longer grow to its children, so a
+            # panel needing 900 px was pinned at 720 and the last 180 px
+            # could not be reached at ANY scroll position. Found in the
+            # City Gates board, then in all five of these Study panels
+            # by a contract gate; the 2026-12-02/03 sweep of this room
+            # missed it because nothing here was scrolled past 720 px.
             canvas.itemconfig(panel_window_id, width=event.width)
-            canvas.itemconfig(panel_window_id, height=max(720, event.height))
+            _fit_panel_height()
             _sync_scroll_region()
+
+        def _fit_panel_height():
+            """Pin only when the content is NOT the tallest thing."""
+            try:
+                panel.update_idletasks()        # settle layout first
+                want = _scrollfit.pin_height(
+                    canvas.winfo_height(), panel.winfo_reqheight(),
+                    min_height=720)
+                cur = canvas.itemcget(panel_window_id, "height")
+            except tk.TclError:
+                return
+            if _scrollfit.needs_update(cur, want):
+                canvas.itemconfig(panel_window_id, height=want)
 
         def _wheel_panel(event):
             try:
@@ -21944,9 +22067,32 @@ class BookReader:
             canvas.configure(scrollregion=canvas.bbox("all"))
 
         def _fit_panel(event):
+            # GATE-12 (2026-12-04). This line used to read:
+            #     height=max(720, event.height)
+            # which keeps a 720 px FLOOR and silently makes 720 a
+            # CEILING on the content as well -- a frame pinned to an
+            # explicit height can no longer grow to its children, so a
+            # panel needing 900 px was pinned at 720 and the last 180 px
+            # could not be reached at ANY scroll position. Found in the
+            # City Gates board, then in all five of these Study panels
+            # by a contract gate; the 2026-12-02/03 sweep of this room
+            # missed it because nothing here was scrolled past 720 px.
             canvas.itemconfig(panel_window_id, width=event.width)
-            canvas.itemconfig(panel_window_id, height=max(720, event.height))
+            _fit_panel_height()
             _sync_scroll_region()
+
+        def _fit_panel_height():
+            """Pin only when the content is NOT the tallest thing."""
+            try:
+                panel.update_idletasks()        # settle layout first
+                want = _scrollfit.pin_height(
+                    canvas.winfo_height(), panel.winfo_reqheight(),
+                    min_height=720)
+                cur = canvas.itemcget(panel_window_id, "height")
+            except tk.TclError:
+                return
+            if _scrollfit.needs_update(cur, want):
+                canvas.itemconfig(panel_window_id, height=want)
 
         def _wheel_panel(event):
             try:
@@ -23246,9 +23392,32 @@ class BookReader:
             canvas.configure(scrollregion=canvas.bbox("all"))
 
         def _fit_panel(event):
+            # GATE-12 (2026-12-04). This line used to read:
+            #     height=max(720, event.height)
+            # which keeps a 720 px FLOOR and silently makes 720 a
+            # CEILING on the content as well -- a frame pinned to an
+            # explicit height can no longer grow to its children, so a
+            # panel needing 900 px was pinned at 720 and the last 180 px
+            # could not be reached at ANY scroll position. Found in the
+            # City Gates board, then in all five of these Study panels
+            # by a contract gate; the 2026-12-02/03 sweep of this room
+            # missed it because nothing here was scrolled past 720 px.
             canvas.itemconfig(panel_window_id, width=event.width)
-            canvas.itemconfig(panel_window_id, height=max(720, event.height))
+            _fit_panel_height()
             _sync_scroll_region()
+
+        def _fit_panel_height():
+            """Pin only when the content is NOT the tallest thing."""
+            try:
+                panel.update_idletasks()        # settle layout first
+                want = _scrollfit.pin_height(
+                    canvas.winfo_height(), panel.winfo_reqheight(),
+                    min_height=720)
+                cur = canvas.itemcget(panel_window_id, "height")
+            except tk.TclError:
+                return
+            if _scrollfit.needs_update(cur, want):
+                canvas.itemconfig(panel_window_id, height=want)
 
         def _wheel_panel(event):
             try:
@@ -23610,9 +23779,32 @@ class BookReader:
             canvas.configure(scrollregion=canvas.bbox("all"))
 
         def _fit_panel(event):
+            # GATE-12 (2026-12-04). This line used to read:
+            #     height=max(720, event.height)
+            # which keeps a 720 px FLOOR and silently makes 720 a
+            # CEILING on the content as well -- a frame pinned to an
+            # explicit height can no longer grow to its children, so a
+            # panel needing 900 px was pinned at 720 and the last 180 px
+            # could not be reached at ANY scroll position. Found in the
+            # City Gates board, then in all five of these Study panels
+            # by a contract gate; the 2026-12-02/03 sweep of this room
+            # missed it because nothing here was scrolled past 720 px.
             canvas.itemconfig(panel_window_id, width=event.width)
-            canvas.itemconfig(panel_window_id, height=max(720, event.height))
+            _fit_panel_height()
             _sync_scroll_region()
+
+        def _fit_panel_height():
+            """Pin only when the content is NOT the tallest thing."""
+            try:
+                panel.update_idletasks()        # settle layout first
+                want = _scrollfit.pin_height(
+                    canvas.winfo_height(), panel.winfo_reqheight(),
+                    min_height=720)
+                cur = canvas.itemcget(panel_window_id, "height")
+            except tk.TclError:
+                return
+            if _scrollfit.needs_update(cur, want):
+                canvas.itemconfig(panel_window_id, height=want)
 
         def _wheel_panel(event):
             try:
