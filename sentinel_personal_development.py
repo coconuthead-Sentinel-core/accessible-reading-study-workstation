@@ -325,6 +325,7 @@ from lyceum import contrast as _contrast
 from lyceum import labels as _labels
 from lyceum import dates as _dates
 from lyceum import tts_status as _tts_status
+from lyceum import wheel as _wheel
 from lyceum import scrollfit as _scrollfit
 
 
@@ -25932,17 +25933,52 @@ class BookReader:
             s.pack(side=tk.LEFT, padx=(8, 0), fill=tk.X, expand=True)
             scales[k] = s
 
+        # GATE-01/02. The old line was:
+        #
+        #     lo = min(v for _, v in vals)
+        #     weak = [label for label, v in vals if v == lo]
+        #
+        # `min` returns the SINGLE lowest value, so a board of
+        # Financial 3, Physical 4, Social 5 answered "Financial" where
+        # the game needs three; and one StringVar in one Label meant
+        # Family, Financial and Career all printed in ACCENT_CYAN -- a
+        # colour belonging to the Mental area -- in the one line whose
+        # whole job is to say where to go. The shell's own F1 law says
+        # each area wears ONE consistent colour everywhere it appears.
+        #
+        # So the row is built from SEGMENTS: a prefix, then one Label
+        # per gate wearing that gate's colour. Rebuilt on every change
+        # because the set of names changes with the scores.
+        focus_row = tk.Frame(body, bg=BG_DARK)
+        focus_row.pack(anchor="w", fill=tk.X, pady=(8, 0))
         focus_var = tk.StringVar(value="")
-        tk.Label(body, textvariable=focus_var, bg=BG_DARK, fg=ACCENT_CYAN,
-                 wraplength=520, justify=tk.LEFT,
-                 font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(8, 0))
+        tk.Label(focus_row, textvariable=focus_var, bg=BG_DARK,
+                 fg=FG_TEXT, justify=tk.LEFT,
+                 font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
 
         def _recompute(*_):
-            vals = [(label, scales[k].get()) for k, label in self._WHEEL_AREAS]
-            lo = min(v for _, v in vals)
-            weak = [label for label, v in vals if v == lo]
-            focus_var.set(f"⚔ The quest is at the lowest gate ({lo}): "
-                          + ", ".join(weak))
+            scored = [(k, label, scales[k].get())
+                      for k, label in self._WHEEL_AREAS]
+            picks = _wheel.weakest(scored)
+            level = _wheel.is_level(scored)
+            focus_var.set(_wheel.quest_prefix(picks, level) + " ")
+            for child in focus_row.winfo_children()[1:]:
+                child.destroy()
+            for i, (key, label, _score) in enumerate(picks):
+                # The gate colours are chosen to work as FILLS with
+                # measured ink on top. As TEXT on this near-black panel
+                # every one of them failed WCAG 1.4.3 -- Career at
+                # 1.91:1 was close to invisible. readable_on lightens
+                # each one along its OWN hue until it clears 4.5:1, so
+                # the F1 colour code survives and can actually be read.
+                colour = _contrast.readable_on(
+                    self._WHEEL_AREA_COLORS.get(key, ACCENT_SLATE),
+                    BG_DARK)
+                tk.Label(focus_row,
+                         text=label + ("," if i < len(picks) - 1 else ""),
+                         bg=BG_DARK, fg=colour,
+                         font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT,
+                                                             padx=(0, 4))
         for s in scales.values():
             s.configure(command=_recompute)
         _recompute()

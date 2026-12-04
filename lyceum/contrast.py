@@ -173,3 +173,51 @@ def audit(palette: dict, behind: str = "#1e293b",
             "passes_non_text": passes_non_text(hexv, behind),
         }
     return out
+
+def readable_on(colour: str, background: str, target: float = AA_TEXT,
+                fallback: str = "#ffffff") -> str:
+    """`colour` lightened or darkened until it is READABLE as text on
+    `background`, keeping its hue so the colour code still reads.
+
+    GATE-02. The seven gate colours are chosen to work as FILLS, with
+    measured ink on top. Printing them as TEXT on the near-black panel
+    is a different question entirely, and every one of them failed:
+
+        mental 3.33  spiritual 2.51  physical 3.56  family 3.45
+        financial 3.63  career 1.91  social 2.96        (AA needs 4.5)
+
+    Career at 1.91:1 was close to invisible. A colour code that cannot
+    be read is not a colour code, so each gate gets a text-weight
+    variant of its own hue rather than a different hue or a flat
+    override -- the F1 law is that an area wears ONE colour everywhere,
+    and this keeps that true while making it legible.
+
+    Walks lightness in small steps away from the background and returns
+    the first value that clears `target`. Falls back to white (or
+    `fallback`) if the hue cannot reach it at any lightness, which is
+    better than silently returning something unreadable.
+    """
+    import colorsys
+    try:
+        r, g, b = rgb(colour)
+        bg_lum = relative_luminance(background)
+    except (ValueError, TypeError, AttributeError):
+        return fallback
+    h, l, sat = colorsys.rgb_to_hls(r / 255.0, g / 255.0, b / 255.0)
+    # Move AWAY from the background: lighter on a dark page, darker on
+    # a light one.
+    lighten = bg_lum < 0.5
+    steps = 100
+    best = None
+    for i in range(steps + 1):
+        trial_l = (l + (1.0 - l) * (i / steps)) if lighten             else (l * (1 - i / steps))
+        rr, gg, bb = colorsys.hls_to_rgb(h, trial_l, sat)
+        candidate = "#%02x%02x%02x" % (round(rr * 255), round(gg * 255),
+                                       round(bb * 255))
+        try:
+            if ratio(candidate, background) >= target:
+                best = candidate
+                break
+        except (ValueError, TypeError):
+            continue
+    return best or fallback

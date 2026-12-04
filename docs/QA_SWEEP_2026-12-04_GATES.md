@@ -152,7 +152,7 @@ nothing about the one at the Gates.
 ## Findings
 
 ### GATE-01 · Wheel of Life · the board cannot tell you your three lowest
-**Severity: MEDIUM — it breaks the game's opening move**
+**Severity: MEDIUM — FIXED 2026-12-04**
 **Found:** 2026-12-04 by code reading, before the walk started, from the
 owner's own account of how the game is played.
 
@@ -241,7 +241,7 @@ choices. The game gets worse at the exact moment he wins.
 ---
 
 ### GATE-02 · Wheel of Life · the quest line drops the colour code
-**Severity: LOW-MEDIUM — a violation of the app's own stated law**
+**Severity: LOW-MEDIUM — FIXED 2026-12-04**
 **Found:** 2026-12-04 from the owner's screenshot, confirmed in source.
 
 The label that names the lowest gates is built as:
@@ -1041,3 +1041,59 @@ warning entry's *name* appeared in the file — it still appears in
 That is precisely the text-scan trap documented at the top of the gate
 file, and it caught me **inside the file that warns about it**. Both now
 parse for the call.
+
+---
+
+## A5 — GATE-01 and GATE-02, 2026-12-04: the opening move works
+
+**GATE-01, the tie rule, decided by default:** the shortlist is the
+lowest three, **plus anything tied with the third**. Dropping one of two
+equal gates would mean the board had silently picked between them on no
+evidence. The owner can overrule it.
+
+`lyceum/wheel.py` replaces `min()`. The case the old code got wrong:
+
+| Scores | Old answer | Now |
+|---|---|---|
+| Fin 3, Phys 4, Soc 5, rest 8 | **Financial** | Financial, Physical, Social |
+| Fin 3, Phys 3, rest 8 | Financial, Physical | Financial, Physical, + the next |
+| all 7 | **all seven** | *"Every gate is level — pick the one you'd dread most"* |
+
+Ties keep the **board's own area order**, not alphabetical order, so the
+same scores always read the same way round. A shortlist that reshuffles
+between redraws is one he cannot trust or remember.
+
+**GATE-02 turned out to be two defects, and the second was mine.** The
+fix is structural — the quest line is now built from segments, one Label
+per gate, each wearing its own colour. Then the colours were measured:
+
+| area | as text on `#0f172a` | |
+|---|---|---|
+| mental | 3.33:1 | FAIL |
+| spiritual | 2.51:1 | FAIL |
+| physical | 3.56:1 | FAIL |
+| family | 3.45:1 | FAIL |
+| financial | 3.63:1 | FAIL |
+| career | **1.91:1** | FAIL — close to invisible |
+| social | 2.96:1 | FAIL |
+
+**All seven failed WCAG 1.4.3.** The gate colours are chosen to work as
+**fills**, with measured ink on top — Block 7's work. Printing them as
+**text** on the near-black panel is a different question, and nobody had
+asked it. Shipping the structural fix alone would have replaced "one
+wrong colour" with "seven unreadable ones" on the line whose entire job
+is to say where to go.
+
+`contrast.readable_on()` lightens each colour **along its own hue** until
+it clears 4.5:1, so the F1 law — one colour per area, everywhere — stays
+true while becoming legible. Career goes `#7c2d12` → `#df5221`, 1.91 →
+4.56. A test pins the raw values as failing so nobody can "simplify"
+the function away.
+
+**A third blind gate was found and fixed.** It asked whether a `Label`
+call *existed* in the recompute; emptying the loop left the call in
+unreachable code and the gate stayed green. It now requires the Label to
+be built **inside a loop over the shortlist**. Separately, the first
+version of these gates failed on clean source because eight functions in
+the shell are named `_recompute` and it had grabbed an unrelated one —
+now scoped to `_build_wheel_panel`.

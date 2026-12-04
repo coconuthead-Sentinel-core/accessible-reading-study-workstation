@@ -534,5 +534,76 @@ class GATE04VoiceSilenceTest(unittest.TestCase):
         self.assertIn('voices: DECLINED', fn_src)
 
 
+class GATE0102QuestLineTest(unittest.TestCase):
+    """The board could not name his three lowest gates, and the one line
+    whose job is to say where to go printed them all in one colour."""
+
+    @staticmethod
+    def _recompute():
+        """The quest-line recompute inside _build_wheel_panel.
+
+        Eight functions in this file are called `_recompute`; taking the
+        first one found tested a completely unrelated panel and failed
+        on clean source. Scope to the builder that owns it.
+        """
+        panel = _function("_build_wheel_panel")
+        assert panel is not None, "_build_wheel_panel is gone"
+        for node in ast.walk(panel):
+            if isinstance(node, ast.FunctionDef) and node.name == "_recompute":
+                return node
+        return None
+
+    def test_the_shortlist_comes_from_the_tested_kernel(self):
+        """`min()` returns the SINGLE lowest value, so a board of
+        Financial 3, Physical 4, Social 5 answered 'Financial' where the
+        game needs three."""
+        fn = self._recompute()
+        self.assertIsNotNone(fn, "the quest-line recompute is gone")
+        names = _calls(fn)
+        self.assertIn("_wheel.weakest", names)
+        self.assertNotIn("min", names,
+                         "min() is back -- the board names one gate "
+                         "where the game needs a shortlist of three")
+
+    def test_each_gate_name_is_drawn_separately(self):
+        """One StringVar in one Label is what forced a single colour."""
+        fn = self._recompute()
+        # The first version of this gate only asked whether a Label call
+        # EXISTED in the function. Emptying the loop left the call in
+        # unreachable code and the gate stayed green. A Label must be
+        # built while iterating the SHORTLIST, or there is one widget
+        # for every gate name again -- which is one colour for all.
+        built_per_pick = False
+        for node in ast.walk(fn):
+            if not isinstance(node, ast.For):
+                continue
+            if "picks" not in ast.dump(node.iter):
+                continue
+            for sub in ast.walk(node):
+                if (isinstance(sub, ast.Call)
+                        and getattr(sub.func, "attr", "") == "Label"):
+                    built_per_pick = True
+        self.assertTrue(
+            built_per_pick,
+            "the gate names are not drawn one per shortlist entry -- "
+            "they cannot carry their own colours, which is how Family, "
+            "Financial and Career all came out cyan")
+
+    def test_the_colour_is_MEASURED_not_taken_raw(self):
+        """The gate colours are chosen to work as fills. As text on the
+        near-black panel all seven failed WCAG 1.4.3, Career worst at
+        1.91:1. Using the raw fill here looks right and is unreadable.
+        """
+        fn = self._recompute()
+        self.assertIn("_contrast.readable_on", _calls(fn),
+                      "the quest line is painting raw gate colours as "
+                      "text again -- every one of them fails 4.5:1 on "
+                      "this background")
+
+    def test_a_level_board_is_handled(self):
+        fn = self._recompute()
+        self.assertIn("_wheel.is_level", _calls(fn))
+
+
 if __name__ == "__main__":
     unittest.main()
