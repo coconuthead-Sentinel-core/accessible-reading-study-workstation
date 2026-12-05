@@ -4452,6 +4452,72 @@ class BookReader:
             pass
         self._schedule_next_time_audit(interval)
 
+    def _capture_window_png(self, widget, path: str) -> str:
+        """Render a Tk window into a PNG with Win32 ``PrintWindow``.
+
+        Z-order independent: the window draws *itself* into an off-screen
+        bitmap, so this works while it is covered, unpinned, or behind a
+        maximised app. ``PIL.ImageGrab`` was tried first and is wrong for
+        this job — it reads the SCREEN rectangle, so capturing a buried
+        window silently returns a picture of whatever is covering it, with
+        no error to warn you. Verified 2026-12-05 against both paths.
+        """
+        # Imported here, not at module scope: this path is Windows-only and
+        # must not cost anything at startup or break an import elsewhere.
+        import ctypes
+        from ctypes import wintypes
+        from PIL import Image
+        try:
+            widget.update()       # flush pending draws, or edges come out blank
+        except Exception:
+            pass
+        hwnd = int(widget.frame(), 16)
+        u32 = ctypes.WinDLL("user32", use_last_error=True)
+        g32 = ctypes.WinDLL("gdi32", use_last_error=True)
+
+        class _RECT(ctypes.Structure):
+            _fields_ = [("l", ctypes.c_long), ("t", ctypes.c_long),
+                        ("r", ctypes.c_long), ("b", ctypes.c_long)]
+
+        class _BMIH(ctypes.Structure):
+            _fields_ = [("biSize", wintypes.DWORD), ("biWidth", ctypes.c_long),
+                        ("biHeight", ctypes.c_long), ("biPlanes", wintypes.WORD),
+                        ("biBitCount", wintypes.WORD),
+                        ("biCompression", wintypes.DWORD),
+                        ("biSizeImage", wintypes.DWORD),
+                        ("biXPelsPerMeter", ctypes.c_long),
+                        ("biYPelsPerMeter", ctypes.c_long),
+                        ("biClrUsed", wintypes.DWORD),
+                        ("biClrImportant", wintypes.DWORD)]
+
+        rect = _RECT()
+        u32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(rect))
+        w, h = rect.r - rect.l, rect.b - rect.t
+        if w <= 0 or h <= 0:
+            raise RuntimeError(f"window has no area ({w}x{h})")
+
+        src = u32.GetWindowDC(wintypes.HWND(hwnd))
+        dst = g32.CreateCompatibleDC(src)
+        bmp = g32.CreateCompatibleBitmap(src, w, h)
+        try:
+            g32.SelectObject(dst, bmp)
+            # 2 = PW_RENDERFULLCONTENT, required for composited windows.
+            ok = u32.PrintWindow(wintypes.HWND(hwnd), dst, 2)
+            hdr = _BMIH()
+            hdr.biSize = ctypes.sizeof(_BMIH)
+            hdr.biWidth, hdr.biHeight = w, -h      # negative = top-down rows
+            hdr.biPlanes, hdr.biBitCount, hdr.biCompression = 1, 32, 0
+            buf = ctypes.create_string_buffer(w * h * 4)
+            g32.GetDIBits(dst, bmp, 0, h, buf, ctypes.byref(hdr), 0)
+            if not ok:
+                raise RuntimeError("PrintWindow refused this window")
+            Image.frombuffer("RGB", (w, h), buf, "raw", "BGRX", 0, 1).save(path)
+        finally:
+            g32.DeleteObject(bmp)
+            g32.DeleteDC(dst)
+            u32.ReleaseDC(wintypes.HWND(hwnd), src)
+        return path
+
     def _show_time_audit_popup(self, interval: int) -> None:
         win = tk.Toplevel(self.root)
         self._time_audit_win = win
@@ -4480,8 +4546,100 @@ class BookReader:
         win.protocol("WM_DELETE_WINDOW", _close)
 
         head = tk.Frame(win, bg=BG_PANEL, padx=12, pady=8); head.pack(fill=tk.X)
-        tk.Label(head, text="⏱ Time Check", bg=BG_PANEL, fg=FG_TEXT,
-                 font=("Segoe UI", 13, "bold")).pack(anchor="w")
+        titlerow = tk.Frame(head, bg=BG_PANEL); titlerow.pack(fill=tk.X)
+        tk.Label(titlerow, text="⏱ Time Check", bg=BG_PANEL, fg=FG_TEXT,
+                 font=("Segoe UI", 13, "bold")).pack(side=tk.LEFT)
+
+        # Owner QA find (2026-12-05): the ⏱ Winner's Time Log can be captured
+        # with the Windows snipping tool; this popup cannot. Measured the two
+        # windows directly — the only structural difference is WS_EX_TOPMOST
+        # (exstyle 0x108 here vs 0x100 there). Always-on-top sits above the
+        # snip overlay, so the drag lands on this window's category buttons
+        # instead of drawing a selection, which files the check-in and closes
+        # the popup mid-snip. Two ways out, because the owner's working loop
+        # depends on being able to capture this panel:
+        #   📌  drop to a normal window so the snipping tool can reach it
+        #   📸  skip the snipping tool entirely and write the PNG ourselves
+        pinned = tk.BooleanVar(value=True)
+        pin_restore = {"job": None}
+
+        def _apply_pin():
+            on = bool(pinned.get())
+            try:
+                win.attributes("-topmost", on)
+            except tk.TclError:
+                pass
+            pin_btn.configure(text="📌 On top" if on else "📷 Snippable",
+                              bg=BG_PANEL if on else ACCENT_CYAN,
+                              fg=FG_MUTED if on else _ink(ACCENT_CYAN))
+
+        def _toggle_pin():
+            pinned.set(not pinned.get())
+            _apply_pin()
+            if pin_restore["job"] is not None:
+                try:
+                    win.after_cancel(pin_restore["job"])
+                except tk.TclError:
+                    pass
+                pin_restore["job"] = None
+            if pinned.get():
+                return
+            self.set_status("⏱ Time Check dropped off always-on-top — "
+                            "Win+Shift+S can reach it now. Back on top in 60s.")
+
+            def _repin():
+                # An unpinned popup must not quietly slide behind the work
+                # and be forgotten — the whole point is that it's ambient.
+                pin_restore["job"] = None
+                if getattr(self, "_time_audit_win", None) is not win:
+                    return
+                try:
+                    if not win.winfo_exists():
+                        return
+                except tk.TclError:
+                    return
+                pinned.set(True); _apply_pin()
+                try:
+                    win.lift()
+                except tk.TclError:
+                    pass
+            try:
+                pin_restore["job"] = win.after(60000, _repin)
+            except tk.TclError:
+                pass
+
+        def _save_shot():
+            """📸 — write a PNG of this panel to %LOCALAPPDATA%\\SentinelForge\\
+            shots\\ and say where it went. No snipping tool involved, so there
+            is no z-order fight to lose: it works pinned, unpinned, covered,
+            or behind a maximised app."""
+            try:
+                import os as _os
+                from datetime import datetime as _dt
+                base = _os.environ.get("LOCALAPPDATA") or _os.path.expanduser("~")
+                out_dir = _os.path.join(base, "SentinelForge", "shots")
+                _os.makedirs(out_dir, exist_ok=True)
+                path = _os.path.join(
+                    out_dir, f"time_check_{_dt.now():%Y-%m-%d_%H%M%S}.png")
+                self._capture_window_png(win, path)
+            except Exception as exc:
+                self.set_status(f"📸 Couldn't save the shot: {exc}")
+                return
+            self.set_status(f"📸 Saved: {path}")
+
+        tk.Button(titlerow, text="📸", command=_save_shot,
+                  font=("Segoe UI", 9, "bold"), bg=BG_PANEL, fg=FG_TEXT,
+                  activebackground=ACCENT_CYAN,
+                  activeforeground=_ink(ACCENT_CYAN), relief=tk.FLAT,
+                  padx=6, pady=2, cursor="hand2",
+                  borderwidth=0).pack(side=tk.RIGHT, padx=(4, 0))
+        pin_btn = tk.Button(titlerow, text="📌 On top", command=_toggle_pin,
+                            font=("Segoe UI", 9, "bold"), bg=BG_PANEL,
+                            fg=FG_MUTED, activebackground=ACCENT_CYAN,
+                            activeforeground=_ink(ACCENT_CYAN), relief=tk.FLAT,
+                            padx=8, pady=2, cursor="hand2", borderwidth=0)
+        pin_btn.pack(side=tk.RIGHT)
+
         tk.Label(head, text=f"What did you work on for the last ~{interval} min?",
                  bg=BG_PANEL, fg=FG_MUTED, wraplength=300, justify=tk.LEFT,
                  font=("Segoe UI", 10)).pack(anchor="w")
@@ -4571,7 +4729,7 @@ class BookReader:
                     if not win.winfo_exists():
                         return
                     win.deiconify()
-                    win.attributes("-topmost", True)
+                    win.attributes("-topmost", bool(pinned.get()))
                     win.lift()
                 except tk.TclError:
                     pass
