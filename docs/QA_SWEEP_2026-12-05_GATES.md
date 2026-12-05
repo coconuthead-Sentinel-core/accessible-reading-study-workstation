@@ -247,6 +247,136 @@ failing quietly.
 
 ---
 
+## GATE-23 — Streak tracker: the kernel is shame-free, the calendar is a wall of red
+
+`_tracker_day_state()`:
+
+```python
+if d > today or d < created: return "none"
+if d.isoformat() in dates:   return "green"
+if d == today:               return "pending"
+return "red"            # every unmarked day since creation, forever
+```
+
+No concept of a paused, retired or not-yet-started habit. Measured against the
+live table: **1,872 of 1,954 calendar cells render red — 96%.**
+
+This contradicts the module it sits on. `lyceum/streaks.py` is careful,
+evidence-cited work: one miss is a lapse not a broken chain; self-compassion
+after a lapse predicts faster recovery; the `first_miss` message is deliberately
+written to avoid shame. The kernel is right and the presentation layer defeats
+it — the encouraging banner renders on top of a near-solid field of failure.
+
+For a motivation tool, the instrument reports ~96% failure regardless of
+behaviour. Not cosmetic.
+
+**`_habit_delete()` is atomic, correct, orphan-free — and has zero call sites.**
+Habits can never be removed, so abandoned ones keep accruing red forever. The
+two defects compound. *(Fifth instance of the affordance law.)*
+
+**Latent:** the habit selector keys a dict on a 40-character truncation of the
+habit text, so two habits sharing that prefix would collapse to one entry
+pointing at the later habit. Tested against live data — 12 habits, 12 distinct
+labels, none unreachable. Not biting; logged because dictated habit names
+commonly share openings.
+
+**Cleared as correct:** `_habit_streak()` (with a deliberate grace — an unmarked
+today counts from yesterday, so an unfinished day never zeroes a live streak),
+`_habit_best_streak()`, the pure kernel, and backfill-by-clicking a past day.
+
+---
+
+## GATE-24 — The whole personal database is continuously mirrored into cloud storage
+
+```
+LIVE    %LOCALAPPDATA%\<app>\study.db                1,245,184 b   10:29:21
+CLOUD   <sync root>\...\backups\study.db             1,245,184 b   10:29:22
+CLOUD   <sync root>\...\study.db                       524,288 b   (stale, Jul)
+```
+
+Byte-identical, **one second behind the live write** — a continuous mirror, not
+an occasional export. That database holds personal health, reflection, schedule
+and goal data: every category the owner classed as private.
+
+**Scope correction to GATE-22 V2.** The storage decision was framed around the
+document-drafting output folder — three files. It must cover the backup path, or
+the split is cosmetic: documents kept local while the database holding the same
+facts syncs anyway.
+
+**State the trade-off honestly.** This mirror is also the only backup, and the
+live database sits on a near-full system drive. Removing it without a
+replacement trades an exposure for a data-loss risk. Any fix must supply a
+local-or-encrypted backup in the same change.
+
+**Owner decision still open (batched):** backup destination — local-only, or
+encrypted-then-synced. Existing copies are the owner's data; they are not to be
+moved or deleted without his say-so.
+
+---
+
+## GATE-25 — Lead/Lag, second pass
+
+**M1 — a money dialog is reused for any measurement.** The "update reading"
+prompt calls a currency widget with a hard-coded `$`, in a dialog whose own
+example is a body weight. The add-row parses its numeric fields through a money
+parser. A lag measure is any result — pounds, days, pages, defects — and the
+feature has been narrowed to one data type by its input widget.
+
+**M2 — leads can be retired, lags cannot, in the same window.** The lead editor
+offers *"leave a box empty to retire that measure"*, implemented as a proper
+soft delete. The lag half has no equivalent — yet `lag_measures` carries an
+`active` column, rows already exist with `active=0`, and `_lag_delete()` sets it
+correctly with zero call sites. Working code behind both halves; a control in
+front of only one. **Sharpest statement of the affordance law on this board.**
+
+**M3 — the floating toolbar is not registered for Lead/Lag or Streaks.** The
+dock map lists study, session start, session end, library, planning, prompt
+library, review, time check. Add/Save/Delete therefore do nothing in these two
+rooms, and the bar cannot dock there. It was the one place a Delete control
+could have come from, as it does in Review.
+
+Review and Time Check were *also* missing from that map and were each found by
+owner QA — the comments say so. **Third repetition: a new window ships without
+being registered with the toolbar.** That is a checklist item, not three bugs.
+
+**M4 (latent)** — the three-slot lead editor renders only the first three active
+measures while the room renders all of them, so a fourth would be visible and
+uneditable. The cap itself is correct doctrine (2–3 leads).
+
+**Field confirmation of GATE-21 L1.** Shown the add-lag row, the owner asked
+*"is that self-explanatory? is that where we put a new entry?"* — he could not
+tell what the four boxes were for. The unused-placeholder defect, found
+statically, reproducing against a real user. Static finding, empirical
+confirmation.
+
+---
+
+## NOTE-01 — What belongs in a lead/lag scoreboard (not a defect)
+
+Recorded because the owner asked whether QA defects should be entered as
+lead/lag items. **They should not**, for one conceptual and one mechanical
+reason:
+
+1. 4DX separates result from activity. *Finding* and *fixing* defects are
+   activities → lead. *How many remain open* is the result → lag. A list of
+   individual defects is neither; it is a backlog, and the backlog is this
+   document.
+2. Lead ticks reset daily — `lead_measure_marks` is keyed `(measure_id, day)`.
+   A defect list there would demand re-ticking every morning. The data model
+   forbids it.
+
+Proposed, deliberately few:
+
+```
+LAG    "QA — open gates"   now 11   goal 0   unit gates
+LEAD   Walk one room and log what I find
+LEAD   Close one gate from the batch
+LEAD   30 minutes on QA
+```
+
+
+---
+
 ## SECOND CROSS-CUTTING LAW — silent declines, three instances
 
 > **A silent decline is a defect. If the suppressed action was a notification or
