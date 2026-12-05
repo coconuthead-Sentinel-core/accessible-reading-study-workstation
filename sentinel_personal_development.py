@@ -4527,7 +4527,7 @@ class BookReader:
             sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
         except tk.TclError:
             sw, sh = 1280, 800
-        w, h = 360, 450   # +70 tall for the four-line note box
+        w, h = 400, 460   # room for the note box and the title-row icons
         x = max(0, sw - w - 30); y = 60   # top-right, out of the way
         win.geometry(f"{w}x{h}+{x}+{y}")
         try:
@@ -4562,16 +4562,53 @@ class BookReader:
         #   📸  skip the snipping tool entirely and write the PNG ourselves
         pinned = tk.BooleanVar(value=True)
         pin_restore = {"job": None}
+        zoom_state = {"zoomed": False}
 
         def _apply_pin():
+            # Always-on-top is suppressed while maximized — see
+            # _sync_topmost_to_zoom below for why.
             on = bool(pinned.get())
             try:
-                win.attributes("-topmost", on)
+                win.attributes("-topmost", on and not zoom_state["zoomed"])
             except tk.TclError:
                 pass
-            pin_btn.configure(text="📌 On top" if on else "📷 Snippable",
+            pin_btn.configure(text="📌" if on else "📷",
                               bg=BG_PANEL if on else ACCENT_CYAN,
                               fg=FG_MUTED if on else _ink(ACCENT_CYAN))
+
+        def _sync_topmost_to_zoom(_e=None):
+            """Owner QA find (2026-12-05), the one that actually blocked him.
+
+            Normal size, this popup snips fine: it covers one corner, so the
+            snip overlay is reachable everywhere else and the drag can start
+            on bare screen. **Maximized**, it covers 100% of the display and
+            is still always-on-top, so the overlay renders *underneath* it —
+            there is nowhere to begin a selection, and every click lands on
+            a category button instead, which files the check-in and closes
+            the window mid-snip.
+
+            Always-on-top buys nothing for a maximized window; it already
+            covers the screen. So drop it while zoomed and restore the
+            owner's pin setting when the window is restored.
+            """
+            try:
+                zoomed = (win.state() == "zoomed")
+            except tk.TclError:
+                return
+            if zoomed == zoom_state["zoomed"]:
+                return                      # <Configure> fires constantly
+            zoom_state["zoomed"] = zoomed
+            try:
+                win.attributes("-topmost",
+                               bool(pinned.get()) and not zoomed)
+            except tk.TclError:
+                pass
+            if zoomed:
+                self.set_status("⏱ Time Check maximized — dropped off "
+                                "always-on-top so Win+Shift+S can reach it.")
+            elif pinned.get():
+                self.set_status("⏱ Time Check restored — back on top.")
+        win.bind("<Configure>", _sync_topmost_to_zoom, add="+")
 
         def _toggle_pin():
             pinned.set(not pinned.get())
@@ -4633,11 +4670,15 @@ class BookReader:
                   activeforeground=_ink(ACCENT_CYAN), relief=tk.FLAT,
                   padx=6, pady=2, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT, padx=(4, 0))
-        pin_btn = tk.Button(titlerow, text="📌 On top", command=_toggle_pin,
+        # Icon-only: with the owner's display scaling the labelled versions
+        # ran past the right edge of a 360px window and were clipped.
+        # Colour carries the state (cyan = off always-on-top), and the
+        # status bar says what happened on every click.
+        pin_btn = tk.Button(titlerow, text="📌", command=_toggle_pin,
                             font=("Segoe UI", 9, "bold"), bg=BG_PANEL,
                             fg=FG_MUTED, activebackground=ACCENT_CYAN,
                             activeforeground=_ink(ACCENT_CYAN), relief=tk.FLAT,
-                            padx=8, pady=2, cursor="hand2", borderwidth=0)
+                            padx=6, pady=2, cursor="hand2", borderwidth=0)
         pin_btn.pack(side=tk.RIGHT)
 
         tk.Label(head, text=f"What did you work on for the last ~{interval} min?",
