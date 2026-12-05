@@ -161,6 +161,101 @@ stops at the first gap).
 
 ---
 
+## GATE-22 — The offline/private lane: one confirmation, two defects
+
+### Confirmed sound — inference is genuinely local
+
+A 3B-parameter model runs through a local daemon over loopback. No cloud API,
+no key, no per-token cost, and graceful degradation when the daemon is absent
+(availability probe returns false; the call returns `None` and callers carry on).
+**The part of the privacy design that matters most was built correctly.**
+
+### The measured input ceiling
+
+```
+num_ctx        2048 tokens   (prompt + reply share one window)
+num_predict     512 tokens   reserved for the reply
+prompt budget  1536 tokens
+system prompt   445 chars / 66 words ≈ 111 tokens
+USER BUDGET   ~1425 tokens  ≈ 1,096 words prose, ≈ 982 words number-heavy
+```
+
+No widget caps the input anywhere in the chain; the text box is unbounded. Any
+smaller figure carried in a user's head is folklore, and costs usable capacity.
+
+### V1 — No length guard, so the model silently reads a truncated prompt ⚠
+
+`ask()` and `stream()` pass user text straight through with no measurement, no
+warning and no refusal. The backend drops the overflow and answers anyway.
+
+Past the budget the user gets a **confident reply about text the model never
+saw** — no error, no truncation notice, nothing in the output to reveal it.
+
+This is the silent-decline family in its worst form: not a refused action but a
+*wrong answer presented as a correct one*, on exactly the material people send to
+a private assistant — figures, balances, logs — where an error is costly and
+hard to spot.
+
+```
+RIGHT
+    budget ← num_ctx − num_predict − estimate_tokens(system)
+    if estimate_tokens(prompt) > budget:
+        refuse WITH THE NUMBERS: "that's ~N words; this model takes ~M"
+    # never silently send an over-long prompt
+```
+
+Secondary: no live word/token counter on the input, so the ceiling is invisible
+even to a user who knows it exists.
+
+### V2 — The "offline" document feature writes into cloud-synced storage
+
+The document-drafting feature resolves its output directory under the user's
+cloud-sync root. Every file in that folder carries the sync provider's
+reparse-point attribute: on-demand managed. None is a cloud-only placeholder
+today, so all open offline *now* — but the OS may evict them to placeholders
+when reclaiming disk, and this machine's system drive runs near-full.
+
+Two distinct mismatches with a local-first design intent:
+
+1. **Confidentiality** — output is uploaded to a third-party sync service. That
+   is private cloud, not public and not a git host, so the exposure is far
+   smaller than a public-repo mistake. It is still not "local only", and the
+   user should choose it knowingly rather than inherit it.
+2. **Availability** — a document evicted to a placeholder is not on disk when
+   the connection is not. The feature's own offline promise is not guaranteed by
+   where it writes.
+
+```
+RIGHT
+    personal_dir  ← %LOCALAPPDATA%\<app>\Documents     never synced
+    shareable_dir ← <cloud root>\…                     sync is fine
+    route by kind, or ask once — and SAY which was used
+```
+
+### Not a defect
+
+Generation runs on a background thread (no UI freeze), the input is a registered
+dictation target, and the empty-request path shows a real message rather than
+failing quietly.
+
+---
+
+## SECOND CROSS-CUTTING LAW — silent declines, three instances
+
+> **A silent decline is a defect. If the suppressed action was a notification or
+> a correctness check, suppressing it defeats the feature.**
+
+| Gate | What was suppressed | What the user saw |
+|---|---|---|
+| 16 | the recurring check-in, whenever its popup was already open | the timer "never went off" |
+| 20.1 | the archive-law refusal message | "the delete button does nothing" |
+| 22 V1 | prompt-too-long, before sending | a confident answer about text the model never read |
+
+GATE-22 V1 is the severe form: the other two withheld an action, this one
+withholds a *warning* and returns plausible output in its place.
+
+---
+
 ## CROSS-CUTTING LAW — earned four times in one sweep
 
 > **A capability with its affordance removed is a defect, not a simplification.**
@@ -184,12 +279,31 @@ fault's signature. **Verify the gate bites by orphaning a live method.**
 
 ## Build order when the batch opens
 
-1. **GATE-20** — the only finding with a path to silent loss of the owner's
-   own writing.
-2. **GATE-18** — then every time figure means something.
-3. **REQ-TC-01** (per-button note + total) — depends on 2; building it first
-   would promote a wrong number to the most prominent place in the panel.
-4. **GATE-19.1 / 19.2** — date-boundary and nudge scheduling.
-5. **GATE-21 L1**, then **17 / 19.3 / 20.1 / 21 L2** as one affordance pass.
-6. **Shared window-geometry helper** — the centred/no-memory pattern recurs in
-   every room walked so far. Fix once, not six times.
+Ranked by *cost of being wrong*, not by effort. Correctness of stored data
+first, then truthfulness of what is displayed, then reach.
+
+| # | Item | Why here |
+|---|---|---|
+| 1 | **GATE-20** (save-on-navigate) | the only finding with a path to silent loss of the user's own writing |
+| 2 | **GATE-22 V1** (no length guard) | returns a confident wrong answer; the user cannot detect it from the output |
+| 3 | **GATE-18** (measure, don't assume duration) | until this lands, every time figure in the app is a count in disguise |
+| 4 | **GATE-22 V2** (storage split) | a privacy/availability decision; cheap now, expensive to unwind once documents accumulate |
+| 5 | **REQ-TC-01** (per-button note + total) | **blocked on 3** — building it first promotes a wrong number to the most prominent place in the UI |
+| 6 | **GATE-19.1 / 19.2** (date boundary, nudge scheduling) | wrong-day writes and a nudge that cannot fire outside one time window |
+| 7 | **GATE-21 L1** (unused placeholder) | two words; unblocks a feature that has never worked |
+| 8 | **Affordance pass** — 17, 19.3, 20.1, 21 L2 | one sweep, one law, one gate |
+| 9 | **Shared window-geometry helper** | the centred/no-memory pattern appears in every room walked. Fix once, not six times |
+
+Items 1–3 are correctness. 4 is a decision. 5–9 are reach and polish.
+
+### Gates required at batch close
+
+1. Every public action method has at least one call site outside its own
+   definition. *(affordance law)*
+2. No value labelled in units of time derives from a count × an assumed
+   spacing. *(duration law)*
+3. No early return on a notification or validation path without a user-visible
+   signal. *(silent-decline law)*
+
+**Each gate must be verified by reintroducing its defect.** Four gates in an
+earlier batch were green with their defect in place.
