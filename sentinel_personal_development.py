@@ -4437,6 +4437,29 @@ class BookReader:
         if existing is not None:
             try:
                 if existing.winfo_exists():
+                    # DEFECT LAW — a silent decline is a defect. This branch
+                    # used to reschedule and return with no beep, no visible
+                    # change and no error, so an unanswered check-in swallowed
+                    # every later interval: the auditor fired on time and the
+                    # owner saw nothing. Found 2026-12-05 after four intervals
+                    # vanished. The state where the nudge matters MOST is a
+                    # check-in left open, so re-ring it and count the backlog
+                    # instead of suppressing it. Never destroy the open window:
+                    # it may hold a half-typed note.
+                    n = int(getattr(self, "_time_audit_missed", 0)) + 1
+                    self._time_audit_missed = n
+                    try:
+                        import winsound
+                        winsound.MessageBeep(winsound.MB_ICONASTERISK)
+                    except Exception:
+                        pass
+                    try:
+                        existing.deiconify()
+                        existing.title("⏱ Time Check — %d interval%s unlogged"
+                                       % (n, "" if n == 1 else "s"))
+                        existing.lift()
+                    except tk.TclError:
+                        pass
                     self._schedule_next_time_audit(interval)
                     return
             except tk.TclError:
@@ -4521,6 +4544,7 @@ class BookReader:
     def _show_time_audit_popup(self, interval: int) -> None:
         win = tk.Toplevel(self.root)
         self._time_audit_win = win
+        self._time_audit_missed = 0   # fresh prompt: backlog counter resets
         win.title("⏱ Time Check")
         win.configure(bg=BG_DARK)
         try:
@@ -5852,10 +5876,27 @@ class BookReader:
 
         def _close():
             # Remember size and position so the owner only has to move it once.
+            # But NEVER persist a maximized/near-fullscreen geometry: this
+            # window exists at 620x500 precisely so it does not cover the
+            # workspace, and saving a zoomed size silently undoes that fix on
+            # the next open. One maximize to read the pie is not a preference.
             try:
-                st = self._load_handoff_state() or {}
-                st["time_log_geometry"] = win.winfo_geometry()
-                self._save_handoff_state(st)
+                geo = win.winfo_geometry()
+                zoomed = False
+                try:
+                    zoomed = (win.state() == "zoomed")
+                except tk.TclError:
+                    pass
+                m = re.fullmatch(r"(\d+)x(\d+)\+(-?\d+)\+(-?\d+)", geo or "")
+                if m and not zoomed:
+                    gw, gh = int(m.group(1)), int(m.group(2))
+                    sw2 = win.winfo_screenwidth(); sh2 = win.winfo_screenheight()
+                    if gw >= sw2 - 60 or gh >= sh2 - 90:
+                        zoomed = True          # fills the screen in practice
+                if m and not zoomed:
+                    st = self._load_handoff_state() or {}
+                    st["time_log_geometry"] = geo
+                    self._save_handoff_state(st)
             except Exception:
                 pass
             self._time_log_win = None
