@@ -27018,6 +27018,14 @@ class BookReader:
             _set_title(gtitle or "")
             area_var.set(self._zz_area_label(area))
             target_e.delete(0, tk.END); target_e.insert(0, target or "")
+            # Owner QA find (2026-12-05): the echo beside this field is
+            # driven by <KeyRelease>, which a programmatic insert does not
+            # fire. Loading a goal dated 2027-06-30 left the label still
+            # reading "Friday, 5 December 2025" from the goal before it.
+            # GATE-08/09 made this field SAY what it understood precisely
+            # so it could not mislead; saying it about the wrong date is
+            # the same defect wearing the fix as a disguise.
+            _echo_target()
             # GATE-10: the calendar field was prefilled with today and
             # never changed, so loading a goal dated the 10th still
             # filed its step on the 4th. It follows the goal now; the
@@ -27043,6 +27051,8 @@ class BookReader:
             _set_title("")
             area_var.set(self._WHEEL_AREAS[0][1])
             target_e.delete(0, tk.END)
+            _echo_target()      # same reason as in _load(): clearing the
+                                # field must clear what it claims to say
             status_var.set("active")
             progress_s.set(0)
             baseline_s.set(1); target_s.set(10); now_s.set(1)
