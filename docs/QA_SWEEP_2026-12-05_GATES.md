@@ -232,6 +232,13 @@ RIGHT
     route by kind, or ask once — and SAY which was used
 ```
 
+> **DECIDED 2026-12-05 — owner.** Yes: personal documents (balances, sleep,
+> anything the user calls private) write to `%LOCALAPPDATA%` and never sync.
+> The cloud-sync folder is retained for material intended to be shared.
+> This is a settled scope decision, not an open question. Implementation is
+> batched, not done — existing files in the sync folder are not to be moved
+> without the owner's say-so, since they are his data.
+
 ### Not a defect
 
 Generation runs on a background thread (no UI freeze), the input is a registered
@@ -287,7 +294,7 @@ first, then truthfulness of what is displayed, then reach.
 | 1 | **GATE-20** (save-on-navigate) | the only finding with a path to silent loss of the user's own writing |
 | 2 | **GATE-22 V1** (no length guard) | returns a confident wrong answer; the user cannot detect it from the output |
 | 3 | **GATE-18** (measure, don't assume duration) | until this lands, every time figure in the app is a count in disguise |
-| 4 | **GATE-22 V2** (storage split) | a privacy/availability decision; cheap now, expensive to unwind once documents accumulate |
+| 4 | **GATE-22 V2** (storage split) | **DECIDED — owner, 2026-12-05: yes.** Personal → `%LOCALAPPDATA%`, never synced; cloud folder kept for shareable material. Cheap now, expensive to unwind once documents accumulate |
 | 5 | **REQ-TC-01** (per-button note + total) | **blocked on 3** — building it first promotes a wrong number to the most prominent place in the UI |
 | 6 | **GATE-19.1 / 19.2** (date boundary, nudge scheduling) | wrong-day writes and a nudge that cannot fire outside one time window |
 | 7 | **GATE-21 L1** (unused placeholder) | two words; unblocks a feature that has never worked |
