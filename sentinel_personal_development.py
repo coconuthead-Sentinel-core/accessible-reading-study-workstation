@@ -5565,14 +5565,38 @@ class BookReader:
             sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
         except tk.TclError:
             sw, sh = 1280, 800
-        w = min(720, max(520, sw - 80)); h = min(640, max(440, sh - 110))
-        x = max(0, (sw - w) // 2); y = max(0, (sh - h) // 2 - 24)
+        # Owner QA find (2026-12-05): this opened dead-centre at 720x640 and
+        # covered the whole workspace, so nothing behind it could be read or
+        # screenshotted while it was up. Three changes: size it to its content
+        # (a 260px pie + legend) instead of to the screen, park it lower-left
+        # so it never lands on what you are reading (the ⏱ Time Check popup
+        # owns the top-right), and remember where you drag it.
+        w = min(620, max(540, sw - 80)); h = min(500, max(430, sh - 140))
+        x = 40; y = max(0, sh - h - 120)
+        saved = (self._load_handoff_state() or {}).get("time_log_geometry")
+        if isinstance(saved, str):
+            m = re.fullmatch(r"(\d+)x(\d+)\+(-?\d+)\+(-?\d+)", saved.strip())
+            if m:
+                gw, gh, gx, gy = (int(g) for g in m.groups())
+                # Clamp to the screen in use: a position saved on a second
+                # monitor must not strand the window where it can't be reached.
+                w = max(540, min(gw, sw)); h = max(430, min(gh, sh))
+                x = max(0, min(gx, sw - w)); y = max(0, min(gy, sh - h))
         win.geometry(f"{w}x{h}+{x}+{y}")
-        win.minsize(520, 440)
+        # 540x430 is the real content floor: the pie canvas is a fixed 260px
+        # and the legend rows need ~250px beside it. Anything smaller clips.
+        win.minsize(540, 430)
         win.configure(bg=BG_DARK)
         # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
 
         def _close():
+            # Remember size and position so the owner only has to move it once.
+            try:
+                st = self._load_handoff_state() or {}
+                st["time_log_geometry"] = win.winfo_geometry()
+                self._save_handoff_state(st)
+            except Exception:
+                pass
             self._time_log_win = None
             self._time_log_canvas = None
             self._time_log_legend = None
