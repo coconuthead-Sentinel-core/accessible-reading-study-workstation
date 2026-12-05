@@ -4461,7 +4461,7 @@ class BookReader:
             sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
         except tk.TclError:
             sw, sh = 1280, 800
-        w, h = 340, 380
+        w, h = 360, 450   # +70 tall for the four-line note box
         x = max(0, sw - w - 30); y = 60   # top-right, out of the way
         win.geometry(f"{w}x{h}+{x}+{y}")
         try:
@@ -4486,16 +4486,34 @@ class BookReader:
                  bg=BG_PANEL, fg=FG_MUTED, wraplength=300, justify=tk.LEFT,
                  font=("Segoe UI", 10)).pack(anchor="w")
 
-        note_var = tk.StringVar()
+        # Owner QA find (2026-12-05): this was a one-line Entry, so a pasted
+        # note longer than ~40 characters scrolled out of sight. The only way
+        # to read it back was to maximise the window — which blows the 340px
+        # layout up to full screen, leaving nothing behind it to screenshot
+        # and breaking the owner's working loop (decide → note → category →
+        # 20 min → capture). A four-line box removes the reason to maximise.
         nrow = tk.Frame(win, bg=BG_DARK, padx=12); nrow.pack(fill=tk.X, pady=(8, 2))
         tk.Label(nrow, text="✏ note (optional)", bg=BG_DARK, fg=FG_MUTED,
                  font=("Segoe UI", 8)).pack(anchor="w")
-        ent = tk.Entry(nrow, textvariable=note_var, bg=BG_INPUT, fg=FG_TEXT,
-                       insertbackground=FG_TEXT, relief=tk.FLAT,
-                       font=("Segoe UI", 10))
-        ent.pack(fill=tk.X, ipady=3)
-        # Toolbar-driven input law: Enter commits, same as yellow Save.
-        ent.bind("<Return>", lambda _e: _commit_default())
+        ent = tk.Text(nrow, height=4, wrap=tk.WORD, bg=BG_INPUT, fg=FG_TEXT,
+                      insertbackground=FG_TEXT, relief=tk.FLAT,
+                      font=("Segoe UI", 10))
+        ent.pack(fill=tk.X)
+
+        def _note_text() -> str:
+            try:
+                return ent.get("1.0", tk.END).strip()
+            except tk.TclError:
+                return ""
+
+        def _on_return(_e):
+            # Toolbar-driven input law: Enter commits, same as yellow Save.
+            # "break" stops the Text class binding inserting a newline first.
+            _commit_default()
+            return "break"
+        ent.bind("<Return>", _on_return)
+        # Shift+Return still breaks a line, for a note worth two sentences.
+        ent.bind("<Shift-Return>", lambda _e: None)
         self._attach_clipboard_menu(ent)
         ent.bind("<FocusIn>", lambda _e: self._set_mic_target(ent), add="+")
 
@@ -4506,7 +4524,7 @@ class BookReader:
             # Remember the tap so the toolbar's yellow Save can file the
             # next check-in under the same category (first use: A-1 Task).
             self._time_audit_last_category = label
-            self._log_time(label, interval, note_var.get().strip())
+            self._log_time(label, interval, _note_text())
             _close()
 
         def _commit_default():
@@ -4522,6 +4540,11 @@ class BookReader:
                       cursor="hand2", borderwidth=0).grid(
                           row=i // 2, column=i % 2, sticky="nsew", padx=3, pady=3)
         grid.columnconfigure(0, weight=1); grid.columnconfigure(1, weight=1)
+        # GATE-15 half 1: only the columns had weight, so on a maximised
+        # window the rows stayed at natural height and ~40% of the panel was
+        # dead black space under the buttons. Give the rows weight too.
+        for _r in range((len(TIME_AUDIT_CATEGORIES) + 1) // 2):
+            grid.rowconfigure(_r, weight=1)
 
         def _hide_for_snip():
             """📷 — duck fully out of sight for 20 seconds, then come back by
