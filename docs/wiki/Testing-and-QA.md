@@ -198,3 +198,64 @@ here as one gate by the proprietor's order.)
 then the assistant reconciles: defects get triaged, the suite stays
 green, results get committed and mirrored. Maintenance mode until the
 sheet is clean.
+
+---
+
+## TC-GOALS-01 — Goal lifecycle test case (owner-authored, 2026-12-05)
+
+The proprietor specified this verbally during the 2026-12-05 session. Written
+down here as a **test case**: a named, ordered sequence of steps with one
+expected result per step, repeatable by anyone, pass/fail with no judgement
+call. Reusing it on each life area makes it a **parameterized** test case —
+same script, seven inputs.
+
+**Feature under test:** Goals panel (Wheel of Life → any gate)
+**Precondition:** at least two saved goals exist in the area under test.
+
+| # | Step | Expected result |
+|---|---|---|
+| 1 | Open the gate from the Wheel | Goals panel opens, badge names the area, list filtered to it, form blank |
+| 2 | Select an existing goal | Every field populates — title, area, **target date AND its echo**, status, baseline/target/now, all five long boxes, graph |
+| 3 | Read it and decide whether it still applies | — (the review itself; no software behaviour) |
+| 4 | Change Status → `parked` via the dropdown | Dropdown accepts it |
+| 5 | Click **Log check-in** | Status bar confirms; list entry re-labels to PARKED |
+| 6 | Repeat 2–5 for the second goal | Same |
+| 7 | Click **+ New** | Form clears completely, **including the date echo**; cursor in Goal |
+| 8 | Dictate or type the goal, why, obstacles, skills, people, plan | **Every field accepts the microphone**, not just the long boxes |
+| 9 | Enter a target date | Echo reads back the date actually in the field |
+| 10 | Click **Save** | Goal persists and appears in the list |
+| 11 | Click **Log check-in** | Check-in recorded, progress recomputes, graph redraws |
+| 12 | Start the Pomodoro cycle | Timer runs; Time Check fires at the interval |
+
+**Exit criterion (the proprietor's own words, formalized):** the feature passes
+when every step produces its expected result, in every gate, with no silent
+declines and no stale readings.
+
+### Scope note — this does NOT need running seven times
+
+There is exactly **one** Goals form. All seven gates enter it through
+`_enter_goals_room(area)`, which only clears the form, sets the badge and
+filters the list. Everything in steps 2–11 is shared code.
+
+- Run **TC-GOALS-01 in full once**, in any one gate.
+- Run a **short per-gate check** in the other six: open the gate → badge names
+  the right area → the list shows only that area's goals → form is blank.
+
+That is 1 full pass + 6 short passes, not 7 full passes.
+
+### Honest limit of this test case
+
+Passing TC-GOALS-01 proves the **happy path** works. It does not prove the
+feature is correct. Still missing, and worth their own cases later:
+
+- **Negative cases** — an unparseable date, an empty title, a target below
+  the baseline, text longer than the field.
+- **Interruption cases** — switch goals mid-edit, close the panel without
+  saving, click New with unsaved changes.
+- **Persistence** — close the app and reopen; is it all still there?
+
+The three defects found on 2026-12-05 (mic whitelist, stale echo on load,
+stale echo on clear) were all **state-transition** faults — the field was
+right when typed into and wrong when arrived at from somewhere else. That is
+the gap a step-by-step happy path is weakest at, which is why step 2 and step
+7 above name the echo explicitly.
