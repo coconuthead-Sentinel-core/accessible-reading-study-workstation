@@ -4523,6 +4523,40 @@ class BookReader:
                           row=i // 2, column=i % 2, sticky="nsew", padx=3, pady=3)
         grid.columnconfigure(0, weight=1); grid.columnconfigure(1, weight=1)
 
+        def _hide_for_snip():
+            """📷 — duck fully out of sight for 20 seconds, then come back by
+            itself with the typed note still in the box.
+
+            Owner QA find (2026-12-05): this popup is -topmost by design, so
+            it floats over everything and lands in every screenshot. There was
+            no way to get it out of the way: closing it is the only exit, and
+            that throws away whatever note has been typed. Minimising is no
+            good either — the window has to return on its own, because the
+            whole point of an ambient timer is that you don't have to remember
+            it. Withdraw + a timed deiconify keeps every widget alive, so the
+            note, the interval and the last-used category all survive."""
+            try:
+                win.withdraw()
+            except tk.TclError:
+                return
+
+            def _back():
+                # If the next chime already replaced this popup, stay gone.
+                if getattr(self, "_time_audit_win", None) is not win:
+                    return
+                try:
+                    if not win.winfo_exists():
+                        return
+                    win.deiconify()
+                    win.attributes("-topmost", True)
+                    win.lift()
+                except tk.TclError:
+                    pass
+            try:
+                win.after(20000, _back)
+            except tk.TclError:
+                pass
+
         foot = tk.Frame(win, bg=BG_DARK, padx=12); foot.pack(fill=tk.X, pady=(2, 10))
         tk.Button(foot, text="Snooze 10 min",
                   command=lambda: (_close(), self._schedule_next_time_audit(10)),
@@ -4530,6 +4564,11 @@ class BookReader:
                   activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                   relief=tk.FLAT, padx=8, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.LEFT)
+        tk.Button(foot, text="📷 Hide 20s", command=_hide_for_snip,
+                  font=("Segoe UI", 9, "bold"), bg=BG_PANEL, fg=FG_TEXT,
+                  activebackground=ACCENT_CYAN, activeforeground=_ink(ACCENT_CYAN),
+                  relief=tk.FLAT, padx=8, pady=3, cursor="hand2",
+                  borderwidth=0).pack(side=tk.LEFT, padx=(6, 0))
         tk.Button(foot, text="Turn off",
                   command=lambda: (_close(), self._set_time_audit_enabled(False)),
                   font=("Segoe UI", 9), bg=BG_PANEL, fg=FG_MUTED,
