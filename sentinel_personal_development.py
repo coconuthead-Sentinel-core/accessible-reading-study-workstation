@@ -17593,6 +17593,12 @@ class BookReader:
                 cur = target.get()
                 lead = "" if (not cur or cur.endswith(" ")) else " "
                 target.insert(tk.END, lead + text + " ")
+                # A programmatic insert fires no <KeyRelease>, so any
+                # validator hanging off one stays stale — the Target date
+                # echo would keep showing the OLD reading of a date that
+                # had just been spoken. Nudge it so what the field says
+                # about itself matches what is in it.
+                target.event_generate("<KeyRelease>")
             except tk.TclError:
                 pass
             return
@@ -26579,6 +26585,15 @@ class BookReader:
         # A title is one line of meaning even when it wraps across
         # three, so Return leaves the field rather than growing it.
         title_e.bind("<Return>", lambda _e: (title_e.tk_focusNext().focus_set(), "break")[1])
+        # Owner QA find (2026-12-05): dictation uses a WHITELIST —
+        # _start_mic reads self._mic_target, which is only ever set by an
+        # explicit <FocusIn> binding like this one. The global focus
+        # tracker at root.bind_all feeds _ftb_last_focus_target, which the
+        # toolbar buttons use but the mic does not. A field without this
+        # line does not refuse dictation; it sends it to Notes instead.
+        # Not one field: NO field in this whole form had it.
+        title_e.bind("<FocusIn>", lambda _e: self._set_mic_target(title_e),
+                     add="+")
 
         meta = tk.Frame(form, bg=BG_DARK)
         meta.pack(fill=tk.X, pady=(6, 0))
@@ -26640,6 +26655,10 @@ class BookReader:
                 fg=ACCENT_AMBER if unreadable else FG_MUTED)
         target_e.bind("<KeyRelease>", _echo_target)
         target_e.bind("<FocusOut>", _echo_target)
+        # The field the owner actually reported: speak a date here and it
+        # went to Notes. See the note on title_e above.
+        target_e.bind("<FocusIn>", lambda _e: self._set_mic_target(target_e),
+                      add="+")
         # GATE-10: editing the target date moves the calendar with it.
         # Bound late -- _sync_calendar_day is defined further down, so
         # this resolves at event time rather than at build time.
@@ -26781,6 +26800,11 @@ class BookReader:
                         insertbackground=FG_TEXT, relief=tk.FLAT,
                         font=("Segoe UI", 10), padx=6, pady=4, undo=True)
             t.pack(fill=tk.X)
+            # Covers all five long-form boxes (Why / Obstacles / Skills /
+            # People / Plan of action) in one line — none of them were on
+            # the dictation whitelist either.
+            t.bind("<FocusIn>", lambda _e, b=t: self._set_mic_target(b),
+                   add="+")
             return t
 
         why_t = _ftext("Why — what's in it for me (benefits)", 2)
@@ -26864,6 +26888,8 @@ class BookReader:
         def _mark_day_typed(_e=None):
             day_e._user_typed = True
         day_e.bind("<KeyRelease>", _mark_day_typed)
+        day_e.bind("<FocusIn>", lambda _e: self._set_mic_target(day_e),
+                   add="+")
 
         def _add_to_calendar():
             steps = [ln.strip() for ln in
