@@ -444,3 +444,306 @@ Items 1–3 are correctness. 4 is a decision. 5–9 are reach and polish.
 
 **Each gate must be verified by reintroducing its defect.** Four gates in an
 earlier batch were green with their defect in place.
+
+---
+
+# THIRD HOUR — 2026-12-05, cycles 5–8
+
+Track hub closed out. Three rooms walked: Not-To-Do, Streaks (second pass),
+Password Strength. **Nothing fixed — log only**, per the standing batch rule.
+
+> *Privacy note, unchanged: this file is the engineering mirror. Owner log
+> content, reflection text, health entries, schedule detail and any real
+> credential material are deliberately excluded. Examples below are synthetic.*
+
+---
+
+## GATE-26 — Not-To-Do / distraction blocker. Eight findings.
+
+### N1 *(SEVERE — the only defect so far that can damage the host OS)*
+
+The site blocker writes `127.0.0.1` redirects into the Windows `hosts` file
+between delimiter comments. The UI promises *"Closing this app lifts any block."*
+That promise is kept in exactly one place: the clean-shutdown path.
+
+It does **not** run on a crash, a process kill, or a forced close at reboot. And
+nothing at startup reconciles the file — `_hosts_remove()` has two call sites,
+both inside `_stop_site_block()`.
+
+Consequence: the blocked domains stay redirected **system-wide, for every browser
+and every user account, indefinitely**, recoverable only by hand-editing a
+protected system file with administrator rights. The user has no reason to connect
+the symptom to an application they closed days earlier.
+
+Compounding: the active-block flag is in-memory only and never persisted, so after
+a restart the app believes nothing is blocked while the file says otherwise.
+
+**Fix:** unconditional `_hosts_remove()` at startup, before the window is built,
+plus a persisted block-until timestamp so a legitimate in-progress block can be
+re-armed rather than dropped. The existing delimiter pair already makes the
+section safe to strip.
+
+### N2 — Duration options do not include the app's own default cadence
+
+Offered: 30 / 60 / 90 / "Until I stop". The application's time-audit interval
+defaults to 15 minutes and the user's working rhythm is the 15-minute cycle.
+**The blocker cannot be set to one focus cycle.** 25 (the classic Pomodoro) is
+also absent.
+
+### N3 — Duration labels and durations are two hard-coded lists; mismatch is silent
+
+```python
+return {"30 min": 30, "60 min": 60, "90 min": 90,
+        "Until I stop": 0}.get(dur_var.get(), 60)
+```
+
+Add an option to the menu and forget the dict and the user selects 15, receives
+**60**, and the confirmation dialog still reads "15 min" — the span string is
+built from the already-defaulted integer. **Silent-decline law, fourth instance.**
+Fix with one ordered source of truth the menu is generated from.
+
+### N4 — Delete implemented, no affordance. *Third room, sixth instance.*
+
+`_delete()` is complete and correct; one line below it a comment records that the
+widget was removed. Identical to the two previously logged. The user cannot remove
+a domain, retire a commitment, or clear a typo. The list only grows.
+
+**Capability-without-affordance is now six instances across four rooms.** This is
+the signature of a single widget-removal pass, and it needs one deliberate
+replacement decision, not six patches.
+
+### N5 — Two contradictory deletion models
+
+Reads filter `WHERE active=1` (soft delete); the delete path issues
+`DELETE FROM` (hard delete); `active` is written as `1` at insert and **never set
+to 0 anywhere**. The soft-delete machinery is dead weight and there is no way to
+park an entry temporarily. Hard delete also has no confirmation.
+
+### N6 — Elevation is checked only after the user commits
+
+No admin check at window open. Sequence: pick duration → press the button →
+approve a confirmation dialog → *then* receive "couldn't edit the hosts file."
+**The app asks the user to confirm an action it already knows will fail.** An
+affordance without the capability behind it — the mirror image of N4.
+
+### N7 — The block timer is a single `after()` across machine sleep
+
+A 90-minute block is one 5,400,000 ms one-shot. On a laptop that suspends, Tk's
+`after` is not a wall-clock alarm. With no persisted end-time (N1) there is
+nothing to reconcile against when it misses. **Duration law, same family as the
+time-audit and time-log defects: time assumed, never measured.**
+
+### N8 — Room absent from the floating-toolbar dock map
+
+Fourth window shipped unregistered. The toolbar's advertised universality is false
+in at least four rooms.
+
+---
+
+## GATE-27 — Streaks, second pass. Coaching text the UI cannot satisfy.
+
+### S1 *(HIGH)* — The guidance asks for a field that has no column
+
+The lapse banner reads: *"Pick an exact time: 'At ___ I will do this habit.'"*
+The blank is printed literally. There is no control that accepts it, and the
+schema explains why:
+
+```sql
+CREATE TABLE habits (id, cue, new_habit, two_min, created_at, updated_at)
+```
+
+`cue` is the habit-stacking **anchor** ("after I [cue], I will…"). There is **no
+time column**. The banner asks for an implementation intention ("at TIME…"); the
+table was built for habit stacking. **The coaching text and the data model
+implement two different techniques, and only one of them was built.**
+
+**New fault family — coaching without a control.** Distinct from a dead control
+and worse in effect: a dead button looks broken, whereas an instruction the user
+cannot follow reads to the user as their own failure.
+
+### S2 *(HIGH)* — Missing data is rendered as recorded failure
+
+The red fresh-start banner fires on two consecutive misses, where "miss" is:
+
+```python
+yest_miss = (yest >= created and yest.isoformat() not in dates)
+```
+
+`not in dates` means **no row exists**. It does not mean the user failed. It
+means nobody clicked.
+
+This escalates the previously logged day-colouring item from display to
+**correctness**: the same conflation feeds the lapse classifier, and the output is
+an accusation. A day on which the user did the work but did not record it is
+reported back as a lapse requiring a fresh start — in the one room whose entire
+purpose is to protect motivation.
+
+**Fix:** three states, not two — `done`, `missed`, `unrecorded`. A day before the
+habit existed, a day with no entry, and a day explicitly marked as missed are
+three different facts. Only the middle should be amber; none should be red without
+the user saying so.
+
+### S3 — The schema cannot hold a quantity
+
+```sql
+CREATE TABLE habit_marks (habit_id, day, created_at,
+                          PRIMARY KEY (habit_id, day))
+```
+
+With `INSERT OR IGNORE`, the second mark on the same day is discarded silently.
+A day holds *done* or nothing. "Four sessions today" and "one session today"
+produce identical rows. The question is not unexposed by the UI — **it is
+unrepresentable in the database.**
+
+### S4 — The mark timestamp records the click, not the work
+
+No start, no stop, no duration. Any session count added here must be derived from
+measured intervals or it inherits the duration-law defect.
+
+### S5 — "Success rate" has no denominator
+
+The table stores completions only. There is no attempted, no target. The sole
+computable ratio is days-marked ÷ days-elapsed, which per S2 scores every
+unrecorded day as a failure. **Any rate shown today would be wrong in the same
+direction as the red days.**
+
+### REQ-ST-01 — Count and rate for repeated-session habits
+
+1. `habit_marks` gains `count INTEGER NOT NULL DEFAULT 1`; `habits` gains
+   `daily_target INTEGER` (NULL = binary habit, behaviour unchanged).
+2. The day cell shows `n/target` and increments on click.
+3. Rate = `SUM(count) / SUM(daily_target)` over days **with a record or an
+   explicit miss** — never over unrecorded days.
+
+**Dependency: S2 first.** A rate computed over a calendar that treats silence as
+failure is worse than no rate at all.
+
+---
+
+## GATE-28 — Password strength meter. Measured, and it is wrong.
+
+Standing law applied: a scorer is never trusted on inspection. The kernel was
+executed against a probe set. All inputs below are synthetic.
+
+```
+  186.1  Very strong centuries+   common=False  'qwertyuiopasdfghjklzxcvbnm1234567890'
+   97.9  Strong      centuries+   common=False  'correct horse battery staple'
+   75.7  Strong      centuries+   common=False  'my password is password'
+   70.0  Strong      centuries+   common=False  'FirstName LastName 1234'
+   36.1  Reasonable  ~4 seconds   common=False  'Tr0ub4dor&3'
+   19.7  Very weak   instant      common=False  '1234567'
+    8.0  Very weak   instant      common=True   'password'
+```
+
+### P1 *(SEVERE)* — Character entropy is not guessability
+
+The module computes a brute-force estimate and a Shannon-entropy estimate and
+takes the minimum, describing that as attacker-favorable. **Both model the same
+attacker** — one guessing character by character. Neither models a dictionary or
+phrase attack, which is the attack that actually breaks human-chosen passwords.
+
+The proof is one measured line: the keyboard typed top to bottom followed by the
+number row scores **186.1 bits, "Very strong", "cracks in centuries+"**. It is in
+every cracking wordlist in existence.
+
+The docstring is accurate about what the Shannon term does — it *"penalizes
+low-diversity strings"*. That is all it does. It measures **character variety**,
+not **guessability**, and the UI reports the first under the name of the second.
+
+**A security tool producing falsely reassuring numbers is the highest-consequence
+defect in this sweep**, because acting on its output leaves the user measurably
+worse off than ignoring it.
+
+### P2 — Common-password check is exact-match against 21 entries
+
+`s.lower() in _COMMON` cannot see a common password **inside** a string — hence
+`'my password is password'` at 75.7 bits with `common=False`. The corpus also
+contains `123456`, `12345678` and `123456789` but **not** `1234567`.
+
+The docstring is honest that the corpus is illustrative. **The screen is not** —
+nothing tells the user the check is a 21-item demonstration.
+
+### P3 — Two threat models contradicting each other on one line
+
+Band thresholds (28 / 36 / 60 / 128) come from throttled-online guidance;
+the crack-time label assumes an offline GPU at 1e10 guesses/second. Measured
+result: **"Reasonable · ~4 seconds."** The entire bottom of the "Reasonable" band
+is under four seconds. Pick one model and state it on screen.
+
+### P4 — The crack-time label saturates
+
+75.7 bits and 186.1 bits both print `centuries+`, so the display cannot
+distinguish adequate from excellent — the one comparison a meter exists to make.
+
+### Fix direction
+
+Do not hand-roll a guessability model. The reference implementation is **zxcvbn**
+(Wheeler, USENIX Security 2016): scores against word lists, keyboard walks, dates,
+repeats and substitutions, and reports guesses rather than variety. A pure-Python
+port is a drop-in and preserves the no-storage, no-network property exactly.
+
+**Interim, until that lands: stop printing a band and a crack time.** Show length
+and concrete warnings only. An absent number beats a wrong one on a security
+screen.
+
+### REQ-PW-01 — Scope ruling: this panel is a meter, not a vault
+
+The panel stores nothing, by design and by code — the scorer is a pure function,
+and the on-screen text says so. A credential vault was considered and **declined
+on the record**:
+
+1. The study database is mirrored whole to cloud storage (logged earlier this
+   sweep). A vault on existing storage would place credentials in the cloud
+   immediately.
+2. Correct key derivation, authenticated encryption, memory hygiene, clipboard
+   handling and recovery are each a well-understood way to lose everything.
+3. Mature local-first managers already solve it.
+
+**Shape of record: a manager stores; this panel checks.** Keeping the meter and
+fixing P1–P4 makes it a useful companion to a real manager.
+
+---
+
+## TWO NEW LAWS (third hour)
+
+**Fourth law — coaching without a control.** Guidance text that instructs the user
+to supply something must be backed by a control that accepts it and a column that
+stores it. *(GATE-27 S1.)*
+
+**Fifth law — unrecorded is not failed.** No display may render the absence of a
+record as a negative result. Absent, negative and positive are three states.
+*(GATE-27 S2; escalates the earlier day-colouring item to correctness.)*
+
+---
+
+## REVISED BUILD ORDER — supersedes the table above
+
+| # | Item | Why here |
+|---|------|----------|
+| 1 | **GATE-26 N1** (hosts file left dirty) | the only defect that can damage the host OS; fix is one unconditional call at startup plus a persisted timestamp |
+| 2 | **GATE-28 P1–P4** (strength meter) | a security tool giving falsely reassuring numbers; interim fix is subtractive and ships in minutes |
+| 3 | **GATE-27 S2 / GATE-20** (unrecorded ≠ failed) | correctness, and the harm is motivational in the room meant to protect motivation |
+| 4 | **GATE-27 S1** (coaching without a control) | the guidance is currently unfollowable |
+| 5 | **GATE-18** (duration measured, not assumed) | unblocks every count and rate downstream |
+| 6 | **GATE-22 V1 / V2** (storage split) | decided; cheap now, expensive once documents accumulate |
+| 7 | **REQ-TC-01**, **REQ-ST-01** | both blocked on 5 |
+| 8 | **GATE-26 N2+N3** (durations, one source of truth) | small, and removes a silent-default path |
+| 9 | **Affordance pass** — six instances, four rooms | one decision, one sweep, one gate |
+| 10 | **GATE-19.1 / 19.2**, **GATE-21 L1**, shared geometry helper | reach and polish |
+
+## REVISED CLOSE GATES
+
+Five now, each verified by reintroducing its defect:
+
+1. Every public action method has ≥1 call site outside its own definition.
+2. No value labelled in units of time derives from a count × an assumed spacing.
+3. No early return on a notification or validation path without a user-visible
+   signal.
+4. No guidance string containing a fill-in blank ships without a bound input.
+5. No renderer maps "no row" to a failure state.
+
+## SWEEP STATUS
+
+Track hub **closed** — all six rooms walked. Six life gates remain.
+
+**Open: 25 findings across 13 gates. Fixed: 1. Decisions taken: 2. Laws: 5.**
