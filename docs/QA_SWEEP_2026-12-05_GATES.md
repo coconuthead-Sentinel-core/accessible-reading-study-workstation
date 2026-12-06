@@ -1005,3 +1005,86 @@ Mental, Spiritual, Physical, Social.
 
 **Open: 34 findings across 16 gates. Fixed: 1. Decisions: 2. Scope additions: 3.
 Laws: 7.**
+
+---
+
+## GATE-31 — Goals room, fifth life-area walk
+
+**Charter.** Full goal lifecycle in a fifth life area: title, target date, baseline/target/current
+sliders, check-in, five long-form fields, save, add-to-calendar. Persistence verified by direct
+read-only query against the live database.
+
+**Persistence: PASS on every field.**
+
+| check | verdict |
+|---|---|
+| life_area stored correctly | PASS |
+| target date normalised (`M/D/YYYY` → ISO) | PASS |
+| baseline / target round-trip | PASS |
+| progress derived correctly | PASS — matches `progress_pct` |
+| check-in row written | PASS |
+| five long-form fields non-empty after save | PASS |
+| status | PASS |
+
+Fifth consecutive clean persistence result. **GATE-30 G1** (a target date lost on save) has not
+reproduced in four subsequent walks and remains scoped to the restart→reload→save cycle rather
+than to ordinary saves.
+
+### GATE-31 G3-CONFIRM — duplicate guard keyed on composed display text
+
+**Severity:** medium · **Law:** 8
+
+The add-to-calendar path writes a planner row and guards against duplicates by comparing a
+*composed display title* against existing rows for that day. The composed title concatenates the
+goal title with the plan-of-action field. When that field is populated between two invocations,
+the composed string changes, the comparison misses, and a second row is written for the same
+goal on the same day.
+
+Observed: two planner rows, one goal, one day. Length delta between them equals the length of
+the plan-of-action field plus its separator — an exact, reproducible signature.
+
+The guard is **not** absent and **not** broken. An intermediate invocation with an unchanged
+composed title was correctly rejected and surfaced `Already on <date>:` to the user. Same code,
+different input string, opposite outcome.
+
+**Fix.** Key the guard on `(goal_id, day)`. `planner_tasks` currently carries
+`(id, day, title, minutes, done, sort_order, created_at, updated_at)` — no goal reference.
+Additive migration following the established `PRAGMA table_info` → `ALTER TABLE … ADD COLUMN`
+pattern, `DEFAULT NULL` so historical rows are not assigned a parent they never had.
+
+**Impact.** The planner is the application's durable ledger. Every goal filed under current
+behaviour can land twice. A ledger that double-counts is not a ledger.
+
+### GATE-31 G7 — progress graph does not redraw on slider change
+
+**Severity:** low · **Law:** 5 (state-without-indicator)
+
+With the baseline and target sliders set to new values but no check-in yet logged, the progress
+graph continued to render its previous axis scale — displaying a target that contradicted the
+target control positioned directly above it.
+
+`_draw_goal_graph()` is invoked on goal load and from the check-in handler. It is not bound to
+the baseline/target variables, so the axis holds its last-drawn scale until a check-in forces a
+redraw.
+
+**Fix.** Trace the baseline and target variables to the redraw function, or redraw on slider
+release. No schema change.
+
+Stored values were correct throughout; this is a display defect, not a data defect.
+
+---
+
+## Law 8 — uniqueness guards key on identity, never on display text
+
+> A uniqueness guard must key on the identity of the record, never on text composed for display.
+
+Composed display text is a function of mutable fields. A guard keyed on it weakens silently
+whenever one of those fields changes, and the weakening is invisible because the guard still
+*works* — it simply stops matching. GATE-31 demonstrated both outcomes from a single code path
+within one minute.
+
+**Static gate.** Flag any comparison in a duplicate-detection path whose predicate includes a
+value produced by string concatenation or interpolation rather than a stable key. Verified at
+batch close by reintroducing the title-keyed comparison and confirming the gate fails.
+
+**Laws in force: 8.**
