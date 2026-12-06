@@ -747,3 +747,261 @@ Five now, each verified by reintroducing its defect:
 Track hub **closed** — all six rooms walked. Six life gates remain.
 
 **Open: 25 findings across 13 gates. Fixed: 1. Decisions taken: 2. Laws: 5.**
+
+---
+
+# FOURTH HOUR — 2026-12-05, cycles 9–12
+
+Career gate walked with the owner driving the live window. **Nothing fixed.**
+
+> *Privacy note: sanitised mirror. The owner's own goal content, household
+> circumstances, locations and personal commitments stay out of this file. What
+> follows is the engineering record only.*
+
+---
+
+## REQ-HOME-01 — An eighth Wheel spoke: Physical Environment
+
+**Owner-approved scope addition.** The canonical Wheel of Life has eight spokes;
+this build shipped seven. The missing one is **Physical Environment** — home and
+surroundings. Nothing in the existing seven holds a dwelling: not Physical (the
+body), not Family, not Financial.
+
+**Cheapest item in the batch, because the code is already data-driven.** Twenty
+call sites derive from one list; the Wheel sliders, gate buttons, Goals dropdown,
+SQL column lists and colour lookups all iterate it. The Wheel is slider rows, not
+a radar chart, so there is no geometry to rework.
+
+Five hand edits: the tuple, a colour, the column, a migration following the
+pattern at `study_db.py:848`, and a stale "7 spokes" comment.
+
+**The one real decision.** Every existing spoke is `NOT NULL DEFAULT 5`. Copying
+that exactly would be wrong: there are 17 historical snapshots, and defaulting
+the new column to 5 writes a self-assessment that was never made into seventeen
+dated rows, then draws a confident flat line through it.
+
+```sql
+ALTER TABLE wheel_of_life ADD COLUMN environment INTEGER   -- NULL, not 5
+```
+
+**Law 5 applied as a design constraint before the defect was written** rather
+than found afterwards. NULL means "not rated"; the renderer shows a gap.
+
+## REQ-HOME-02 — A contacts table
+
+**Verified by query: of sixty tables, none stores a person or a business.** No
+name, no phone number, no vendor record anywhere. A search of every
+`CREATE TABLE` for `phone|contact|vendor|email` returns one false positive.
+
+Today the only home for such a value is free text inside `appointments.notes` or
+`goals.action_plan` — unsearchable, unlinked, and retyped on every use.
+
+**Why it is a requirement and not a convenience:** re-entering a ten-digit number
+by hand is the highest-error operation this application can ask of a user with
+dysgraphia and dyscalculia, and it is currently asking for it on every single
+interaction. Carrying the load that memory and handwriting drop is the stated
+purpose of the product; a phone number is the canonical instance of that load.
+
+```sql
+CREATE TABLE IF NOT EXISTS contacts (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '', person TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',      -- TEXT, never INTEGER
+    email TEXT NOT NULL DEFAULT '', trade TEXT NOT NULL DEFAULT '',
+    town  TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+    life_area TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+```
+
+`phone` is TEXT. Leading zeros, extensions and formatting die in an integer
+column and no arithmetic is ever performed on a phone number. Written down so the
+trap cannot be walked into.
+
+`appointments` and `expenses` each gain a nullable `contact_id`.
+
+> **HARD DEPENDENCY: must not ship before GATE-24 (whole-database cloud mirror)
+> is resolved.** This is the first item in the batch where the data at risk is
+> not the owner's own. A user can consent to their own records reaching a cloud
+> folder; they cannot consent on a third party's behalf.
+
+## REQ-HOME-03 — Quotes
+
+`expenses` records a completed transaction. A quote is money **not yet spent**,
+from a named party, with an expiry, **competing with other quotes for the same
+job**. Nothing models that, so the compare-three-bids step — the one that decides
+the outcome — has nowhere to happen.
+
+Table keyed on `job`, carrying `contact_id`, `amount`, `received_on`,
+`valid_until`, `status`, and `expense_id` set on acceptance. **Accepting a quote
+writes the expense row and back-links it**, so the figure is never retyped.
+
+Two laws applied in advance: a job with one quote reads "1 of ? bids", never
+"lowest" (Law 5); and `status` derives from `valid_until` against today rather
+than freezing at write time, or an expired price keeps reading "open" (duration
+law).
+
+Cleanest after REQ-HOME-02, which is behind GATE-24.
+
+---
+
+## GATE-29 — Goals counter: `parked` and `no_date` reported as "on track"
+
+Proven by executing the kernel against live rows.
+
+```
+   status=parked -> badge='PARKED'  level=parked  behind=False
+   status=parked -> badge='PARKED'  level=parked  behind=False
+   COUNTER SAYS:  0 behind   2 on track   0 done
+
+   probe: level=parked  -> counted as ON TRACK
+   probe: level=no_date -> counted as ON TRACK
+```
+
+`lyceum/goals.py` declares six states and `accountability()` returns the right
+one every time. `summarize()` discards it:
+
+```python
+if behind:            n_bad  += 1
+elif level == "done": n_done += 1
+else:                 n_ok   += 1      # parked and no_date land here
+```
+
+**The list and the summary contradict each other on the same screen.** A
+deliberately suspended goal and a goal with no target date both report healthy.
+
+Mirror image of GATE-27 S2: that renders pessimism it has not earned, this
+renders optimism it has not earned. Same root — a multi-state fact collapsed into
+a two-state display by a catch-all `else`.
+
+> **LAW 6 — no catch-all bucket on a known enumeration.** If a function declares
+> N states, a summary of it handles N, not N-minus-a-default.
+
+---
+
+## GATE-30 — Goals panel. Six findings; one is silent partial data loss.
+
+### G1 *(SEVERE)* — A save that persists five fields and drops a sixth
+
+The owner entered a target date in a slash format. The field acknowledged it in
+plain words. He saved, **shut the application down entirely, relaunched, and
+reopened the panel.**
+
+```
+goal row after restart:
+  why=289  obs=119  skills=311  people=67  plan=169   target_date=''
+```
+
+Five long-form fields persisted. **The target date did not**, and the goal now
+reads "SET A DATE". The normaliser is not at fault — tested directly, it returns
+ISO correctly for every format offered in the UI's own hint text.
+
+**Mechanism undetermined; needs a live repro rather than more static reading.**
+What is established: the save is partial and the loss is silent.
+
+**Chains with GATE-29.** Date lost → level becomes `no_date` → the catch-all
+counts it as ON TRACK. The application loses the deadline and then reports the
+deadline-less goal as healthy.
+
+> **Found only because of a full process restart.** A persistence claim verified
+> by looking at the screen would have passed. Recording as method: **a save is
+> tested across a process restart or it is not tested.**
+
+### G2 *(HIGH)* — Five long-form boxes scroll with no scrollbar
+
+`_ftext()` builds `tk.Text(height=2, wrap=WORD)` with **no `Scrollbar` and no
+`yscrollcommand`**, for Why, Obstacles, Skills, People and (at height 4) Plan.
+
+A Text widget never truncates; it scrolls to follow the cursor. With two visible
+lines and dictated input of 150–300 characters, the opening words move above the
+fold and nothing on screen indicates they still exist.
+
+**The owner read this as data loss and changed his behaviour because of it** —
+he deliberately shortened his next answer to make it fit. Nothing was lost (an
+existing record holds 364 and 424 characters in the same boxes), but the
+interface implied otherwise, and the result was thinner content in the field the
+application exists to collect.
+
+The correct pattern already exists in this codebase: the Not-To-Do listboxes pair
+`tk.Scrollbar` with `yscrollcommand`. One helper function, five boxes, one
+change. Raise `height` to 4 — two lines is smaller than one dictated sentence.
+
+> **LAW 7 — a viewport that can hide content must show that it does.** Any
+> scrollable region needs a visible scrollbar or equivalent indicator.
+
+### G3 — "Add to calendar" writes duplicates
+
+Two planner rows, same day, same goal, no duplicate guard and no
+replace-existing. The title is composed as `f"{goal}: {steps[0]}"`, so a click
+before the plan was filled and a click after it both persist.
+
+### G4 — Matrix and Planner cards receive the goal title untruncated
+
+A two-line goal becomes a seven-line monospace block in the Eisenhower box and a
+full-column wall of text in the Planner. Both surfaces are meant to be scanned.
+
+### G5 — Two Save buttons on one screen
+
+Toolbar 💾 and panel 💾, different colours, no disambiguation. Traced: the
+toolbar Save falls through per-panel claims to
+`_ftb_invoke_context_button(("save","💾"))`, which finds the on-screen button and
+clicks it — **the same code path**. Harmless in effect, ambiguous in
+presentation.
+
+Separately: the Review room's Save was removed with the comment *"Save widgets
+were taken out of the project"*, yet this room carries two. The widget-removal
+pass was applied unevenly.
+
+### G6 — PASSED, and recorded as such
+
+- **Persistence across a full application restart: PASSED** for all five
+  long-form fields.
+- **Date validation: PASSED and exemplary.** Accepts several human formats,
+  normalises once at the point of entry, and states its interpretation in words
+  rather than guessing silently. **The pattern the rest of the application should
+  copy** — the inverse of nearly every defect logged today.
+- **`progress_pct` returning 0 is CORRECT.** baseline 2, current 2, target 4 →
+  0%. The kernel clamps at 0 on backslide deliberately: *"backsliding is exposed,
+  not hidden."* Recorded so it is not "fixed" later.
+
+---
+
+## LAWS — now seven
+
+1. Every public action method has ≥1 call site outside its own definition.
+2. No value labelled in units of time derives from a count × an assumed spacing.
+3. No early return on a notification or validation path without a user-visible
+   signal.
+4. Guidance text that instructs the user to supply something must be backed by a
+   control that accepts it and a column that stores it.
+5. No display may render the absence of a record as a negative result.
+6. No catch-all bucket on a known enumeration.
+7. A viewport that can hide content must show that it does.
+
+Each becomes a static gate at batch close, **verified by reintroducing its
+defect.**
+
+## REVISED BUILD ORDER
+
+| # | Item | Why here |
+|---|------|----------|
+| 1 | **GATE-26 N1** — hosts file left dirty | only defect that can damage the host OS |
+| 2 | **GATE-30 G1** — silent partial save | data loss, and it feeds #3 |
+| 3 | **GATE-28 P1–P4** — strength meter | security tool giving falsely reassuring numbers; interim fix is subtractive |
+| 4 | **GATE-29 + GATE-27 S2** — the two `else` defects | one law, two call sites, opposite harms |
+| 5 | **GATE-30 G2** — scrollbars on the long-form boxes | one helper; already degrading what the owner writes |
+| 6 | **GATE-27 S1** — coaching without a control | the guidance is currently unfollowable |
+| 7 | **GATE-18** — duration measured, not assumed | unblocks every count and rate downstream |
+| 8 | **GATE-22 V1/V2**, **REQ-HOME-01** | decided; additive; no dependencies |
+| 9 | **GATE-24**, then **REQ-HOME-02/03** | third-party data cannot ship before the mirror is resolved |
+| 10 | **REQ-TC-01**, **REQ-ST-01** | blocked on 7 |
+| 11 | **GATE-26 N2+N3**, affordance pass (6 instances / 4 rooms), **GATE-30 G3/G4/G5** | grouped cleanups |
+| 12 | **GATE-19.1/19.2**, **GATE-21 L1**, shared geometry helper | reach and polish |
+
+## SWEEP STATUS
+
+Track hub closed. Career gate walked. **Five life gates remain** — Family,
+Mental, Spiritual, Physical, Social.
+
+**Open: 34 findings across 16 gates. Fixed: 1. Decisions: 2. Scope additions: 3.
+Laws: 7.**
