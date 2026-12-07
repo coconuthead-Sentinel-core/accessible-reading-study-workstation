@@ -272,6 +272,18 @@ CREATE TABLE IF NOT EXISTS wheel_of_life (
     financial INTEGER NOT NULL DEFAULT 5,
     career INTEGER NOT NULL DEFAULT 5,
     social INTEGER NOT NULL DEFAULT 5,
+    -- REQ-HOME-01 (owner's approval, 2026-12-05): the eighth spoke.
+    -- "It should be set up the same way the mental, the spiritual, the
+    -- physical, the family, the financial, the career and the social are
+    -- set up. It's just the 8th spoke." The seven could not hold a broken
+    -- pipe, a dead breaker or a shower that needs replacing -- real,
+    -- dated, costed work with nowhere to live on the wheel.
+    -- DEFAULT NULL, deliberately, unlike its seven siblings: every
+    -- snapshot taken before this column existed was rated WITHOUT this
+    -- question being asked. Defaulting to 5 would put a self-assessment
+    -- in the owner's history that he never made, and the trend graph
+    -- would plot it as fact (Law 5).
+    environment INTEGER DEFAULT NULL,
     created_at TEXT NOT NULL
 );
 
@@ -573,6 +585,14 @@ CREATE TABLE IF NOT EXISTS habits (
     cue TEXT NOT NULL DEFAULT '',          -- the existing habit (anchor)
     new_habit TEXT NOT NULL DEFAULT '',    -- the new behavior
     two_min TEXT NOT NULL DEFAULT '',      -- the 2-minute gateway version
+    -- GATE-27 S1 / Law 4: the red streak banner instructed the user to
+    -- "Pick an exact time: At ___ I will do this habit" and printed that
+    -- blank literally. No control accepted a time and no column stored
+    -- one. `cue` is Clear's habit-stacking anchor ("After I X, I will Y");
+    -- the banner was asking for Gollwitzer's implementation intention
+    -- ("at TIME, in PLACE"). The coaching text and the data model
+    -- implemented two different theories. This is the missing half.
+    at_time TEXT NOT NULL DEFAULT '',      -- e.g. "07:00"; '' = not set
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -862,6 +882,49 @@ def init_study_db() -> None:
                     con.execute(
                         f"ALTER TABLE goals ADD COLUMN {col} "
                         "INTEGER NOT NULL DEFAULT 0")
+        except sqlite3.Error:
+            pass
+        # One-time data backfill: goals.target_date written before GATE-08.
+        # GATE-08 fixed the WRITE path (dates are normalised to ISO as they
+        # enter), but rows already stored keep whatever the owner typed --
+        # "12/10/2026". Every accountability feature parses ISO, so such a
+        # goal reads as NO DATE SET: it cannot go overdue, fall behind, or
+        # be on track, and nothing says so. The fix on the write path is
+        # invisible to rows that predate it, which is exactly the kind of
+        # half-fix this sweep keeps finding.
+        try:
+            from lyceum import dates as _dates
+            bad = con.execute(
+                "SELECT id, target_date FROM goals "
+                "WHERE target_date <> '' "
+                "AND target_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-"
+                "[0-9][0-9]'").fetchall()
+            for gid, raw in bad:
+                iso = _dates.normalise(raw)
+                if iso:                      # unparseable rows are LEFT ALONE
+                    con.execute("UPDATE goals SET target_date=? WHERE id=?",
+                                (iso, gid))
+        except Exception:
+            pass
+        # Additive migration: habits.at_time -- GATE-27 S1. See the schema
+        # comment: the banner asked for a time the app could not store.
+        try:
+            have = {r[1] for r in con.execute(
+                "PRAGMA table_info(habits)").fetchall()}
+            if "at_time" not in have:
+                con.execute("ALTER TABLE habits ADD COLUMN at_time "
+                            "TEXT NOT NULL DEFAULT ''")
+        except sqlite3.Error:
+            pass
+        # Additive migration: wheel_of_life.environment -- REQ-HOME-01, the
+        # eighth spoke. NULL for every pre-existing snapshot: see the schema
+        # comment for why this one does not default to 5 like the other seven.
+        try:
+            have = {r[1] for r in con.execute(
+                "PRAGMA table_info(wheel_of_life)").fetchall()}
+            if "environment" not in have:
+                con.execute("ALTER TABLE wheel_of_life ADD COLUMN "
+                            "environment INTEGER DEFAULT NULL")
         except sqlite3.Error:
             pass
         # Additive migration: planner_tasks.goal_id -- GATE-30 G3 / Law 8.

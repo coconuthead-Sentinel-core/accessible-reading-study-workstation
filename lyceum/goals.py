@@ -103,11 +103,15 @@ def summarize(rows, today=None):
 # ALGORITHM EmptyStateLine). Pure: no Tkinter, no DB handle, no I/O.
 # ---------------------------------------------------------------------------
 
-#: The seven life areas, in wheel order. The GUI's ``_WHEEL_AREAS`` keys must
+#: The EIGHT life areas, in wheel order. The GUI's ``_WHEEL_AREAS`` keys must
 #: match this tuple exactly; ``tests/test_goals_area_filter.py`` gates it so the
 #: two cannot drift apart silently.
+#:
+#: REQ-HOME-01 added ``environment`` (2026-12-05, owner's approval). The seven
+#: had no home for the physical place he lives in -- broken plumbing, a dead
+#: breaker, a shower to replace -- which is real work with dates and costs.
 AREA_KEYS = ("mental", "spiritual", "physical", "family",
-             "financial", "career", "social")
+             "financial", "career", "social", "environment")
 
 _LIST_COLUMNS = "id, title, progress, status, target_date, created_at, life_area"
 _LIST_ORDER = "ORDER BY (status='done'), id DESC"

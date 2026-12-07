@@ -5754,9 +5754,13 @@ class BookReader:
         tk.Label(win, text="🔒 Password Strength", bg=BG_DARK, fg=FG_TEXT,
                  font=("Segoe UI", 14, "bold"), padx=16
                  ).pack(anchor=tk.W, pady=(12, 2))
-        tk.Label(win, text="Type a candidate password to measure its "
-                 "information entropy (bits). 100% local & private — nothing "
-                 "is stored, sent, or logged; it clears when you close.",
+        tk.Label(win, text="Type a candidate password to estimate how many "
+                 "guesses it would take to break — counting the wordlists, "
+                 "keyboard patterns and number runs a real cracker tries "
+                 "first, not just how varied the characters look. 100% local "
+                 "& private — nothing is stored, sent, or logged; it clears "
+                 "when you close. A good score is an estimate, not a "
+                 "guarantee.",
                  bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9),
                  wraplength=520, justify=tk.LEFT, padx=16
                  ).pack(anchor=tk.W)
@@ -5773,10 +5777,32 @@ class BookReader:
 
         def _toggle_show():
             entry.configure(show="" if show_var.get() else "•")
+        # bound after _update exists (see below)
         tk.Checkbutton(row, text="👁", variable=show_var, command=_toggle_show,
                        bg=BG_DARK, fg=FG_TEXT, selectcolor=BG_INPUT,
                        activebackground=BG_DARK, font=("Segoe UI", 11)
                        ).pack(side=tk.LEFT, padx=(8, 0))
+
+        # GATE-28 P1: a password is only as strong as what the attacker
+        # cannot guess, and the things most likely to be in a real person's
+        # password -- their name, a child's name, a pet, a birth year -- are
+        # the first things a targeted attacker tries. The scorer can model
+        # that, but only if it is told. This box is the control that tells
+        # it. Same privacy contract as the password field: held in memory
+        # for this window only, never stored, sent or logged.
+        krow = tk.Frame(win, bg=BG_DARK, padx=16)
+        krow.pack(fill=tk.X, pady=(2, 0))
+        tk.Label(krow, text="Names, pets, years someone could know about you "
+                 "(optional, comma separated):", bg=BG_DARK, fg=FG_MUTED,
+                 font=("Segoe UI", 9)).pack(anchor=tk.W)
+        know_var = tk.StringVar()
+        tk.Entry(krow, textvariable=know_var, bg=BG_INPUT, fg=FG_TEXT,
+                 insertbackground=FG_TEXT, font=("Segoe UI", 10),
+                 relief=tk.FLAT, bd=0).pack(fill=tk.X, ipady=3, pady=(2, 0))
+
+        def _known_tokens():
+            return tuple(t.strip() for t in know_var.get().split(",")
+                         if t.strip())
 
         # a simple strength meter bar
         bar_bg = tk.Frame(win, bg=BG_INPUT, height=10)
@@ -5798,7 +5824,7 @@ class BookReader:
 
         def _update(*_a):
             from lyceum.password_strength import strength
-            r = strength(pw_var.get())
+            r = strength(pw_var.get(), user_tokens=_known_tokens())
             if r["length"] == 0:
                 result_var.set(""); tip_var.set(""); bar.configure(width=0)
                 return
@@ -5813,6 +5839,9 @@ class BookReader:
             except tk.TclError:
                 pass
         pw_var.trace_add("write", _update)
+        # GATE-28: re-score the moment the user names something an attacker
+        # could know, so the effect is visible rather than theoretical.
+        know_var.trace_add("write", _update)
 
         def _close():
             pw_var.set("")                 # never leave it in memory longer
@@ -10994,12 +11023,13 @@ class BookReader:
         except Exception:
             return []
 
-    def _habit_add(self, cue, new_habit, two_min):
+    def _habit_add(self, cue, new_habit, two_min, at_time=""):
         now = datetime.now().isoformat()
         try:
             return self._db_exec(
-                "INSERT INTO habits (cue,new_habit,two_min,created_at,updated_at) "
-                "VALUES (?,?,?,?,?)", (cue, new_habit, two_min, now, now))
+                "INSERT INTO habits (cue,new_habit,two_min,at_time,"
+                "created_at,updated_at) VALUES (?,?,?,?,?,?)",
+                (cue, new_habit, two_min, at_time or "", now, now))
         except Exception:
             return 0
 
@@ -11140,6 +11170,25 @@ class BookReader:
         two_e.pack(fill=tk.X, ipady=3, pady=(2, 6))
         two_e.bind("<FocusIn>", lambda _ev: self._set_mic_target(two_e), add="+")
 
+        # GATE-27 S1 / Law 4: the red streak banner told the owner to "Pick
+        # an exact time: At ___ I will do this habit" and printed that blank
+        # literally -- there was no field anywhere that took it, and no
+        # column to put it in. He read the instruction and went looking.
+        # The cue above is Clear's habit-stacking anchor; this is
+        # Gollwitzer's implementation intention, the thing the banner was
+        # actually asking for (d~0.65, Gollwitzer & Sheeran 2006). Optional:
+        # a habit anchored to another habit does not need a clock.
+        tk.Label(form, text="⏰ At what time? (optional — e.g. “07:00”. The "
+                 "streak banner asks for this when two days go unmarked)",
+                 bg="#1e1b4b", fg="#a5b4fc", font=("Segoe UI", 9),
+                 wraplength=w - 60, justify=tk.LEFT).pack(anchor="w")
+        at_var = tk.StringVar()
+        at_e = tk.Entry(form, textvariable=at_var, bg=BG_INPUT, fg=FG_TEXT,
+                        insertbackground=FG_TEXT, relief=tk.FLAT,
+                        font=("Segoe UI", 11), width=10)
+        at_e.pack(anchor="w", ipady=3, pady=(2, 6))
+        at_e.bind("<FocusIn>", lambda _ev: self._set_mic_target(at_e), add="+")
+
         def _preview(*_a):
             f = _util.habit_formula(cue_var.get(), new_var.get())
             prev_var.set(f if f else "After I … , I will … .")
@@ -11152,8 +11201,10 @@ class BookReader:
                 messagebox.showinfo("Habit", "Fill in both halves: After I __, "
                                     "I will __.")
                 return
-            self._habit_add(cue, new, two_var.get().strip())
-            cue_var.set(""); new_var.set(""); two_var.set(""); _preview()
+            self._habit_add(cue, new, two_var.get().strip(),
+                            at_var.get().strip())
+            cue_var.set(""); new_var.set(""); two_var.set("")
+            at_var.set(""); _preview()
             self.set_status("🔁 Habit stacked. Tiny + anchored = it sticks.")
             _render()
         tk.Button(form, text="＋ Stack this habit", command=_save,
@@ -11497,7 +11548,17 @@ class BookReader:
             yest_miss = (yest >= created and yest.isoformat() not in dates)
             dby_miss = (dby >= created and dby.isoformat() not in dates)
             state = _streaks.classify_lapse(done_today, yest_miss, dby_miss)
-            text, level = _streaks.lapse_message(state, cur, best)
+            # GATE-27 S1: hand the stored time to the banner so it either
+            # reads it back or names the field that takes it -- instead of
+            # printing a blank nothing can fill.
+            try:
+                _at = (self._db_query(
+                    "SELECT at_time FROM habits WHERE id=?", (hid,))
+                    or [("",)])[0][0]
+            except Exception:
+                _at = ""
+            text, level = _streaks.lapse_message(state, cur, best,
+                                                 at_time=_at or None)
             level_fg = {_streaks.GREEN: "#22c55e", _streaks.OK: FG_MUTED,
                         _streaks.AMBER: "#fbbf24", _streaks.RED: "#f87171"}
             banner.configure(text=text, fg=level_fg.get(level, FG_MUTED))
@@ -25726,6 +25787,8 @@ class BookReader:
         ("financial", "💰 Financial"),
         ("career",    "💼 Career"),
         ("social",    "🤝 Social"),
+        # REQ-HOME-01 (owner, 2026-12-05): "It's just the 8th spoke."
+        ("environment", "🏠 Physical Environment"),
     ]
     # Finish-out F1 (owner accessibility QA, 2026-07-26): each area wears
     # ONE consistent color everywhere it appears — color-coding aids
@@ -25744,6 +25807,7 @@ class BookReader:
         # family's orange.
         "career":    "#7c2d12",   # brown
         "social":    "#be185d",   # pink
+        "environment": "#0f766e",  # teal — REQ-HOME-01, the eighth spoke
     }
     # F3 Phase A (Blueprint §12): the Wheel itself — the FRONT DOOR —
     # wears its own identity color, distinct from all seven area colors.
@@ -25820,7 +25884,12 @@ class BookReader:
         if row:
             vals = row[0]
             for i, (k, _) in enumerate(self._WHEEL_AREAS):
-                current[k] = int(vals[i])
+                # REQ-HOME-01: `environment` is NULL on every snapshot taken
+                # before the eighth spoke existed. The slider still has to
+                # start somewhere, so it opens at the neutral 5 -- but the
+                # STORED value stays NULL until he actually rates it, so
+                # nothing invents a past he did not record (Law 5).
+                current[k] = 5 if vals[i] is None else int(vals[i])
             last_date = vals[-1]
 
         head = tk.Frame(parent, bg=BG_PANEL, padx=14, pady=10)
@@ -28245,6 +28314,15 @@ class BookReader:
     _HOSTS_MARK_START = "# >>> Sentinel Forge focus block >>>"
     _HOSTS_MARK_END = "# <<< Sentinel Forge focus block <<<"
 
+    @staticmethod
+    def _is_admin() -> bool:
+        """True when this process can write the hosts file. GATE-26 N6."""
+        try:
+            import ctypes
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except Exception:
+            return False
+
     def _hosts_path(self) -> str:
         return os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
                             "System32", "drivers", "etc", "hosts")
@@ -28262,36 +28340,79 @@ class BookReader:
             d = d[4:]
         return d
 
+    # GATE-26 N1: the pure half of this now lives in lyceum/focus_block.py,
+    # where it is unit-tested against text instead of against a protected
+    # system file. These remain as thin seams so existing callers keep working.
     @classmethod
     def _hosts_strip_block(cls, text: str) -> str:
-        """Return `text` with any existing Sentinel Forge block section removed,
-        leaving every other line untouched."""
-        s, e = cls._HOSTS_MARK_START, cls._HOSTS_MARK_END
-        if s in text and e in text:
-            pre = text.split(s)[0]
-            post = text.split(e, 1)[1]
-            return pre.rstrip("\n") + "\n" + post.lstrip("\n")
-        return text
+        """Return `text` with any Sentinel Forge section removed, rest intact."""
+        from lyceum import focus_block as _fb
+        return _fb.strip_block(text)
 
     @classmethod
-    def _hosts_compose(cls, base: str, domains) -> str:
-        """Append a fresh, delimited block section redirecting each domain to
-        localhost. Pure function so it can be unit-tested without touching the
-        real hosts file."""
-        body = [cls._HOSTS_MARK_START]
-        for d in domains:
-            body.append(f"127.0.0.1 {d}")
-            body.append(f"127.0.0.1 www.{d}")
-        body.append(cls._HOSTS_MARK_END)
-        return base.rstrip("\n") + "\n\n" + "\n".join(body) + "\n"
+    def _hosts_compose(cls, base: str, domains, until=None) -> str:
+        """Append a delimited block redirecting each domain to localhost.
 
-    def _hosts_apply(self, domains) -> None:
+        ``until`` (a datetime, or None for an indefinite block) is written
+        INTO the section as a comment, so the hosts file explains itself to
+        whatever starts next -- see focus_block for why that beats a
+        timestamp kept in the database.
+        """
+        from lyceum import focus_block as _fb
+        return _fb.compose(base, domains, until)
+
+    def _hosts_apply(self, domains, until=None) -> None:
         path = self._hosts_path()
         with open(path, "r", encoding="utf-8", errors="replace") as f:
             text = f.read()
-        new = self._hosts_compose(self._hosts_strip_block(text), domains)
+        new = self._hosts_compose(self._hosts_strip_block(text), domains, until)
         with open(path, "w", encoding="utf-8") as f:
             f.write(new)
+
+    def _reconcile_hosts_block(self) -> None:
+        """GATE-26 N1 (SEVERE) -- keep the promise the panel prints.
+
+        "Closing this app lifts any block." That was kept only by a clean
+        shutdown handler, so a crash, a Task Manager kill, a forced reboot at
+        a Windows update, or a power cut left every listed domain redirected
+        to 127.0.0.1 system-wide -- every browser, every account, forever,
+        recoverable only by hand-editing a protected file as administrator.
+        The owner would have had no reason to connect "the internet is
+        broken" to an app he closed days ago.
+
+        Runs at startup, before the window exists. An expired block, an
+        indefinite one, a block written by an older version, and an
+        unreadable stamp ALL clear; only a block with a future end time is
+        re-armed, and for the time it has left rather than its full span.
+        """
+        from lyceum import focus_block as _fb
+        try:
+            with open(self._hosts_path(), "r", encoding="utf-8",
+                      errors="replace") as f:
+                text = f.read()
+        except OSError:
+            return                      # unreadable: nothing we can assert
+        try:
+            action, secs = _fb.startup_action(text)
+        except Exception:
+            action, secs = "clear", 0   # never leave a block up on confusion
+        if action == "none":
+            return
+        if action == "clear":
+            try:
+                self._hosts_remove()
+                self._flush_dns()
+                _qlog("focus-block: stale block found at startup -- lifted")
+            except PermissionError:
+                _qlog("focus-block: stale block found but NOT admin -- "
+                      "cannot lift; user must relaunch elevated")
+                self._block_stale_unliftable = True
+            except Exception as e:
+                _qlog(f"focus-block: could not lift stale block: {e!r}")
+            return
+        self._block_active = True       # a timed block still genuinely running
+        self._block_resume_seconds = secs
+        _qlog(f"focus-block: live block re-armed for {secs}s")
 
     def _hosts_remove(self) -> None:
         path = self._hosts_path()
@@ -28398,19 +28519,39 @@ class BookReader:
         ctrl.pack(fill=tk.X)
         tk.Label(ctrl, text="Block for:", bg=BG_DARK, fg=FG_TEXT,
                  font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
+        # GATE-26 N2/N3: the labels and the minutes used to be two separate
+        # hard-coded lists. Adding "15 min" to the menu but not to the lookup
+        # dict meant picking 15 produced a SIXTY minute block, silently, with
+        # a confirmation dialog that still said "15 min". Both now come from
+        # lyceum/focus_block.DURATIONS, so they cannot drift. 15 and 25 are
+        # there because the owner works in 15-minute cycles and the app's own
+        # Time Check defaults to 15 -- the blocker could not previously be set
+        # to the cadence the rest of the app teaches.
+        from lyceum import focus_block as _fb
         dur_var = tk.StringVar(value="60 min")
-        dur_menu = tk.OptionMenu(ctrl, dur_var, "30 min", "60 min", "90 min",
-                                 "Until I stop")
+        dur_menu = tk.OptionMenu(ctrl, dur_var, *_fb.DURATION_LABELS)
         _style_optionmenu(dur_menu)
         dur_menu.configure(width=11, font=("Segoe UI", 10, "bold"))
         dur_menu.pack(side=tk.LEFT, padx=(6, 12))
+        # GATE-26 N6: elevation was discovered only AFTER the user chose a
+        # duration, pressed Block now, and approved a confirmation dialog --
+        # the app asked them to confirm an action it already knew would fail.
+        # An affordance without the capability behind it. Now it says so.
+        self._block_is_admin = self._is_admin()
+        if not self._block_is_admin:
+            tk.Label(ctrl,
+                     text="⚠ needs administrator — relaunch elevated to block",
+                     bg=BG_DARK, fg=ACCENT_AMBER,
+                     font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT,
+                                                        padx=(0, 10))
         self._block_status_var = tk.StringVar(value="")
         tk.Label(ctrl, textvariable=self._block_status_var, bg=BG_DARK,
                  fg=ACCENT_AMBER, font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT)
 
         def _dur_minutes():
-            return {"30 min": 30, "60 min": 60, "90 min": 90,
-                    "Until I stop": 0}.get(dur_var.get(), 60)
+            # No silent default: an unknown label is a programming error and
+            # raises, rather than quietly becoming 60 (GATE-26 N3).
+            return _fb.duration_minutes(dur_var.get())
         self._block_btn = tk.Button(
             ctrl, text="🔒 Block now",
             command=lambda: self._toggle_site_block(_dur_minutes()),
@@ -28559,8 +28700,12 @@ class BookReader:
                 "This edits the Windows hosts file and needs administrator "
                 "rights. Closing the app also lifts the block."):
             return
+        from lyceum import focus_block as _fb
+        _until = _fb.end_time(minutes)
         try:
-            self._hosts_apply(domains)
+            # GATE-26 N1: the end time goes INTO the hosts file, so a crash
+            # leaves behind a block that the next start can read and judge.
+            self._hosts_apply(domains, _until)
         except PermissionError:
             messagebox.showwarning(
                 "Needs administrator",
@@ -28573,29 +28718,80 @@ class BookReader:
             return
         self._block_active = True
         self._flush_dns()
-        if getattr(self, "_block_after_id", None) is not None:
-            try:
-                self.root.after_cancel(self._block_after_id)
-            except Exception:
-                pass
-            self._block_after_id = None
+        self._cancel_block_timer()
         if minutes:
-            end = (datetime.now() + timedelta(minutes=minutes)).strftime("%H:%M")
-            self._block_until_label = f" — until {end}"
-            self._block_after_id = self.root.after(
-                minutes * 60 * 1000, lambda: self._stop_site_block(auto=True))
+            self._block_until_label = " — until %s" % (
+                _fb.remaining_label(_until),)
+            self._arm_block_timer(minutes * 60)
         else:
             self._block_until_label = ""
         self.set_status(f"🔒 Distractions blocked ({len(domains)} sites).")
         self._sync_block_controls()
 
-    def _stop_site_block(self, auto: bool = False) -> None:
+    def _resume_site_block(self) -> None:
+        """Re-arm a block that survived a restart, for the time it has left."""
+        secs = int(getattr(self, "_block_resume_seconds", 0) or 0)
+        self._block_resume_seconds = 0
+        if secs <= 0:
+            return
+        from lyceum import focus_block as _fb
+        try:
+            with open(self._hosts_path(), "r", encoding="utf-8",
+                      errors="replace") as f:
+                until = _fb.read_until(f.read())
+        except OSError:
+            until = None
+        self._block_active = True
+        self._block_until_label = (
+            " — until %s" % _fb.remaining_label(until)) if until else ""
+        self._arm_block_timer(secs)
+        self.set_status(
+            "🔒 A focus block was still running — resumed with "
+            f"{max(1, secs // 60)} min left.")
+        try:
+            self._sync_block_controls()
+        except Exception:
+            pass
+
+    def _arm_block_timer(self, seconds: int) -> None:
+        """GATE-26 N7 — stop guessing at elapsed time; measure it.
+
+        The old code armed ONE root.after for the whole span: a 90-minute
+        block was a single 5,400,000 ms one-shot. Tk's after() is not a
+        wall-clock alarm, and the owner works nights on a laptop that sleeps
+        -- across a suspend that one-shot does not reliably fire, and with no
+        persisted end time there was nothing to reconcile against when it
+        missed. Same family as GATE-16 and GATE-18: time assumed rather than
+        measured.
+
+        Now the end time lives in the hosts file and this ticks once a minute
+        against the real clock, so a suspend costs at most one tick of
+        lateness instead of the entire block.
+        """
+        self._cancel_block_timer()
+        self._block_ends_at = datetime.now() + timedelta(seconds=seconds)
+
+        def _tick():
+            if not getattr(self, "_block_active", False):
+                return
+            ends = getattr(self, "_block_ends_at", None)
+            if ends is None or datetime.now() >= ends:
+                self._stop_site_block(auto=True)
+                return
+            self._block_after_id = self.root.after(60_000, _tick)
+        self._block_after_id = self.root.after(60_000, _tick)
+
+    def _cancel_block_timer(self) -> None:
         if getattr(self, "_block_after_id", None) is not None:
             try:
                 self.root.after_cancel(self._block_after_id)
             except Exception:
                 pass
             self._block_after_id = None
+        self._block_ends_at = None
+
+    def _stop_site_block(self, auto: bool = False) -> None:
+        self._cancel_block_timer()
         try:
             self._hosts_remove()
         except Exception:
@@ -30563,6 +30759,29 @@ def main() -> None:
     except (tk.TclError, OSError):
         pass
     app = BookReader(root)
+    # GATE-26 N1 (SEVERE): reconcile the Windows hosts file against reality
+    # BEFORE anything else runs. The panel promises "Closing this app lifts
+    # any block", and that promise used to be kept only by the clean-shutdown
+    # handler below -- so a crash, a kill, or a forced reboot left the
+    # machine blocked system-wide and permanently. This is the other half of
+    # that promise: whatever happened last time, a start puts it right.
+    try:
+        app._reconcile_hosts_block()
+    except Exception as _e:
+        _qlog(f"focus-block: startup reconcile failed: {_e!r}")
+    # A block that was still legitimately running is re-armed here, on the
+    # wall clock, once the root exists.
+    if getattr(app, "_block_resume_seconds", 0):
+        root.after(600, app._resume_site_block)
+    if getattr(app, "_block_stale_unliftable", False):
+        root.after(1500, lambda: messagebox.showwarning(
+            "Sites are still blocked",
+            "Sentinel Forge did not shut down cleanly last time, and the "
+            "Windows hosts file still redirects your blocked sites."
+            + chr(10) + chr(10) +
+            "Administrator rights are needed to undo that. Close Sentinel "
+            "Forge, right-click it and choose \"Run as administrator\", and "
+            "the block will be lifted automatically."))
     # Auto-launch the Session Start wizard on the first launch of the
     # day. Delayed so the dashboard paints first — otherwise the modal
     # pops up against an empty window.
