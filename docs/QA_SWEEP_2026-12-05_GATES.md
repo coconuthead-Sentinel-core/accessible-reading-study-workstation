@@ -797,10 +797,10 @@ Today the only home for such a value is free text inside `appointments.notes` or
 `goals.action_plan` — unsearchable, unlinked, and retyped on every use.
 
 **Why it is a requirement and not a convenience:** re-entering a ten-digit number
-by hand is the highest-error operation this application can ask of a user with
-dysgraphia and dyscalculia, and it is currently asking for it on every single
-interaction. Carrying the load that memory and handwriting drop is the stated
-purpose of the product; a phone number is the canonical instance of that load.
+by hand is the highest-error transcription task this application can ask for, and
+it is currently asking for it on every single interaction. Carrying the load that
+memory and handwriting drop is the stated purpose of the product; a phone number
+is the canonical instance of that load.
 
 ```sql
 CREATE TABLE IF NOT EXISTS contacts (
@@ -1387,3 +1387,234 @@ passing.
   restart → reload → save cycle rather than guessed at.
 
 Four schema migrations apply at next launch.
+
+---
+
+## Batch 4 — unmarked is not failed, and the archive stops rewriting itself
+
+This batch closes every open item from the sweep that was a **defect**. What
+remains is prevention tooling, a set of features that need their own walk, and
+one architecture decision that belongs to the user rather than to the code.
+
+### A save that ran on every read
+
+The daily-reflection room wrote unconditionally, and the write was called on
+close, on "go to today", and on **every click in the past-entries list**. Three
+defects, one cause, all measured against real data:
+
+- **The application manufactured the blank entries.** Merely opening the room
+  filed an empty reflection for whatever day was on screen. Two thirds of the
+  rows were blank, and the newest one's creation timestamp is the second the
+  window opened on a morning nothing had been typed. The user was about to
+  start deleting rows the app was generating faster than he could remove them.
+- **Browsing the archive rewrote the archive.** Several rows carried a modified
+  timestamp from the three minutes spent clicking through the list. An entry
+  written in July claimed it had been edited in December. The docstring
+  promises that past entries are history; the code honoured "never deleted" and
+  quietly broke "never changed".
+- **A failed read could overwrite real content.** The loader returned empty
+  strings on *any* exception, and empty strings plus an unconditional upsert is
+  a path to silently destroying the user's own writing.
+
+Three rules now live in a pure kernel, in severity order: a load that failed is
+never written back; no content and no existing row means no row; an unchanged
+day is not written. The "(empty)" label was also covering three distinct facts
+— never written, deliberately cleared, and unreadable — so each now says which
+one it is rather than letting the absence of a record read as a result (Law 5).
+
+### A calendar that reported 96% failure regardless of behaviour
+
+The habit tracker had two states for the past: a row (green) or no row (red).
+Measured across twelve habits, **1,872 of 1,954 cells rendered red**.
+
+The marks table records *completions and nothing else*. No row means nobody
+clicked. It does not mean the user failed — and the same conflation fed the
+lapse classifier, so a red "you have lapsed twice, start fresh" banner fired on
+days the work had actually been done. A display fault and an accusation sharing
+one root, in the one feature whose stated purpose is to protect motivation, on
+top of a kernel that cites self-compassion research by name.
+
+Four facts need four states: outside the habit's life, done, **marked missed**,
+and no entry. Only an explicit miss is ever red, and only the user can put a
+day there — one click marks done, a second marks missed, a third clears it. Red
+is now something the user *says*, never something the application infers from
+silence.
+
+A habit also gained a way to **end**. There was none, so one abandoned months
+ago kept accruing a red cell every day forever. Retiring stops the scoring and
+deletes nothing.
+
+### Two defects that were specific to the user's working hours
+
+A reflection feature froze "today" at the moment its window opened, and the
+header, both navigation hooks, and the save target all compared against that
+frozen value for as long as the window stayed open. Open the room before
+midnight, type after it, and the entry lands on **yesterday** beneath a header
+that still reads "Today". For any user whose working session routinely spans
+midnight this is not an edge case; it is the ordinary shape of the session. The
+date is
+read when it is needed now, and a tick announces a rollover rather than
+silently relabelling half-typed text.
+
+The matching reminder could never fire for that user at all. It was gated on a
+hard `hour < 20` window — a day-shift assumption — and the check ran **exactly
+once**, 2.2 seconds after launch. An application launched outside that window
+evaluated the guard once, failed it, and never looked again. Two independent
+faults stacked into a feature that could be unreachable for an entire class of
+user.
+
+Both are gone. There is no hour window: a reflection is prompted when the
+session has been running a while and today's entry is still blank, whatever the
+clock says. The check recurs, and a persisted date stops it asking twice in a
+day. **The two surviving conditions are measured rather than assumed** — which
+is Law 10 applied to a reminder instead of a duration.
+
+### A confident answer about text the model never read
+
+The local-model wrapper passed the user's text straight through with no length
+check. The runtime does not error on an over-long prompt: it **drops the
+overflow and answers anyway**. Past roughly a thousand words the user received a
+fluent, confident reply about text that was never in the prompt — no error, no
+truncation notice, and nothing in the output to reveal it.
+
+This is the worst variant of the silent-decline family. A refused action looks
+broken; a wrong answer presented as a right one does not, and this feature was
+pointed at exactly the material where that is expensive.
+
+The real ceiling is now computed from the model's own window, displayed live as
+a word counter beside the input, and an over-long request is refused with the
+figures stated. The measured ceiling is around a thousand words; the user
+believed it was two hundred, so a second defect was that the budget was
+invisible even to someone who knew it existed. A budget nobody can see is not a
+budget.
+
+### "Offline" documents written into cloud-synced storage
+
+A feature built for private material wrote its output into a cloud-synced
+folder, and every file there carried the sync provider's on-demand attribute.
+Two promises broke at once: the content was uploaded, and a file evicted to a
+cloud-only placeholder **is not present when the connection is not** — on a
+machine whose system drive runs near-full, which is precisely when the operating
+system reclaims space that way.
+
+Personal material now writes to local application data and never syncs.
+Unrecognised document kinds default to the private lane, deliberately: wrongly
+keeping a shareable file local costs one copy, and wrongly uploading a private
+one cannot be undone. Every save states which lane it used and the full path.
+
+Existing files are not moved. Relocating a user's documents without asking
+would be a second silent decision, and the entire point is that this one is
+theirs to make.
+
+### A currency widget asking for a body weight
+
+A modal number prompt with a hard-coded currency symbol was being reused for
+any measurement, and its own example text asked for a body weight. The values
+were then parsed by a money parser. The measure being recorded is any result —
+pounds, pages, reps, days. Narrowing a general feature to one data type tells
+the user the wrong thing about what to type. It now takes plain numbers with the
+record's own unit beside the box, in a dialog wide enough that its title no
+longer truncates.
+
+### Four rooms the shared toolbar had never been told about
+
+Three windows were never registered in the toolbar's dock map, so its add, save
+and delete controls did nothing in them and the bar could not dock there at
+all. Counting the two found in earlier passes, that is four rooms in which the
+toolbar's advertised universality was simply false. Every one of these
+omissions was found by user QA rather than by a test, which makes it a
+checklist item for any new window, not four separate bugs.
+
+### A patch written four times is a contract
+
+Four rooms opened dead-centre at a size large enough to cover the workspace
+behind them, and none remembered where they had been dragged. The first was
+fixed in place; when the third and fourth turned up with near-identical code,
+the decisions moved into one kernel.
+
+Two of its rules are not obvious. A saved position is **clamped to the screen
+currently in use**, because a geometry saved while a second monitor was attached
+strands the window unreachable when that monitor is gone. And a maximized
+geometry is **never remembered**, because these rooms are sized deliberately not
+to cover the workspace and one maximize to read a chart is not a statement of
+preference.
+
+The kernel also refuses a fullscreen geometry **on read**, not only on write.
+The stored value predating the guard was a full-screen size; honouring it would
+have reopened that room full-screen forever while the guard appeared to be
+working. A fix on the write path is invisible to values that predate it — the
+same half-fix shape this sweep has now found three times.
+
+### Redirecting the database did not isolate the tests
+
+Found while testing this batch, and the most uncomfortable finding in it.
+
+Database initialisation called a one-time legacy-migration helper
+**unconditionally**. That helper copies an older database into the live
+location if the live one does not exist. So every headless test that redirected
+the database path and then initialised it received **a copy of the user's real
+legacy database** rather than an empty schema.
+
+No headless test in this project was ever running against a fresh database. A
+count assertion could pass for the wrong reason, and real personal rows
+travelled into fixtures and failure output.
+
+It surfaced because a new test's unqualified `SELECT` returned a value from a
+row the test had never written.
+
+The part that matters: **the project already had a guard for this exact family.**
+A dedicated assertion exists to refuse the live database in a headless context,
+written after a headless run polluted the live database twice. It guarded the
+live path. The same fault returned through the legacy path, which the guard
+never named. Migrating a legacy database into an arbitrary temporary path is
+meaningless in the first place, so the migration is now restricted to the one
+destination it exists to serve. The copy was read-only on the source, so nothing
+was damaged.
+
+### Law 11 — a guard that names one path must name every path to the same data
+
+> A guard written against a specific destructive path must enumerate **every**
+> path that reaches the same data, or it will be bypassed by the one it did not
+> name — and it will appear to be working the entire time.
+
+**Static gate.** For each guarded resource, assert that every function writing
+to it passes through the guard. Verified at batch close by adding a second
+write path that bypasses it and confirming the gate fails.
+
+Earned because the live-database guard was correct, specific, well-motivated,
+and written for exactly this failure — and the failure came back anyway.
+
+### A smoke test, because reading code cannot catch this
+
+Every defect in this batch was found by reading code. Reading code is exactly
+what cannot catch the failure mode these edits risk: a name error inside a UI
+callback compiles cleanly, passes the syntax check, passes every unit test of
+every kernel, and raises the first time the user clicks the button. Earlier in
+this sweep a splice removed roughly 1,150 lines from the main module and the
+file still parsed.
+
+So the suite now opens all four rooms headless, with both the database and the
+settings file redirected to temporary paths.
+
+That second redirection was also learned the hard way. The first run of this
+test, as a scratch script, wrote to the user's real settings file, because
+opening a room persists toolbar and window state. Nothing was corrupted and the
+file was verified intact — but a test with a side effect on the user's own
+settings is precisely the class of fault this sweep exists to eliminate.
+
+**Laws in force: 11.**
+
+### Open, and what kind of open it is
+
+- **The eleven static gates.** Prevention, not defects; each verified by
+  reintroducing its own bug.
+- **24 affordance sites** that still need a walk each, to decide what deleting
+  means in that feature.
+- **One HIGH architecture decision** that belongs to the user, not to the code,
+  and two features correctly blocked behind it because the data they would hold
+  belongs to third parties.
+- **Two requirements** that are new capability rather than repairs.
+- **One reported defect that remains unreproduced**, and is scoped rather than
+  guessed at.
+
+No open item on this board is an unfixed defect.
