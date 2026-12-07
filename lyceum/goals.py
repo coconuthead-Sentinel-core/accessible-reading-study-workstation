@@ -8,8 +8,30 @@ presentation out of the logic.
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import NamedTuple
 
 LEVELS = ("done", "parked", "no_date", "overdue", "behind", "on_track")
+
+
+class GoalCounts(NamedTuple):
+    """One bucket per outcome. GATE-29, Law 6: no catch-all.
+
+    ``summarize`` previously returned ``(n_behind, n_ok, n_done)`` and swept
+    everything that was not behind and not done into ``n_ok``, which the GUI
+    renders as "on track". A goal with no target date and a parked goal both
+    landed there. The owner's screen read "2 on track" while one of the two
+    displayed "SET A DATE" beside it.
+
+    Neither is a healthy state and neither is BEHIND, so neither may be folded
+    into either existing bucket -- they need buckets of their own. ``sum()`` of
+    this tuple always equals the number of rows classified; the Law 6 static
+    gate checks exactly that.
+    """
+    behind: int = 0
+    on_track: int = 0
+    done: int = 0
+    no_date: int = 0
+    parked: int = 0
 
 
 def _parse_date(s):
@@ -52,22 +74,27 @@ def summarize(rows, today=None):
     """Classify many goals at once.
 
     ``rows``: iterable of (created_at, target_date, progress, status). Returns
-    (per, (n_behind, n_ok, n_done)) where per[i] = (badge, level, is_behind),
-    aligned with the input order. Pure.
+    ``(per, counts)`` where per[i] = (badge, level, is_behind) aligned with the
+    input order, and ``counts`` is a :class:`GoalCounts`. Pure.
+
+    GATE-29: the classification below is a total function over ``LEVELS`` --
+    every level is named explicitly and an unrecognised one raises rather than
+    being absorbed. That is the point: the defect this replaces existed because
+    an ``else`` branch quietly accepted whatever did not match.
     """
     today = today or date.today()
     per = []
-    n_bad = n_ok = n_done = 0
+    tally = {k: 0 for k in ("behind", "on_track", "done", "no_date", "parked")}
     for created, target, prog, status in rows:
         badge, level, behind = accountability(created, target, prog, status, today)
         per.append((badge, level, behind))
-        if behind:
-            n_bad += 1
-        elif level == "done":
-            n_done += 1
-        else:
-            n_ok += 1
-    return per, (n_bad, n_ok, n_done)
+        if level in ("behind", "overdue"):
+            tally["behind"] += 1
+        elif level in tally:
+            tally[level] += 1
+        else:                                   # pragma: no cover - Law 6 guard
+            raise ValueError("unclassified goal level: %r" % (level,))
+    return per, GoalCounts(**tally)
 
 
 # ---------------------------------------------------------------------------

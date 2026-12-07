@@ -41,9 +41,9 @@ class DatabaseIntegrationTest(unittest.TestCase):
             ("Run 5k", 5, "active", "2026-12-31", "2026-01-01", "2026-01-01"))
         rows = study_db.db_query(
             "SELECT created_at,target_date,progress,status FROM goals ORDER BY id")
-        _per, (n_bad, n_ok, n_done) = goals.summarize(rows, today=date(2026, 6, 28))
-        self.assertEqual(n_done, 1)     # the 100% goal
-        self.assertEqual(n_bad, 1)      # 5% with half the year gone -> behind
+        _per, c = goals.summarize(rows, today=date(2026, 6, 28))
+        self.assertEqual(c.done, 1)     # the 100% goal
+        self.assertEqual(c.behind, 1)   # 5% with half the year gone -> behind
 
     def test_fk_cascade_inside_transaction(self):
         tid = study_db.db_exec(

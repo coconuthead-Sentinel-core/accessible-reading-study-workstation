@@ -245,9 +245,18 @@ CREATE TABLE IF NOT EXISTS planner_tasks (
     done INTEGER NOT NULL DEFAULT 0,
     sort_order INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    -- GATE-30 G3 / Law 8: which goal filed this row, when one did.
+    -- NULL for a hand-typed planner task and for every row written
+    -- before this column existed; those keep the title-based guard.
+    goal_id INTEGER DEFAULT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_planner_day ON planner_tasks(day);
+-- NOTE: idx_planner_goal_day is created in init_study_db(), AFTER the
+-- additive migration that guarantees planner_tasks.goal_id exists. It
+-- cannot live here: executescript() would reach it before the ALTER on a
+-- pre-existing database, raise "no such column: goal_id", and abort the
+-- remainder of this script -- silently skipping every migration below it.
 
 -- Zig Ziglar Performance Planner, folded into the 🗓 Planner calendar.
 -- wheel_of_life: one row per dated self-assessment snapshot, each of the
@@ -853,6 +862,28 @@ def init_study_db() -> None:
                     con.execute(
                         f"ALTER TABLE goals ADD COLUMN {col} "
                         "INTEGER NOT NULL DEFAULT 0")
+        except sqlite3.Error:
+            pass
+        # Additive migration: planner_tasks.goal_id -- GATE-30 G3 / Law 8.
+        # The add-to-calendar duplicate guard compared a COMPOSED DISPLAY
+        # TITLE ("<goal>: <first step>"). That string grows the moment the
+        # plan-of-action field is filled in, so the second click found no
+        # match and filed a second row for the same goal on the same day.
+        # The guard was never broken -- it was keyed on a value that moves.
+        # DEFAULT NULL on purpose: the 150+ rows already in the planner were
+        # never filed by a goal, and giving them a parent they never had
+        # would be inventing data (Law 5).
+        try:
+            have = {r[1] for r in con.execute(
+                "PRAGMA table_info(planner_tasks)").fetchall()}
+            if "goal_id" not in have:
+                con.execute("ALTER TABLE planner_tasks ADD COLUMN goal_id "
+                            "INTEGER DEFAULT NULL")
+            # Unconditional: the column is guaranteed by this point on both
+            # the fresh and the migrated path, and IF NOT EXISTS makes a
+            # second call free.
+            con.execute("CREATE INDEX IF NOT EXISTS idx_planner_goal_day "
+                        "ON planner_tasks(goal_id, day)")
         except sqlite3.Error:
             pass
         # Additive migration: V2MOM if-then plan line (implementation

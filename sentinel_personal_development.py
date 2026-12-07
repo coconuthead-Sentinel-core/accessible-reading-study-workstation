@@ -25530,7 +25530,8 @@ class BookReader:
         return t, max(0, min(mins, 1440))
 
     def _planner_insert_task(self, dstr: str, title: str,
-                             minutes: int = 0) -> tuple[int, str]:
+                             minutes: int = 0,
+                             goal_id: int | None = None) -> tuple[int, str]:
         """Write ONE task to a day, refusing a same-day duplicate.
 
         QA-18 (2026-12-03). The planner had SIX insert sites and exactly
@@ -25544,7 +25545,8 @@ class BookReader:
 
         Returns ``(rowid, status)`` where status is one of:
           "added"     -- a row was written; rowid is its id
-          "duplicate" -- that exact title is already on that day
+          "duplicate" -- already on that day: by goal identity when
+                         ``goal_id`` is given, otherwise by title
           "empty"     -- there was nothing to add
         The caller MUST act on a non-"added" status. A silent decline is
         a defect (shop law 3), which is the whole reason this returns a
@@ -25557,9 +25559,25 @@ class BookReader:
         clean = (title or "").strip()
         if not clean:
             return 0, "empty"
-        existing = [r[0] for r in self._db_query(
-            "SELECT title FROM planner_tasks WHERE day=?", (dstr,))]
-        if is_duplicate_task(existing, clean):
+        # GATE-30 G3 / Law 8 (2026-12-06). The title-based check below is
+        # correct for a hand-typed task and WRONG for a goal: the composed
+        # title is "<goal>: <first step>", which changes the moment the
+        # plan-of-action field is filled in. The owner's spiritual goal
+        # produced two rows on one day whose lengths differed by exactly
+        # the length of that field plus its separator. The guard had
+        # rejected an identical title correctly one click earlier -- same
+        # code, moving input. When the caller knows which goal it is
+        # filing, identity decides, and the text is not consulted at all.
+        if goal_id is not None:
+            dup = self._db_query(
+                "SELECT 1 FROM planner_tasks WHERE goal_id=? AND day=? LIMIT 1",
+                (goal_id, dstr))
+            if dup:
+                return 0, "duplicate"
+        elif is_duplicate_task(
+                [r[0] for r in self._db_query(
+                    "SELECT title FROM planner_tasks WHERE day=?", (dstr,))],
+                clean):
             return 0, "duplicate"
         nxt = self._db_query(
             "SELECT COALESCE(MAX(sort_order),-1)+1 FROM planner_tasks "
@@ -25567,9 +25585,9 @@ class BookReader:
         now = datetime.now().isoformat()
         rowid = self._db_exec(
             "INSERT INTO planner_tasks "
-            "(day,title,minutes,done,sort_order,created_at,updated_at) "
-            "VALUES (?,?,?,0,?,?,?)",
-            (dstr, clean, int(minutes or 0), nxt, now, now))
+            "(day,title,minutes,done,sort_order,created_at,updated_at,goal_id) "
+            "VALUES (?,?,?,0,?,?,?,?)",
+            (dstr, clean, int(minutes or 0), nxt, now, now, goal_id))
         return rowid, "added"
 
     def _planner_add_task(self, dstr: str, entry=None) -> None:
@@ -26592,7 +26610,42 @@ class BookReader:
             tk.Label(form, text=text, bg=BG_DARK, fg=FG_TEXT,
                      font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(6, 1))
 
-        _flabel("Goal")
+        # GATE-32 P1 / Law 9 (owner, 2026-12-06): "the new save and delete
+        # do not work ... please remove them." They worked. `+ New` calls
+        # _clear_form, whose first act is state["id"] = None, and _save_goal
+        # branches on exactly that: None INSERTs, anything else UPDATEs. The
+        # form rendered IDENTICALLY in both modes, so he re-entered his
+        # Physical goal believing he was correcting the one he had saved and
+        # created a second row instead. Both then sat in the same filtered
+        # list with the same opening words, so the first looked lost -- which
+        # reads as "save is broken" and invites a THIRD re-entry.
+        # Three duplicate goals came from this. The mode is no longer a
+        # secret the code keeps from the user.
+        _goal_hdr = tk.Frame(form, bg=BG_DARK)
+        _goal_hdr.pack(fill=tk.X, pady=(6, 1))
+        tk.Label(_goal_hdr, text="Goal", bg=BG_DARK, fg=FG_TEXT,
+                 font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
+        mode_var = tk.StringVar(value="")
+        mode_lbl = tk.Label(_goal_hdr, textvariable=mode_var, bg=BG_DARK,
+                            fg=ACCENT_AMBER, font=("Segoe UI", 9, "bold"))
+        mode_lbl.pack(side=tk.RIGHT, padx=(0, 4))
+
+        def _set_mode():
+            """Say which record Save will write, every time it can change.
+
+            Bound to state["id"] -- the one value that decides INSERT vs
+            UPDATE. The Law 9 static gate checks that this binding exists.
+            """
+            if state["id"] is None:
+                mode_var.set("✦ NEW — Save will create a new goal")
+                mode_lbl.config(fg=ACCENT_AMBER)
+            else:
+                mode_var.set(
+                    "✎ EDITING goal #%s — Save will update it"
+                    % (state["id"],))
+                mode_lbl.config(fg=ACCENT_GREEN)
+        _set_mode()
+
         # GATE-05 (owner, 2026-12-04): he typed "My goal is to get my
         # Certified Nurses Assistant Certification renewed. It is not
         # current at the moment and I would like to get it renewed." and
@@ -26780,12 +26833,25 @@ class BookReader:
             def _yv(v):
                 v = max(1, min(10, v))
                 return y1 - (v - 1) / 9.0 * (y1 - y0)
+            # GATE-30 G2: reproduced three times, always at target-baseline
+            # <= 2 (2->4 twice, then 5->7). "base" sat ABOVE its line and
+            # "target" BELOW its, so the two captions converge as the band
+            # narrows and overlap into an unreadable smear. Flip them to
+            # diverge once they are within a line-height of each other, and
+            # clamp so neither leaves the canvas at the 1 and 10 extremes.
+            yb, yt = _yv(b), _yv(t)
+            if abs(yb - yt) < 16:
+                b_anchor, t_anchor = "ne", "se"          # base below, target above
+                yb = min(y1 - 1, yb + 2)
+                yt = max(y0 + 8, yt - 2)
+            else:
+                b_anchor, t_anchor = "se", "ne"          # roomy: original placement
             c.create_line(x0, _yv(b), x1, _yv(b), fill="#64748b", dash=(4, 3))
-            c.create_text(x1, _yv(b), text=f"base {b}", fill="#94a3b8",
-                          anchor="se", font=("Segoe UI", 7))
+            c.create_text(x1, yb, text=f"base {b}", fill="#94a3b8",
+                          anchor=b_anchor, font=("Segoe UI", 7))
             c.create_line(x0, _yv(t), x1, _yv(t), fill=ACCENT_GREEN, dash=(4, 3))
-            c.create_text(x1, _yv(t), text=f"target {t}", fill=ACCENT_GREEN,
-                          anchor="ne", font=("Segoe UI", 7))
+            c.create_text(x1, yt, text=f"target {t}", fill=ACCENT_GREEN,
+                          anchor=t_anchor, font=("Segoe UI", 7))
             rows = []
             if state["id"] is not None:
                 try:
@@ -26811,6 +26877,13 @@ class BookReader:
                 c.create_oval(x - 3, y - 3, x + 3, y + 3, fill=ACCENT_CYAN,
                               outline="")
         graph_canvas.bind("<Configure>", lambda _e: _draw_goal_graph())
+        # GATE-31 G7: the graph redrew on load and on check-in only, so after
+        # the sliders were set to 5 and 7 the axis still read "target 10" --
+        # two different targets on screen at once, the control four inches
+        # above the caption that contradicted it. _scale sets no command of
+        # its own, so binding here is safe.
+        baseline_s.config(command=lambda _v: _draw_goal_graph())
+        target_s.config(command=lambda _v: _draw_goal_graph())
 
         def _log_checkin():
             if state["id"] is None:        # need a saved goal to attach to
@@ -26836,11 +26909,36 @@ class BookReader:
                 f"(baseline {b} → target {t}).")
 
         def _ftext(label, h):
+            # GATE-30 G6 / Law 7 (owner, 2026-12-05): "it's too lengthy for
+            # the box and then it gets cut off." Nothing was cut off -- a
+            # tk.Text never truncates, it scrolls, and a parked goal was
+            # holding 424 characters in a box this size. But with no
+            # scrollbar and no yscrollcommand there was NOTHING on screen to
+            # say more text existed above the fold, so the honest reading of
+            # what he saw was data loss. A viewport that can hide content
+            # must show that it does. The bar appears only when it is needed,
+            # so a one-line answer still looks like a one-line box.
             _flabel(label)
-            t = tk.Text(form, height=h, wrap=tk.WORD, bg=BG_INPUT, fg=FG_TEXT,
+            _wrapf = tk.Frame(form, bg=BG_DARK)
+            _wrapf.pack(fill=tk.X)
+            t = tk.Text(_wrapf, height=h, wrap=tk.WORD, bg=BG_INPUT, fg=FG_TEXT,
                         insertbackground=FG_TEXT, relief=tk.FLAT,
                         font=("Segoe UI", 10), padx=6, pady=4, undo=True)
-            t.pack(fill=tk.X)
+            _sbar = tk.Scrollbar(_wrapf, orient=tk.VERTICAL, command=t.yview,
+                                 width=10, troughcolor=BG_INPUT,
+                                 bg=ACCENT_SLATE, relief=tk.FLAT,
+                                 borderwidth=0, activebackground=ACCENT_CYAN,
+                                 highlightthickness=0)
+
+            def _sync(first, last, _sb=_sbar):
+                """Show the bar only while content is actually hidden."""
+                if float(first) <= 0.0 and float(last) >= 1.0:
+                    _sb.pack_forget()
+                else:
+                    _sb.pack(side=tk.RIGHT, fill=tk.Y)
+                _sb.set(first, last)
+            t.config(yscrollcommand=_sync)
+            t.pack(side=tk.LEFT, fill=tk.X, expand=True)
             # Covers all five long-form boxes (Why / Obstacles / Skills /
             # People / Plan of action) in one line — none of them were on
             # the dictation whitelist either.
@@ -26945,9 +27043,19 @@ class BookReader:
             # class as the back room's dominant finding: the app holds
             # the answer and does not use it.
             typed = day_e.get().strip()
-            dstr = (_dates.normalise(typed) if typed
-                    else _dates.normalise(target_e.get())
-                    or date.today().strftime("%Y-%m-%d"))
+            # GATE-32 P3 / Laws 3 and 5: when the goal had no readable date
+            # this quietly fell through to TODAY and wrote a planner row that
+            # looked authoritative. It also produced a false positive inside
+            # the sweep itself -- a row dated today, for a goal with an empty
+            # target date, read as a lost date until the fallback was found.
+            # The substitution still happens (refusing would be worse), but
+            # it no longer happens in silence.
+            _substituted = False
+            dstr = _dates.normalise(typed) if typed else _dates.normalise(
+                target_e.get())
+            if not dstr and not typed:
+                dstr = date.today().strftime("%Y-%m-%d")
+                _substituted = True
             if not dstr:
                 # GATE-09: was `messagebox.showerror("Bad date", "Use the
                 # format YYYY-MM-DD.")`. Telling the user they are wrong
@@ -26961,7 +27069,9 @@ class BookReader:
                 # QA-18: was a bare INSERT. This path is easy to repeat --
                 # the goal stays loaded, so pressing the button again
                 # re-sends the same first step.
-                _rid, _st = self._planner_insert_task(dstr, task)
+                # GATE-30 G3: file it under the GOAL, not under the text.
+                _rid, _st = self._planner_insert_task(
+                    dstr, task, goal_id=state["id"])
             except Exception as e:
                 messagebox.showerror("Could not add to calendar", str(e))
                 return
@@ -26973,7 +27083,15 @@ class BookReader:
                 self._refresh_tab_planner()
             except Exception:
                 pass
-            self.set_status(f"Added to {dstr}: {task}")
+            # GATE-32 P3: name the substitution in the same breath as the
+            # success, so the planner row is never read as the goal's date.
+            if _substituted:
+                self.set_status(
+                    f"Added to {dstr}: {task} — note: this goal has no target "
+                    "date, so it was scheduled for today. Set a target date "
+                    "above to schedule it properly.")
+            else:
+                self.set_status(f"Added to {dstr}: {task}")
 
         tk.Button(tie, text="➕ Add to calendar", command=_add_to_calendar,
                   font=("Segoe UI", 10, "bold"), bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
@@ -27005,7 +27123,7 @@ class BookReader:
                 _qlog(f"goals-list: DECLINED — query failed: {e!r}")
                 self.set_status("Could not read your goals — details in qa_debug.log.")
                 rows = []
-            per, (n_bad, n_ok, n_done) = _goals.summarize(
+            per, counts = _goals.summarize(
                 [(created, target, prog, status)
                  for (_g, _t, prog, status, target, created, _a) in rows])
             for idx, (gid, gtitle, prog, status, target, created, _a) in enumerate(rows):
@@ -27035,8 +27153,22 @@ class BookReader:
             goals_showing_var.set(
                 "Showing: " + (self._zz_area_label(area) if area
                                else "every area"))
-            goals_score_var.set(
-                f"🔴 {n_bad} behind    🟢 {n_ok} on track    ✅ {n_done} done")
+            # GATE-29 (found by reading lyceum/goals.py, then reproduced in
+            # the field at GATE-32): this line read "2 on track" while one of
+            # those two goals displayed "SET A DATE" right beneath it. The
+            # summariser swept no_date and parked into the on-track bucket.
+            # Both now have their own figure, and both are SHOWN -- a goal
+            # that needs a date is the one the owner most needs to see, so
+            # hiding the count would re-create the defect in the display
+            # layer. Zero-valued extras stay off the line to keep it short.
+            _score = [f"🔴 {counts.behind} behind",
+                      f"🟢 {counts.on_track} on track",
+                      f"✅ {counts.done} done"]
+            if counts.no_date:
+                _score.append(f"📅 {counts.no_date} need a date")
+            if counts.parked:
+                _score.append(f"⏸ {counts.parked} parked")
+            goals_score_var.set("    ".join(_score))
             if select_id in records:
                 i = records.index(select_id)
                 lb.selection_clear(0, tk.END)
@@ -27056,6 +27188,7 @@ class BookReader:
             (gtitle, area, why, obst, skills, people, action, target,
              prog, status, baseline, target_level) = r[0]
             state["id"] = gid
+            _set_mode()                 # GATE-32 P1: entering edit mode
             _set_title(gtitle or "")
             area_var.set(self._zz_area_label(area))
             target_e.delete(0, tk.END); target_e.insert(0, target or "")
@@ -27089,6 +27222,7 @@ class BookReader:
 
         def _clear_form():
             state["id"] = None
+            _set_mode()                 # GATE-32 P1: back to create mode
             _set_title("")
             area_var.set(self._WHEEL_AREAS[0][1])
             target_e.delete(0, tk.END)
@@ -27181,7 +27315,22 @@ class BookReader:
                 # the goal is no longer in.
                 state["view_area"] = self._zz_area_key(area_var.get())
                 _refresh_list(select_id=state["id"])
-                self.set_status(f"Saved goal: {gtitle}")
+                _set_mode()     # GATE-32 P1: an INSERT is now an edit target
+                # GATE-32 P4: the date field is written with no guard, so an
+                # empty one stores "". Three goals reached that state. The
+                # save is NOT blocked -- a half-filled goal is still worth
+                # keeping -- but the consequence is stated, because a goal
+                # with no date cannot go overdue, fall behind, or be on
+                # track, and until GATE-29 it was counted as healthy.
+                _verb = "Created" if was_new else "Updated"
+                if not _dates.normalise(target_e.get()):
+                    self.set_status(
+                        f"{_verb} goal #{state['id']}: {gtitle} — but it has "
+                        "NO TARGET DATE, so it cannot be tracked as on-track "
+                        "or overdue. Add one above and save again.")
+                else:
+                    self.set_status(
+                        f"{_verb} goal #{state['id']}: {gtitle}")
                 if was_new:
                     # §12 Phase B (owner's order, 2026-07-27): the flow
                     # CARRIES, not just advances — the goal's next
@@ -27276,7 +27425,13 @@ class BookReader:
 
         def _delete_goal():
             if state["id"] is None:
+                # GATE-32 P2 / Law 3: this cleared the form and returned
+                # without a word, so a red destructive button produced an
+                # ambiguous result and was reasonably reported as broken.
                 _clear_form()
+                self.set_status(
+                    "No saved goal was selected — cleared the form instead. "
+                    "Pick a goal from the list to delete it.")
                 return
             if not messagebox.askyesno("Delete goal", "Delete this goal?"):
                 return
