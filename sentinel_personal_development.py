@@ -4705,7 +4705,13 @@ class BookReader:
                             padx=6, pady=2, cursor="hand2", borderwidth=0)
         pin_btn.pack(side=tk.RIGHT)
 
-        tk.Label(head, text=f"What did you work on for the last ~{interval} min?",
+        # GATE-18: this asked "the last ~15 min" when 5h 2m had passed. Not
+        # merely inaccurate -- it INVITES a wrong answer. He was asked to
+        # describe five hours and the app filed fifteen minutes of it.
+        from lyceum import time_accounting as _ta_prompt
+        _tc_prompt = _ta_prompt.window_question(
+            self._last_time_log_stamp(), interval)
+        tk.Label(head, text=_tc_prompt,
                  bg=BG_PANEL, fg=FG_MUTED, wraplength=300, justify=tk.LEFT,
                  font=("Segoe UI", 10)).pack(anchor="w")
 
@@ -4844,23 +4850,66 @@ class BookReader:
         if enabled:
             self._start_time_auditor()
 
+    def _last_time_log_stamp(self):
+        """``created_at`` of the most recent time_log row, or None.
+
+        GATE-18: this column existed from the start and nothing ever read it.
+        It is the only record of when the previous check-in actually
+        happened, and therefore the only thing that can turn this log into a
+        measurement rather than a tally of button presses.
+        """
+        try:
+            row = self._db_query(
+                "SELECT created_at FROM time_log ORDER BY id DESC LIMIT 1")
+            return row[0][0] if row else None
+        except Exception:
+            return None
+
     def _log_time(self, category: str, minutes: int, note: str = "") -> None:
         try:
             self._init_study_db()
         except Exception:
             pass
         now = datetime.now()
+        # GATE-18 / Law 10 -- a duration must be MEASURED, never assumed.
+        # `minutes` arriving here is the interval SPINNER, not a measurement.
+        # The owner stopped at 03:53 and came back at 08:55; the log recorded
+        # "Break 35m", because the spinner said 20 once and 15 once. Every
+        # figure on the panel inherited it: the weekly total, the Deep Work
+        # percentage, the whole pie. The real elapsed time was derivable from
+        # created_at the entire time, and nothing read it.
+        from lyceum import time_accounting as _ta
+        _prev = self._last_time_log_stamp()
+        _c = _ta.classify(_prev, minutes, now)
+        if _c["outlier"]:
+            # Never file a surprising number in silence. The second failure
+            # here was not the wrong figure but the absence of any sign that
+            # a judgement had been made at all (Law 3).
+            try:
+                _take_all = messagebox.askyesno(
+                    "Long gap since the last check-in",
+                    _ta.outlier_prompt(_prev, minutes, now))
+            except Exception:
+                _take_all = False
+            if not _take_all:
+                _c = {"minutes": int(minutes), "basis": "interval"}
+        _mins = int(_c["minutes"])
         try:
             self._db_exec(
                 "INSERT INTO time_log (log_date,logged_at,category,note,minutes,"
                 "created_at) VALUES (?,?,?,?,?,?)",
                 (now.strftime("%Y-%m-%d"), now.strftime("%H:%M"), category,
-                 note or "", int(minutes), now.isoformat()))
+                 note or "", _mins, now.isoformat()))
             # Owner QA find (2026-07-20): say ON ITS FACE that the note
             # made it in — the silent path read as "we can't save".
             note_bit = " · ✏ note saved" if (note or "").strip() else ""
-            self.set_status(f"⏱ Logged: {category} ({minutes} min){note_bit}. "
-                            "Knowing where the time goes is a freeing thing.")
+            # Say WHICH it is. "measured" and "assumed" are different claims
+            # and the owner is entitled to know which one he is reading.
+            _how = ("measured" if _c["basis"] == "measured"
+                    else "estimated - nothing earlier to measure from")
+            self.set_status(
+                f"⏱ Logged: {category} ({_ta.human_span(_mins)}, {_how})"
+                f"{note_bit}. Knowing where the time goes is a freeing thing.")
         except Exception:
             pass
         self._refresh_time_log_report()
@@ -10809,11 +10858,51 @@ class BookReader:
         except Exception:
             pass
 
+    # ------------------------------------------------------------------
+    # The affordance pass (GATE-20 / GATE-21 L2 / GATE-25 / GATE-26 N4-N5).
+    #
+    # One pass through this file removed Delete and Remove widgets from
+    # TWENTY-SEVEN places -- grep -c on the marker comment returns 27. The
+    # handlers behind them were left in place: written, correct, and called
+    # from nowhere. The sweep logged this as six instances; the true figure
+    # is 27, which makes it one sweeping decision rather than a scattered
+    # bug, and it needs one deliberate decision to answer it.
+    #
+    # The cost to the owner is cumulative. Six lag measures he cannot
+    # retire, including "What is our billing for this project?" from June.
+    # Habits he has outgrown. A typo'd domain in the site blocker. Every
+    # list in the app only grows, and the longer it grows the less it means.
+    #
+    # Restoring all 27 blind would be its own defect: not_to_do alone
+    # carries TWO contradictory deletion models (the list reads
+    # WHERE active=1, implying soft, while _delete issued a hard DELETE),
+    # so each room needs a decision about what deleting means there. This
+    # helper is the decision made once -- confirm, act, say so -- and the
+    # rooms the sweep actually walked are wired to it.
+    # ------------------------------------------------------------------
+    def _confirm_destroy(self, what, detail="", permanent=True):
+        """Ask before destroying, and say whether it can be undone.
+
+        Every restored control goes through here so the question reads the
+        same everywhere and nothing destructive happens on a single click.
+        """
+        gap = chr(10) + chr(10)
+        tail = (gap + "This cannot be undone." if permanent
+                else gap + "It will be hidden from the list, not erased.")
+        return bool(messagebox.askyesno(
+            "Delete %s?" % (what,),
+            (detail or ("Delete this %s?" % (what,))) + tail))
+
     def _lag_delete(self, lid):
+        """Soft delete -- the row stays, the scoreboard stops carrying it."""
         try:
             self._db_exec("UPDATE lag_measures SET active=0 WHERE id=?", (lid,))
-        except Exception:
-            pass
+            return True
+        except Exception as e:
+            # Law 3: a delete that fails in silence reads as one that worked,
+            # and the row reappears on the next refresh with no explanation.
+            self.set_status("Could not remove that measure: %s" % (e,))
+            return False
 
     def _leads_today(self):
         """(measures, done_ids) for today — the daily levers you control."""
@@ -10899,11 +10988,31 @@ class BookReader:
         tk.Entry(lar, textvariable=lt, width=18, bg=BG_INPUT, fg=FG_TEXT,
                  insertbackground=FG_TEXT, relief=tk.FLAT, font=("Segoe UI", 10)
                  ).pack(side=tk.LEFT, ipady=2)
-        for ph, v, wd in (("now", lcur, 5), ("goal", ltar, 5), ("unit", lun, 5)):
-            e = tk.Entry(lar, textvariable=v, width=wd, bg=BG_INPUT, fg=FG_TEXT,
-                         insertbackground=FG_TEXT, relief=tk.FLAT,
-                         font=("Segoe UI", 10))
-            e.pack(side=tk.LEFT, padx=(4, 0), ipady=2)
+        # GATE-21 L1: `ph` was bound in this loop and never referenced. The
+        # author wrote the labels -- "now", "goal", "unit" -- packed them
+        # into the tuple, and never put them on a widget. The user saw three
+        # identical blank five-character boxes with no label, no placeholder
+        # and no tooltip.
+        #
+        # The live data is the proof it mattered: 6 of 6 active lag measures
+        # carry target = 0. Every single one. The percentage is guarded
+        # behind `if tar`, so the LAG half of a lead-vs-lag scoreboard has
+        # shown no progress on any row since June. Row 8 shows the shape of
+        # it -- text "20 minute Pomodoro cycle", current 20, target 0, unit
+        # "go" -- the number typed into "now", the units truncated into the
+        # 5-character box. That is a form failing its user, not a user
+        # failing a form.
+        for ph, v, wd in (("now", lcur, 5), ("goal", ltar, 6), ("unit", lun, 7)):
+            cell = tk.Frame(lar, bg=BG_DARK)
+            cell.pack(side=tk.LEFT, padx=(6, 0))
+            tk.Label(cell, text=ph, bg=BG_DARK, fg=FG_MUTED,
+                     font=("Segoe UI", 8)).pack(anchor="w")
+            e = tk.Entry(cell, textvariable=v, width=wd, bg=BG_INPUT,
+                         fg=FG_TEXT, insertbackground=FG_TEXT,
+                         relief=tk.FLAT, font=("Segoe UI", 10))
+            e.pack(ipady=2)
+            e.bind("<FocusIn>", lambda _ev, b=e: self._set_mic_target(b),
+                   add="+")
 
         def _add_lag():
             if not lt.get().strip():
@@ -10960,7 +11069,22 @@ class BookReader:
                          font=("Segoe UI", 12, "bold")).pack(side=tk.LEFT)
                 tk.Label(row, text=val, bg="#3b0a0a", fg="#fca5a5",
                          font=("Segoe UI", 11, "bold")).pack(side=tk.LEFT, padx=(10, 0))
-                # (🗑 Delete lag removed — Delete/Remove widgets were taken out.)
+                # GATE-21 L2: _lag_delete was written, correct, and called
+                # from nowhere -- six active measures, some obsolete since
+                # June, with no path to clear them.
+                tk.Button(row, text="🗑", font=("Segoe UI", 8, "bold"),
+                          bg="#3b0a0a", fg="#fca5a5",
+                          activebackground=ACCENT_RED,
+                          activeforeground=_ink(ACCENT_RED),
+                          relief=tk.FLAT, padx=6, pady=1, cursor="hand2",
+                          borderwidth=0,
+                          command=lambda i=lid, t=text: (
+                              self._confirm_destroy(
+                                  "lag measure",
+                                  "Remove the result “%s” from the "
+                                  "scoreboard?" % (t,), permanent=False)
+                              and self._lag_delete(i) and _render())
+                          ).pack(side=tk.RIGHT, padx=(4, 0))
                 tk.Button(row, text="✎ reading", command=lambda i=lid: _upd(i),
                           font=("Segoe UI", 8, "bold"), bg="#3b0a0a", fg="#fecaca",
                           activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
@@ -11252,7 +11376,20 @@ class BookReader:
                 if streak:
                     tk.Label(topl, text=f"🔥 {streak}d", bg=rb, fg=ACCENT_AMBER,
                              font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=(8, 0))
-                # (🗑 Delete habit removed — Delete/Remove widgets were taken out.)
+                # GATE-20: _habit_delete is atomic and correct and had no
+                # caller. This one is a HARD delete that takes the marks with
+                # it, so the confirmation says exactly that.
+                tk.Button(topl, text="🗑", font=("Segoe UI", 8, "bold"),
+                          bg=rb, fg=FG_MUTED, activebackground=ACCENT_RED,
+                          activeforeground=_ink(ACCENT_RED), relief=tk.FLAT,
+                          padx=6, pady=2, cursor="hand2", borderwidth=0,
+                          command=lambda i=hid: (
+                              self._confirm_destroy(
+                                  "habit",
+                                  "Delete this habit and its whole check-in "
+                                  "history?", permanent=True)
+                              and (self._habit_delete(i), _render()))
+                          ).pack(side=tk.RIGHT)
                 tk.Label(card, text=_util.habit_formula(cue, new), bg=rb, fg=FG_TEXT,
                          font=("Segoe UI", 12, "bold"), wraplength=w - 130,
                          justify=tk.LEFT, anchor=tk.W).pack(fill=tk.X, pady=(4, 0))
@@ -26429,21 +26566,35 @@ class BookReader:
             _wheel_target_init = 8
         _wheel_target_init = max(1, min(10, _wheel_target_init))
 
-        def _snapshot_avgs():
-            """[(date, avg_of_7_spokes), …] oldest→newest from saved snapshots."""
+        def _snapshot_rows():
             cols = ",".join(k for k, _ in self._WHEEL_AREAS)
             try:
-                rows = self._db_query(
+                return self._db_query(
                     f"SELECT snapshot_date,{cols} FROM wheel_of_life "
                     "ORDER BY snapshot_date, id")
             except Exception:
-                rows = []
-            out = []
-            for r in rows:
-                spokes = [int(v) for v in r[1:]]
-                if spokes:
-                    out.append((r[0], sum(spokes) / len(spokes)))
-            return out
+                return []
+
+        def _snapshot_avgs():
+            """[(date, average), ...] -- ONE point per date, oldest first.
+
+            GATE-14: this returned every ROW. The live data holds 17 rows
+            across 11 dates, including byte-identical pairs fourteen seconds
+            apart -- a double-click, not a decision -- and the graph charted
+            each one. A feature sold as "watch the wheel get rounder over
+            time" was plotting how often he pressed Save.
+
+            The last snapshot of a day wins. Nothing is deleted: 2026-08-08
+            carries three snapshots with DIFFERENT scores, which are real
+            re-scores, and tidying a graph is no reason to destroy history.
+
+            Also NULL-safe. The eighth spoke is NULL on every snapshot taken
+            before it existed, and the old `int(v)` across every column
+            would now raise on all seventeen of them -- a regression this
+            batch would otherwise have shipped.
+            """
+            from lyceum import wheel_trend as _wt
+            return _wt.daily_series(_snapshot_rows())
 
         tgt_row = tk.Frame(body, bg=BG_DARK)
         tgt_row.pack(fill=tk.X, pady=(10, 0))
@@ -26501,17 +26652,22 @@ class BookReader:
                               text="No snapshots yet — save one to start the graph.",
                               fill=FG_MUTED, font=("Segoe UI", 8, "italic"))
                 return
-            n = len(data)
-            pts = []
-            for i, (_d, avg) in enumerate(data):
-                x = x0 if n == 1 else x0 + i / (n - 1) * (x1 - x0)
-                pts.append((x, _yv(avg)))
+            # GATE-14 / Law 10: points were spaced by INDEX, so a day with
+            # three saves took three times the width of a day with one, and
+            # an eleven-day silence took the same room as a single
+            # afternoon. An axis in units of time must come from dates.
+            from lyceum import wheel_trend as _wt
+            xs = _wt.x_positions([d for d, _a in data], x0, x1)
+            pts = [(x, _yv(avg)) for x, (_d, avg) in zip(xs, data)]
             if len(pts) >= 2:
                 c.create_line(*[k for p in pts for k in p], fill=ACCENT_CYAN,
                               width=2)
             for (x, y) in pts:
                 c.create_oval(x - 3, y - 3, x + 3, y + 3, fill=ACCENT_CYAN,
                               outline="")
+            # A graph that silently merges rows must say that it did.
+            c.create_text(x0, H - 4, text=_wt.caption(_snapshot_rows()),
+                          fill=FG_MUTED, anchor="sw", font=("Segoe UI", 7))
 
         def _refresh_progress(*_):
             data = _snapshot_avgs()
@@ -28640,14 +28796,39 @@ class BookReader:
             def _delete():
                 sel = lb.curselection()
                 if not sel or not (0 <= sel[0] < len(recs)):
+                    # Law 3: say why nothing happened.
+                    self.set_status("Pick a line in the list first, "
+                                    "then press 🗑.")
+                    return
+                if not self._confirm_destroy(
+                        "entry", "Remove this from the list?",
+                        permanent=False):
                     return
                 try:
-                    self._db_exec("DELETE FROM not_to_do WHERE id=?",
-                                  (recs[sel[0]],))
-                except Exception:
+                    # GATE-26 N5: this was a HARD delete while the list reads
+                    # WHERE active=1 -- two deletion models in one room, and
+                    # the `active` column was written as 1 at insert and
+                    # never set to 0 anywhere, so the soft-delete machinery
+                    # was dead weight. Settled as SOFT: it matches the read
+                    # that was already there, makes the column mean
+                    # something, and gives back the ability to park a site
+                    # temporarily instead of losing it.
+                    self._db_exec(
+                        "UPDATE not_to_do SET active=0, updated_at=? "
+                        "WHERE id=?",
+                        (datetime.now().isoformat(), recs[sel[0]]))
+                except Exception as e:
+                    messagebox.showerror("Could not remove", str(e))
                     return
                 _refresh()
-            # (🗑 Delete (Not-To-Do/Sites) removed — Delete/Remove widgets were taken out.)
+            # GATE-26 N4: _delete was complete and correct, with no button.
+            # The owner could not clear a typo'd domain or retire a
+            # commitment he had outgrown; the list only ever grew.
+            tk.Button(addrow, text="🗑", command=_delete,
+                      font=("Segoe UI", 10, "bold"), bg=ACCENT_RED,
+                      fg=_ink(ACCENT_RED), activebackground=ACCENT_RED,
+                      relief=tk.FLAT, padx=8, pady=2, cursor="hand2",
+                      borderwidth=0).pack(side=tk.LEFT, padx=(4, 0))
             ent.insert(0, "")
             tk.Label(col, text=placeholder, bg=BG_DARK, fg=FG_MUTED,
                      font=("Segoe UI", 8, "italic")).pack(anchor="w")
