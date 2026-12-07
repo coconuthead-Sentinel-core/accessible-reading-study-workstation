@@ -1088,3 +1088,106 @@ value produced by string concatenation or interpolation rather than a stable key
 batch close by reintroducing the title-keyed comparison and confirming the gate fails.
 
 **Laws in force: 8.**
+
+---
+
+## GATE-32 — Goals room, sixth life-area walk: editor mode defects
+
+**Reported:** the New / Save / Delete controls at the foot of the goals list "do not work";
+request to remove them.
+
+**Disposition: removal declined.** The controls function. The report was an accurate
+observation of a real defect with an incorrect diagnosis, and acting on the diagnosis would
+have removed working functionality.
+
+A source comment directly above the controls records that an earlier sweep had already orphaned
+the save and delete handlers, leaving a form that could be completed in full and never
+persisted. The controls were restored specifically to repair that. Removing them would
+reinstate a known regression.
+
+**Evidence the save path works:** two fully-populated rows were written, every long-form field
+present in both. No data was lost; it was written to a record the user could not see.
+
+### GATE-32 P1 — create/update mode is invisible; next save forks the record
+
+**Severity:** HIGH · **Law:** 3, 9
+
+The `New` control is bound to the form-clear routine, whose first action sets the editor's
+identity field to `None`. The save handler branches on exactly that field: `None` inserts,
+otherwise updates.
+
+After `New`, the form is visually identical to an edit form. No header, badge, or caption
+distinguishes "creating" from "editing record N". A user re-entering content in the belief that
+they are correcting an existing record instead creates a second one. Both records then appear
+in the same filtered list with the same opening words, so the original reads as missing —
+which invites a third re-entry.
+
+**Fix.** Bind a mode label to the identity field: `Editing goal #N` when set, `New goal` when
+`None`. Optionally warn on save when a near-identical title exists in the same category.
+
+### GATE-32 P2 — delete silently declines on an unsaved form
+
+**Severity:** medium · **Law:** 3
+
+With no record loaded, the delete handler clears the form and returns. No confirmation, no
+status message, no explanation. A destructive-looking control produces an ambiguous result and
+is reasonably read as broken.
+
+**Fix.** Emit a status line before the early return. One line.
+
+### GATE-32 P3 — calendar scheduling silently substitutes today's date
+
+**Severity:** medium · **Law:** 3, 5
+
+When a record has no readable target date, the calendar field falls back to the current date and
+the scheduled row is written on that date, with no indication that the record's own date was
+never read. The resulting ledger entry appears authoritative and is not.
+
+**This defect generated a false positive inside this sweep.** A scheduled row dated today, for a
+record whose target date is empty, was initially read as evidence that a date had been entered
+and lost — i.e. as a reproduction of the earlier GATE-30 G1 finding. It is not evidence of
+anything, because the fallback date and the current date are the same value.
+**GATE-30 G1 is not confirmed by this walk** and remains unreproduced, scoped to the
+restart→reload→save cycle.
+
+**Fix.** State the substitution when it occurs.
+
+### GATE-32 P4 — records save with an empty target date, unguarded; GATE-29 field-confirmed
+
+**Severity:** HIGH · **Law:** 5, 6
+
+The save handler normalises and writes the target-date field with no guard; an empty field
+stores an empty string. Three records are currently in that state.
+
+The accountability summary counts such records as **on track**. The summary function classifies
+`no_date` as neither `behind` nor `done`, so it falls through into the healthy bucket. A list
+rendering `SET A DATE` beside a headline count of `2 on track` was captured during this walk.
+
+**GATE-29 is promoted from a code reading to a reproduced defect**, with a screenshot.
+
+**Correlation testing performed, result negative.** Empty target dates do not correlate with
+the presence of a check-in row (one affected record has a check-in; two unaffected records have
+none) nor with the stored progress value. The check-in hypothesis is eliminated.
+
+---
+
+## Law 9 — a form that can create or update must show which one it will do
+
+> A form that can create or update must show which one it will do.
+
+An editor whose create-mode and update-mode render identically will silently fork the user's
+record the first time the mode changes without their noticing. The user's only feedback is the
+absence of prior work, which reads as data loss rather than duplication — and the natural
+response is to re-enter everything, producing a third copy.
+
+**Static gate.** Flag any save handler that branches on a nullable identity field where no
+widget in the same form is bound to that field's state. Verified at batch close by unbinding the
+mode indicator and confirming the gate fails.
+
+**Laws in force: 9.**
+
+---
+
+Six of seven life-area walks complete. **Build-order change:** GATE-32 P1 moves to the head of
+the batch. It is the only open defect that silently forks user records during normal use, and
+the sweep produced three duplicate records as evidence.
