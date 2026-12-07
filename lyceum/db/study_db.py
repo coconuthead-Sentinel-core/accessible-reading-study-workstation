@@ -593,12 +593,33 @@ CREATE TABLE IF NOT EXISTS habits (
     -- ("at TIME, in PLACE"). The coaching text and the data model
     -- implemented two different theories. This is the missing half.
     at_time TEXT NOT NULL DEFAULT '',      -- e.g. "07:00"; '' = not set
+    -- GATE-23 S1: a habit had no way to end. Every day between creation and
+    -- today that was never ticked was painted a red miss, forever, including
+    -- for habits abandoned months ago -- so the tracker reported 96% failure
+    -- across twelve habits regardless of behaviour. Retiring a habit stops
+    -- the calendar scoring days the owner never intended to keep, WITHOUT
+    -- deleting the history he did build.
+    retired_on TEXT NOT NULL DEFAULT '',   -- YYYY-MM-DD; '' = still running
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS habit_marks (
     habit_id INTEGER NOT NULL,
     day TEXT NOT NULL,                      -- YYYY-MM-DD
+    -- GATE-23 S1 / GATE-27 S2 / Law 5. This table recorded COMPLETIONS and
+    -- nothing else, so the calendar had two states for the past: a row
+    -- (green) or no row (red). "No row" means nobody clicked. It does not
+    -- mean the owner failed -- and the same conflation fed classify_lapse(),
+    -- so the red "you have lapsed twice, start fresh" banner fired on days
+    -- he had worked.
+    --
+    -- 'done' and 'missed' are now different facts, and a day with no row at
+    -- all is a third fact the display must leave neutral. Only an explicit
+    -- 'missed' is ever red: red is something the owner SAYS, never something
+    -- the app assumes. DEFAULT 'done' is what makes every row written before
+    -- this column existed keep meaning exactly what it meant when it was
+    -- written.
+    status TEXT NOT NULL DEFAULT 'done',    -- 'done' | 'missed'
     created_at TEXT NOT NULL,
     PRIMARY KEY (habit_id, day)
 );
@@ -863,7 +884,26 @@ def init_study_db() -> None:
         return
     # One-time, non-destructive migration of any older OneDrive-resident DB to the
     # new local location. MUST run before connect() creates an empty live file.
-    db_location.migrate_legacy_if_needed(STUDY_DB, _LEGACY_DB)
+    #
+    # GATE-33 / Law 11. This used to run unconditionally, which meant it also
+    # fired when STUDY_DB had been redirected to a temp path -- so every
+    # headless test that redirected the database and called init_study_db()
+    # received a COPY of the owner's legacy OneDrive database (4 habits, 39
+    # time_log rows, 8 daily_review rows) instead of an empty schema. Tests
+    # believed they were running against a fresh database and were not: a
+    # count assertion could pass for the wrong reason, and personal rows
+    # travelled into any fixture or failure output.
+    #
+    # The project already had a guard for this exact family --
+    # db_location.assert_not_live_db(), written after a headless run polluted
+    # the live study.db TWICE -- but it guarded only the live path. The same
+    # fault came back through the legacy door, which the guard never named.
+    #
+    # Migrating a legacy database into an arbitrary path is meaningless
+    # anyway: the migration exists to carry the owner's data to the ONE live
+    # location, so that is the only target it may write to.
+    if db_location.is_live_db(STUDY_DB):
+        db_location.migrate_legacy_if_needed(STUDY_DB, _LEGACY_DB)
     try:
         con = connect()
         con.executescript(STUDY_SCHEMA)
@@ -914,6 +954,25 @@ def init_study_db() -> None:
             if "at_time" not in have:
                 con.execute("ALTER TABLE habits ADD COLUMN at_time "
                             "TEXT NOT NULL DEFAULT ''")
+            # Additive migration: habits.retired_on -- GATE-23 S1. See the
+            # schema comment: a habit had no way to end, so abandoned ones
+            # kept accruing red cells forever.
+            if "retired_on" not in have:
+                con.execute("ALTER TABLE habits ADD COLUMN retired_on "
+                            "TEXT NOT NULL DEFAULT ''")
+        except sqlite3.Error:
+            pass
+        # Additive migration: habit_marks.status -- GATE-23 S1 / GATE-27 S2.
+        # DEFAULT 'done' is load-bearing: every existing row was written by a
+        # completion click, and the whole point of this column is that the
+        # app must stop inferring failure from silence. Backfilling anything
+        # else would be inventing the very data the defect invented (Law 5).
+        try:
+            have = {r[1] for r in con.execute(
+                "PRAGMA table_info(habit_marks)").fetchall()}
+            if "status" not in have:
+                con.execute("ALTER TABLE habit_marks ADD COLUMN status "
+                            "TEXT NOT NULL DEFAULT 'done'")
         except sqlite3.Error:
             pass
         # Additive migration: wheel_of_life.environment -- REQ-HOME-01, the

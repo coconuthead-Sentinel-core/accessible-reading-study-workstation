@@ -1757,7 +1757,19 @@ class BookReader:
             # owner QA find (2026-07-20): the ⏱ Time Check popup was
             # outside the dispatch chain entirely — no dock, no Save,
             # no mic for the note box.
-            "time_check": getattr(self, "_time_audit_win", None)
+            "time_check": getattr(self, "_time_audit_win", None),
+            # GATE-25 M3 / GATE-26 N8 (owner QA find, 2026-12-05): three
+            # more rooms were shipped without ever being registered here, so
+            # the toolbar's green Add, yellow Save and red Delete did
+            # nothing in them and the bar could not dock there at all. The
+            # owner expected the red trash can to work "in all the panels";
+            # in four rooms the bar's advertised universality was simply
+            # false. Each earlier omission (Review, Time Check) was also
+            # found by owner QA -- that makes this a checklist item for any
+            # new window, not three separate bugs.
+            "leadlag": getattr(self, "_leadlag_win", None),
+            "tracker": getattr(self, "_tracker_win", None),
+            "not_to_do": getattr(self, "_not_to_do_win", None)
         }
         
         target_win = window_map.get(target_host, self.root)
@@ -2361,6 +2373,26 @@ class BookReader:
                 return True
         return False
 
+    def _review_notify(self, msg: str) -> None:
+        """GATE-20 H1. Toolbar feedback belongs INSIDE the Review room.
+
+        The red Delete on a past day refused correctly and explained itself
+        -- but through set_status, which writes to the main window's status
+        bar. The Review room is normally maximized over that bar, so the
+        explanation was delivered to a surface the owner could not see. He
+        reported "the button does nothing", and from where he was standing
+        that was an accurate description.
+        """
+        hooks = getattr(self, "_review_hooks", None) or {}
+        fn = hooks.get("notify")
+        if fn is not None:
+            try:
+                fn(msg, warn=True)
+                return
+            except Exception:
+                pass
+        self.set_status(msg)
+
     def _review_save_from_toolbar(self) -> bool:
         """Yellow Save → commit the day currently shown."""
         if not self._review_context_active():
@@ -2375,7 +2407,7 @@ class BookReader:
         _qlog(f"ftb-review: SAVE claimed, day={self._review_current_day}, "
               f"ok={ok}")
         if not ok:
-            self.set_status("🪞 Review could not be saved — check the window.")
+            self._review_notify("🪞 Review could not be saved — check the window.")
         return True
 
     def _review_add_from_toolbar(self) -> bool:
@@ -2390,7 +2422,7 @@ class BookReader:
             hooks["today"]()
         except Exception as e:
             _qlog(f"ftb-review: ADD claimed but hook FAILED: {e!r}")
-            self.set_status("⚠ Review add failed — details in qa_debug.log.")
+            self._review_notify("⚠ Review add failed — details in qa_debug.log.")
             return True
         _qlog("ftb-review: ADD claimed -> jumped to today")
         self.set_status("🪞 Today's review — type, then the yellow Save.")
@@ -2408,16 +2440,17 @@ class BookReader:
             cleared = hooks["clear_today"]()
         except Exception as e:
             _qlog(f"ftb-review: DELETE claimed but hook FAILED: {e!r}")
-            self.set_status("⚠ Review delete failed — details in qa_debug.log.")
+            self._review_notify("⚠ Review delete failed — details in qa_debug.log.")
             return True
         _qlog(f"ftb-review: DELETE claimed, day={self._review_current_day}, "
               f"cleared={cleared} (False = past day refused, archive law)")
         if cleared:
-            self.set_status("🪞 Today's draft cleared — yellow Save commits "
-                            "the blank, or click the date to reload it.")
+            self._review_notify("🪞 Today's draft cleared — Save review commits the blank, or click the date to reload it.")
         else:
-            self.set_status("🪞 Past reviews are history — never deleted. "
-                            "(Delete clears only TODAY's draft.)")
+            # This refusal is correct (the archive law) and was already
+            # worded well. It was simply being sent somewhere the
+            # owner could not see it.
+            self._review_notify("🪞 Past reviews are history — never deleted. (Delete clears only TODAY's draft.)")
         return True
 
     # (_round_rect / _ftb_make_font_marker removed 2026-07-13: the Canvas
@@ -5076,8 +5109,48 @@ class BookReader:
 
     # ---- 📄 Draft document (assistant writes real Word/Excel files) -----
     def _sentinel_documents_dir(self) -> str:
+        """The SHAREABLE lane. Kept at its historical name and location: the
+        documents already there must not be orphaned (GATE-22 V2)."""
         return os.path.join(self._onedrive_root(), "Desktop",
                             "Sentinel Documents")
+
+    def _doc_target(self, kind_hint: str, force_lane: str = ""):
+        """Where a drafted document is written -- and a sentence saying so.
+
+        GATE-22 V2. Draft was built for private material; the owner pointed
+        it at budgets, balances and sleep notes, and said the intent was
+        "keep it private and local, off the Internet". Its output folder was
+        inside OneDrive. Every file there carried the ReparsePoint attribute
+        (Files-On-Demand), so two promises were broken at once: the text was
+        uploaded to Microsoft, and a file evicted to a cloud-only
+        placeholder is not there when the connection is not -- on a machine
+        whose C: drive runs near-full, which is exactly when Windows
+        reclaims space that way.
+
+        Decided 2026-12-05: personal material writes to %LOCALAPPDATA% and
+        never syncs. Existing files are NOT moved; relocating the owner's
+        documents without asking would be a second silent decision, and the
+        point is that he makes this one.
+        """
+        from lyceum import doc_storage as _dstore
+        local = (os.environ.get("LOCALAPPDATA")
+                 or os.path.expanduser(r"~\AppData\Local"))
+        return _dstore.target(kind_hint, local,
+                              os.path.join(self._onedrive_root(), "Desktop"),
+                              force_lane)
+
+    def _ai_prompt_budget(self):
+        """The real context budget of the local model (GATE-22 V1)."""
+        from lyceum import prompt_budget as _pb
+        try:
+            import ai_brain
+            system = ai_brain.DEFAULT_SYSTEM
+            brain = getattr(self, "_ai_brain", None)
+            num_ctx = int(getattr(brain, "num_ctx", 0) or
+                          os.environ.get("SENTINEL_AI_NUM_CTX", "2048"))
+        except Exception:
+            system, num_ctx = "", 2048
+        return _pb.budget(num_ctx, system)
 
     def _open_draft_doc_dialog(self) -> None:
         """📄 Describe a document; the assistant drafts it and the app
@@ -5119,6 +5192,50 @@ class BookReader:
         box.bind("<FocusIn>", lambda _e, b=box: self._set_mic_target(b),
                  add="+")
 
+        # GATE-22 V1. LocalBrain.ask() passed the user's text straight
+        # through. Ollama does not error on an over-long prompt: it DROPS
+        # the overflow and answers anyway. Past roughly a thousand words the
+        # owner got a confident, fluent reply about text the model never
+        # read -- no error, no truncation notice, nothing in the output to
+        # show anything was missing. On budgets and balances that is the
+        # worst variant of the silent-decline family: not a refused action
+        # but a wrong answer presented as a right one.
+        #
+        # The second half of the defect is that the ceiling was invisible
+        # even to someone who knew it existed. He believed the limit was 200
+        # words; it is nowhere in the code, and he had been working at a
+        # fifth of capacity. A budget nobody can see is not a budget.
+        from lyceum import prompt_budget as _pb
+        _budget = self._ai_prompt_budget()
+        count_var = tk.StringVar(value=_pb.counter_label("", _budget))
+        crow = tk.Frame(dlg, bg=BG_DARK, padx=14); crow.pack(fill=tk.X)
+        count_lbl = tk.Label(crow, textvariable=count_var, bg=BG_DARK,
+                             fg=FG_MUTED, font=("Segoe UI", 9))
+        count_lbl.pack(side=tk.LEFT)
+
+        def _recount(_e=None):
+            try:
+                text = box.get("1.0", tk.END)
+            except tk.TclError:
+                return
+            c = _pb.check(text, _budget)
+            count_var.set(_pb.counter_label(text, _budget))
+            count_lbl.configure(fg=(FG_MUTED if c.fits else "#f87171"))
+        box.bind("<KeyRelease>", _recount, add="+")
+
+        # GATE-22 V2: the lane, stated and changeable, defaulting to the
+        # private one. Unknown kinds default private too -- wrongly keeping
+        # a shareable file local costs one copy; wrongly uploading a private
+        # one cannot be undone.
+        private_var = tk.BooleanVar(value=True)
+        tk.Checkbutton(crow,
+                       text="🔒 Keep on this computer only "
+                            "(not synced to OneDrive)",
+                       variable=private_var, bg=BG_DARK, fg=FG_TEXT,
+                       selectcolor=BG_INPUT, activebackground=BG_DARK,
+                       activeforeground=FG_TEXT,
+                       font=("Segoe UI", 9)).pack(side=tk.RIGHT)
+
         def _create():
             request = box.get("1.0", tk.END).strip()
             if not request:
@@ -5126,13 +5243,21 @@ class BookReader:
                                     "Type (or dictate) what you want the "
                                     "assistant to write.", parent=dlg)
                 return
+            # Refuse with the numbers in hand rather than letting the model
+            # silently read a truncated prompt (GATE-22 V1).
+            if not _pb.check(request, _budget).fits:
+                messagebox.showwarning("That is longer than the model can read",
+                                       _pb.refusal(request, _budget),
+                                       parent=dlg)
+                return
             kind = kind_var.get()
+            lane = "private" if private_var.get() else "shareable"
             try:
                 dlg.destroy()
             except tk.TclError:
                 pass
             threading.Thread(target=self._draft_doc_worker,
-                             args=(kind, request), daemon=True).start()
+                             args=(kind, request, lane), daemon=True).start()
 
         brow = tk.Frame(dlg, bg=BG_DARK, padx=14)
         brow.pack(fill=tk.X, pady=(0, 12))
@@ -5160,7 +5285,8 @@ class BookReader:
         except Exception:
             pass
 
-    def _draft_doc_worker(self, kind: str, request: str) -> None:
+    def _draft_doc_worker(self, kind: str, request: str,
+                          lane: str = "private") -> None:
         """Background: model drafts → file written → file opened.
         Reports honestly into the chat at every failure point."""
         from lyceum import doc_writer as dw
@@ -5192,8 +5318,10 @@ class BookReader:
                         "plainly, e.g. \"rent 900, food 250\". "
                         f"(The draft came back as: {(reply or '')[:160]})")
                     return
-                path = os.path.join(self._sentinel_documents_dir(),
-                                    dw.suggest_filename("xlsx", title))
+                tgt = self._doc_target(title or request, lane)
+                _name = dw.suggest_filename("xlsx", title)
+                path = tgt.path(_name)
+                os.makedirs(tgt.directory, exist_ok=True)
                 dw.write_table_xlsx(path, title or "Sheet1", headers, rows)
                 # Compute the totals the spreadsheet's =SUM() formulas
                 # will show (via lyceum/formula.py) so the assistant can
@@ -5220,11 +5348,17 @@ class BookReader:
                                    "try rewording the request.")
                     return
                 title = " ".join(request.split()[:6])
-                path = os.path.join(self._sentinel_documents_dir(),
-                                    dw.suggest_filename("docx", title))
+                tgt = self._doc_target(title or request, lane)
+                _name = dw.suggest_filename("docx", title)
+                path = tgt.path(_name)
+                os.makedirs(tgt.directory, exist_ok=True)
                 dw.write_letter_docx(path, None, reply)
-            self._chat_say(f"📄 Done — saved to {path}. Opening it now. "
-                           "Please review before you use it.")
+            # GATE-22 V2: say which lane it went to. The old line gave a
+            # path and nothing else, so "offline" documents were landing in
+            # cloud-synced storage without the feature ever mentioning it.
+            self._chat_say("\U0001f4c4 Done. " + tgt.sentence(_name)
+                           + "\nOpening it now - please review before you "
+                             "use it.")
             try:
                 os.startfile(path)
             except Exception:
@@ -5906,6 +6040,56 @@ class BookReader:
                   pady=6, cursor="hand2", borderwidth=0
                   ).pack(side=tk.BOTTOM, pady=12)
 
+    # ---- shared room geometry (GATE-19 R5 / GATE-21 L3 / GATE-23 S4) ----
+    # Four rooms shipped the same three defects independently: each opened
+    # dead-centre at a hard-coded size big enough to cover the workspace
+    # behind it, and none remembered where the owner dragged it. The Time Log
+    # was fixed in place first; Review, Lead/Lag and the Streak Tracker then
+    # turned up with byte-similar code. A patch written four times is a
+    # contract waiting to be named, so the decisions now live in
+    # lyceum/win_geometry.py and these two methods are the only wiring.
+    def _place_room(self, win, key, default_w, default_h, min_w, min_h,
+                    corner="center"):
+        """Size and position a room, honouring where the owner last put it.
+        Returns the (w, h) actually used, which callers need for wraplength."""
+        from lyceum import win_geometry as _wg
+        try:
+            sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
+        except tk.TclError:
+            sw, sh = 1280, 800
+        saved = (self._load_handoff_state() or {}).get(key)
+        g = _wg.place(saved if isinstance(saved, str) else None,
+                      sw, sh, default_w, default_h, min_w, min_h, corner)
+        try:
+            win.geometry(g.to_str())
+            win.minsize(min_w, min_h)
+        except tk.TclError:
+            pass
+        return g.w, g.h
+
+    def _remember_room(self, win, key):
+        """Persist size and position so the owner only has to move it once --
+        but never a maximized geometry. These rooms are deliberately sized
+        NOT to cover the workspace, and saving a zoomed size silently undoes
+        that on the next open. One maximize to read a chart is not a stated
+        preference."""
+        from lyceum import win_geometry as _wg
+        try:
+            zoomed = False
+            try:
+                zoomed = (win.state() == "zoomed")
+            except tk.TclError:
+                pass
+            keep = _wg.should_remember(win.winfo_geometry(),
+                                       win.winfo_screenwidth(),
+                                       win.winfo_screenheight(), zoomed)
+            if keep:
+                st = self._load_handoff_state() or {}
+                st[key] = keep
+                self._save_handoff_state(st)
+        except Exception:
+            pass
+
     def open_time_log(self) -> None:
         """The Winner's Time Log: toggle the recurring check-in, log the
         current hour by hand, and see a weekly pie of where minutes went."""
@@ -5930,53 +6114,23 @@ class BookReader:
             sw, sh = 1280, 800
         # Owner QA find (2026-12-05): this opened dead-centre at 720x640 and
         # covered the whole workspace, so nothing behind it could be read or
-        # screenshotted while it was up. Three changes: size it to its content
-        # (a 260px pie + legend) instead of to the screen, park it lower-left
-        # so it never lands on what you are reading (the ⏱ Time Check popup
-        # owns the top-right), and remember where you drag it.
-        w = min(620, max(540, sw - 80)); h = min(500, max(430, sh - 140))
-        x = 40; y = max(0, sh - h - 120)
-        saved = (self._load_handoff_state() or {}).get("time_log_geometry")
-        if isinstance(saved, str):
-            m = re.fullmatch(r"(\d+)x(\d+)\+(-?\d+)\+(-?\d+)", saved.strip())
-            if m:
-                gw, gh, gx, gy = (int(g) for g in m.groups())
-                # Clamp to the screen in use: a position saved on a second
-                # monitor must not strand the window where it can't be reached.
-                w = max(540, min(gw, sw)); h = max(430, min(gh, sh))
-                x = max(0, min(gx, sw - w)); y = max(0, min(gy, sh - h))
-        win.geometry(f"{w}x{h}+{x}+{y}")
+        # screenshotted while it was up. Size it to its content (a 260px pie
+        # + legend) instead of to the screen, park it lower-left so it never
+        # lands on what you are reading (the ⏱ Time Check popup owns the
+        # top-right), and remember where you drag it.
+        #
         # 540x430 is the real content floor: the pie canvas is a fixed 260px
         # and the legend rows need ~250px beside it. Anything smaller clips.
-        win.minsize(540, 430)
+        # The clamping and the never-remember-a-maximized-size rules moved to
+        # _place_room / lyceum.win_geometry when three more rooms turned out
+        # to need them (GATE-19 R5, GATE-21 L3, GATE-23 S4).
+        w, h = self._place_room(win, "time_log_geometry", 620, 500, 540, 430,
+                                corner="lower-left")
         win.configure(bg=BG_DARK)
         # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
 
         def _close():
-            # Remember size and position so the owner only has to move it once.
-            # But NEVER persist a maximized/near-fullscreen geometry: this
-            # window exists at 620x500 precisely so it does not cover the
-            # workspace, and saving a zoomed size silently undoes that fix on
-            # the next open. One maximize to read the pie is not a preference.
-            try:
-                geo = win.winfo_geometry()
-                zoomed = False
-                try:
-                    zoomed = (win.state() == "zoomed")
-                except tk.TclError:
-                    pass
-                m = re.fullmatch(r"(\d+)x(\d+)\+(-?\d+)\+(-?\d+)", geo or "")
-                if m and not zoomed:
-                    gw, gh = int(m.group(1)), int(m.group(2))
-                    sw2 = win.winfo_screenwidth(); sh2 = win.winfo_screenheight()
-                    if gw >= sw2 - 60 or gh >= sh2 - 90:
-                        zoomed = True          # fills the screen in practice
-                if m and not zoomed:
-                    st = self._load_handoff_state() or {}
-                    st["time_log_geometry"] = geo
-                    self._save_handoff_state(st)
-            except Exception:
-                pass
+            self._remember_room(win, "time_log_geometry")
             self._time_log_win = None
             self._time_log_canvas = None
             self._time_log_legend = None
@@ -6119,17 +6273,32 @@ class BookReader:
             start += extent
 
     # ---- After-Action Review (Tracy/Clear daily reflection) ------------
-    def _review_load(self, day: str) -> tuple[str, str, int]:
+    def _review_fetch(self, day: str):
+        """(did_right, do_differently, rating, row_exists, load_ok).
+
+        GATE-20 H3. The old ``_review_load`` returned ``("", "", 0)`` on ANY
+        exception, so the caller could not tell "this day is blank" from
+        "this day could not be read". Combined with an unconditional upsert
+        on every navigation, a failed read put empty boxes straight over a
+        real reflection -- the only path to silent loss of the owner's own
+        writing on the whole board. The two facts are separate values now,
+        because the guard that refuses that write cannot exist without them.
+        """
         try:
             rows = self._db_query(
                 "SELECT did_right, do_differently, rating FROM daily_review "
                 "WHERE review_date=?", (day,))
-        except Exception:
-            rows = []
+        except Exception as e:
+            _qlog("review: load FAILED for %s: %r" % (day, e))
+            return ("", "", 0, False, False)
         if rows:
             r = rows[0]
-            return (r[0] or "", r[1] or "", int(r[2] or 0))
-        return ("", "", 0)
+            return (r[0] or "", r[1] or "", int(r[2] or 0), True, True)
+        return ("", "", 0, False, True)
+
+    def _review_load(self, day: str) -> tuple[str, str, int]:
+        dr, dd, rt, _exists, _ok = self._review_fetch(day)
+        return (dr, dd, rt)
 
     def _review_save(self, day: str, did_right: str, do_differently: str,
                      rating: int) -> bool:
@@ -6205,9 +6374,27 @@ class BookReader:
             except tk.TclError:
                 pass
 
-        today_str = date.today().strftime("%Y-%m-%d")
-        self._review_current_day = today_str
+        from lyceum import review_guard as _rguard
+
+        # GATE-19 R1. ``today_str`` used to be captured ONCE here, and
+        # _goto_today, _clear_today and the "Today -" prefix all compared
+        # against that frozen value for as long as the window stayed open.
+        # Open the room at 23:50, type at 00:10, and the reflection is
+        # written to YESTERDAY while the header still reads "Today". The
+        # schema allows one row per day, so the real new day silently
+        # inherits nothing.
+        #
+        # This is not an edge case for a twelve-hour night shift; it is the
+        # ordinary shape of the owner's working night. Today is READ when it
+        # is needed now, and a tick below notices the rollover and SAYS so
+        # rather than relabelling his words behind him.
+        def _today():
+            return date.today().strftime("%Y-%m-%d")
+
+        self._review_current_day = _today()
         self._review_list_dates = []
+        _seen_day = {"s": _today()}
+        _loaded = {"snap": None}
 
         win = tk.Toplevel(self.root)
         self._review_win = win
@@ -6216,38 +6403,77 @@ class BookReader:
             sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
         except tk.TclError:
             sw, sh = 1280, 800
-        w = min(880, max(640, sw - 80)); h = min(680, max(470, sh - 110))
-        x = max(0, (sw - w) // 2); y = max(0, (sh - h) // 2 - 24)
-        win.geometry(f"{w}x{h}+{x}+{y}")
-        win.minsize(640, 470)
+        # GATE-19 R5: second room with this defect. Shared helper.
+        w, h = self._place_room(win, "review_geometry", 880, 680, 640, 470)
         win.configure(bg=BG_DARK)
         # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
 
         rating_var = tk.StringVar(value="—")
 
+        def _note(msg, warn=False):
+            """GATE-20 H1. The red Delete on a past day DID refuse, with a
+            reason -- but set_status writes to the main window's status bar,
+            and this room is usually maximized over it. The refusal was
+            delivered to a surface the owner could not see, which is exactly
+            why it read as "the button does nothing". A room that can be
+            maximized needs its feedback INSIDE the room."""
+            try:
+                note_var.set(msg or "")
+                note_lbl.configure(fg=("#fbbf24" if warn else FG_MUTED))
+            except tk.TclError:
+                pass
+            if msg:
+                self.set_status(msg)
+
         def _refresh_list():
+            tday = _today()
             listbox.delete(0, tk.END)
             dates = self._review_dates()
-            if today_str not in dates:
-                dates = [today_str] + dates
+            if tday not in dates:
+                dates = [tday] + dates
             self._review_list_dates = dates
             for d in dates:
-                dr, dd, rt = self._review_load(d)
-                star = f"  {'★' * rt}" if rt else ""
-                flag = "" if (dr.strip() or dd.strip()) else "  (empty)"
-                bullet = "● " if d == today_str else "   "
-                listbox.insert(tk.END, f"{bullet}{d}{star}{flag}")
+                dr, dd, rt, exists, ok = self._review_fetch(d)
+                star = ("  " + "★" * rt) if rt else ""
+                # GATE-20 H2: "(empty)" used to cover three different facts.
+                # The 16 blank rows the owner was about to delete were filed
+                # BY THE APP, so "(empty)" was reporting its own behaviour
+                # back to him as his. A day that cannot be read now says so
+                # instead of masquerading as empty (Law 5).
+                if not ok:
+                    flag = "  (unreadable)"
+                elif not exists:
+                    flag = "  (not written yet)"
+                elif not (dr.strip() or dd.strip()):
+                    flag = "  (cleared)"
+                else:
+                    flag = ""
+                bullet = "● " if d == tday else "   "
+                listbox.insert(tk.END, bullet + d + star + flag)
 
         def _load(day):
-            dr, dd, rt = self._review_load(day)
+            dr, dd, rt, exists, ok = self._review_fetch(day)
             self._review_current_day = day
-            prefix = "Today — " if day == today_str else ""
+            _loaded["snap"] = _rguard.Snapshot(dr, dd, rt, exists, ok)
+            prefix = "Today — " if day == _today() else ""
             date_var.set(prefix + self._review_pretty_date(day))
             rating_var.set(str(rt) if rt else "—")
             box1.delete("1.0", tk.END); box1.insert("1.0", dr)
             box2.delete("1.0", tk.END); box2.insert("1.0", dd)
+            if not ok:
+                _note("⚠ This day could not be read. Nothing typed "
+                      "here will be saved over it.", warn=True)
+            else:
+                _note("")
 
-        def _save(silent=False):
+        def _save(silent=False, explicit=False):
+            """GATE-20 H2/H3. This wrote unconditionally, and it was called
+            on close, on EVERY click in the Past-reviews list, and on "go to
+            today". Three consequences, all measured in the live table: the
+            app manufactured 16 of 23 blank rows; browsing the archive
+            stamped a fresh updated_at onto reflections written months
+            earlier; and a failed read could put blanks over real writing.
+            The decision lives in lyceum/review_guard.py."""
             day = self._review_current_day
             try:
                 dr = box1.get("1.0", tk.END).strip()
@@ -6256,21 +6482,72 @@ class BookReader:
                 return False
             rv = rating_var.get()
             rt = int(rv) if rv.isdigit() else 0
+            snap = _loaded["snap"] or _rguard.Snapshot()
+            d = _rguard.decide(snap, dr, dd, rt, explicit=explicit)
+            if not d.write:
+                if d.message:
+                    _note(d.message, warn=True)
+                elif explicit:
+                    _note(_rguard.nothing_to_save_message(d.reason))
+                _qlog("review: save SKIPPED day=%s reason=%s"
+                      % (day, d.reason))
+                return False
             ok = self._review_save(day, dr, dd, rt)
-            if ok and not silent:
-                self.set_status(f"🪞 Review saved for {day}.")
+            if not ok:
+                _note("⚠ Could not save - details in qa_debug.log.",
+                      warn=True)
+                return False
+            _loaded["snap"] = _rguard.Snapshot(dr, dd, rt, True, True)
+            # GATE-19 R4: the list is refreshed on every real write, not
+            # only on the non-silent path, so a day's flag never sits stale
+            # while the window is open.
+            _refresh_list()
+            try:
+                idx = self._review_list_dates.index(day)
+                listbox.selection_clear(0, tk.END)
+                listbox.selection_set(idx)
+            except (ValueError, tk.TclError):
+                pass
+            if not silent:
+                _note(_rguard.saved_message(day, day == _today()))
+            return True
+
+        def _rollover_tick():
+            """GATE-19 R1, the display half. If midnight passes while the
+            room is open, stop calling the old day "Today" and say what
+            happened -- without moving the owner's half-typed words to a day
+            he did not choose."""
+            try:
+                if not win.winfo_exists():
+                    return
+            except tk.TclError:
+                return
+            tday = _today()
+            if tday != _seen_day["s"]:
+                _seen_day["s"] = tday
                 _refresh_list()
-                try:
-                    idx = self._review_list_dates.index(day)
-                    listbox.selection_clear(0, tk.END)
-                    listbox.selection_set(idx)
-                except (ValueError, tk.TclError):
-                    pass
-            return ok
+                shown = self._review_current_day
+                if shown != tday:
+                    date_var.set(self._review_pretty_date(shown))
+                    _note("⏰ The date has rolled over to %s. What is "
+                          "in these boxes is still filed under %s - click %s "
+                          "in the list to start today's."
+                          % (tday, shown, tday), warn=True)
+                else:
+                    _load(tday)
+            self._review_rollover_id = self.root.after(60_000, _rollover_tick)
 
         def _close():
+            try:
+                aid = getattr(self, "_review_rollover_id", None)
+                if aid:
+                    self.root.after_cancel(aid)
+            except Exception:
+                pass
+            self._review_rollover_id = None
             try: _save(silent=True)
             except Exception: pass
+            self._remember_room(win, "review_geometry")
             self._review_win = None
             self._review_hooks = None
             try: win.destroy()
@@ -6337,10 +6614,37 @@ class BookReader:
         rmenu = tk.OptionMenu(rrow, rating_var, "—", "1", "2", "3", "4", "5")
         _style_optionmenu(rmenu); rmenu.configure(width=4, font=("Segoe UI", 10, "bold"))
         rmenu.pack(side=tk.LEFT, padx=(6, 0))
-        # (Mic tip removed — microphone feature was taken out.)
+        # GATE-19 R6: the comment that used to sit here read "Mic tip
+        # removed - microphone feature was taken out." Both reflection boxes
+        # register as dictation targets below, so dictation WORKS in this
+        # room. The only text that told the owner so had been deleted, which
+        # left the comment as false documentation of a live capability.
+        tk.Label(rrow, text="🎤 Click a box, then dictate - both "
+                 "answers take speech.", bg=BG_DARK, fg=FG_MUTED,
+                 font=("Segoe UI", 9, "italic")).pack(side=tk.LEFT,
+                                                      padx=(12, 0))
 
         srow = tk.Frame(right, bg=BG_DARK); srow.pack(side=tk.BOTTOM, fill=tk.X, pady=(6, 0))
-        # (💾 Save review removed — Save widgets were taken out of the project.)
+        # GATE-19 R3. This frame was built, packed, and left EMPTY, with a
+        # comment saying Save widgets had been taken out of the project.
+        # _save(silent=False) -- the only path that confirms on screen and
+        # refreshes the list -- was reachable ONLY through the floating
+        # toolbar's yellow Save. Every in-window path saved silently, so the
+        # owner could write a reflection, close the room, and be told
+        # nothing at all. His own 2026-07-20 law: a note must say on its
+        # face that it made it in.
+        note_var = tk.StringVar(value="")
+        note_lbl = tk.Label(srow, textvariable=note_var, bg=BG_DARK,
+                            fg=FG_MUTED, font=("Segoe UI", 9),
+                            wraplength=max(200, w - 340), justify=tk.LEFT,
+                            anchor="w")
+        note_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        tk.Button(srow, text="💾 Save review",
+                  command=lambda: _save(silent=False, explicit=True),
+                  font=("Segoe UI", 11, "bold"), bg=ACCENT_GREEN,
+                  fg=_ink(ACCENT_GREEN), activebackground=ACCENT_GREEN,
+                  relief=tk.FLAT, padx=16, pady=5, cursor="hand2",
+                  borderwidth=0).pack(side=tk.RIGHT)
 
         def _q_box(label_text):
             tk.Label(right, text=label_text, bg=BG_DARK, fg=FG_TEXT,
@@ -6353,7 +6657,17 @@ class BookReader:
             box.pack(fill=tk.BOTH, expand=True, padx=2)
             box.bind("<FocusIn>",
                      lambda _e, b=box: self._set_mic_target(b), add="+")
-            # (🔊 Listen removed — read-aloud feature was taken out.)
+            # GATE-19 R6: the comment here claimed the read-aloud feature
+            # "was taken out". _review_read_widget is still implemented a
+            # few hundred lines up and still works, so what went missing was
+            # the button, not the capability. Put it back.
+            tk.Button(right, text="🔊 Listen",
+                      command=lambda b=box: self._review_read_widget(b),
+                      font=("Segoe UI", 9, "bold"), bg=BG_PANEL, fg=FG_MUTED,
+                      activebackground=ACCENT_INDIGO,
+                      activeforeground=_ink(ACCENT_INDIGO), relief=tk.FLAT,
+                      padx=8, pady=1, cursor="hand2",
+                      borderwidth=0).pack(anchor="e", padx=2)
             return box
 
         box1 = _q_box("✅  What did I do right today?")
@@ -6367,22 +6681,25 @@ class BookReader:
         # (past reviews are history; the archive law says never delete).
         def _goto_today():
             _save(silent=True)
-            _load(today_str)
+            _load(_today())
             try:
                 box1.focus_set()
             except tk.TclError:
                 pass
 
         def _clear_today():
-            if self._review_current_day != today_str:
+            if self._review_current_day != _today():
                 return False
             box1.delete("1.0", tk.END)
             box2.delete("1.0", tk.END)
             rating_var.set("—")
             return True
 
+        # "notify" is how the floating toolbar answers INSIDE this room
+        # instead of writing to a status bar the room is covering
+        # (GATE-20 H1).
         self._review_hooks = {"save": _save, "today": _goto_today,
-                              "clear_today": _clear_today}
+                              "clear_today": _clear_today, "notify": _note}
 
         # The floating toolbar can dock HERE too (owner QA find #2): the
         # window is registered in the dock map as "review". If the bar
@@ -6396,25 +6713,95 @@ class BookReader:
                     50, lambda: self._floating_toolbar_dock_to("review"))
 
         _refresh_list()
-        _load(today_str)
+        _load(_today())
         try:
             listbox.selection_set(0)
         except tk.TclError:
             pass
+        self._review_rollover_id = self.root.after(60_000, _rollover_tick)
 
     def _maybe_evening_review_nudge(self) -> None:
-        """Late-evening reminder to run the After-Action Review if today's is
-        still blank. Gentle: a status line + one flash of the 🪞 Review button."""
-        try:
+        """GATE-19 R2. Nudge the After-Action Review once a day if today's is
+        still blank.
+
+        The old version had two independent faults stacked, and together they
+        meant this never fired for the primary user at all:
+
             if datetime.now().hour < 20:
                 return
-            if self._review_has_today():
+
+        A hard 20:00-23:59 window is a DAY-SHIFT assumption. The owner works
+        twelve-hour nights; his "before you log off" is breakfast time. And
+        the check was scheduled exactly once, 2.2 seconds after launch, so an
+        app opened at 02:12 evaluated that guard once, failed it, and never
+        looked again. A feature whose whole value is a timely reminder was
+        unreachable for the person it was built for.
+
+        Both faults go. There is no hour window: a reflection is prompted
+        when the owner has been working a while and has not written one
+        today, whatever the clock says. The check recurs rather than firing
+        once, and a persisted date stops it nagging twice in one day.
+
+        No hour here is an assumption about the owner's life. The two
+        conditions are measured: how long this session has been running, and
+        whether today's row has content.
+        """
+        try:
+            now = datetime.now()
+            tday = now.strftime("%Y-%m-%d")
+            # A session that only just started has nothing to reflect on.
+            started = getattr(self, "_session_started_at", None)
+            if started is None:
+                self._session_started_at = now
+                started = now
+            if (now - started).total_seconds() < self.REVIEW_NUDGE_AFTER_S:
+                self._arm_review_nudge()
                 return
-            self.set_status("🪞 Before you log off: a 30-second After-Action "
-                            "Review — what went right, what you'd do differently.")
+            st = self._load_handoff_state() or {}
+            if st.get("review_nudged_on") == tday:
+                self._arm_review_nudge()       # already asked today
+                return
+            if self._review_has_today():
+                self._arm_review_nudge()       # already written today
+                return
+            win = getattr(self, "_review_win", None)
+            try:
+                if win is not None and win.winfo_exists():
+                    self._arm_review_nudge()   # he is in the room already
+                    return
+            except tk.TclError:
+                pass
+            st["review_nudged_on"] = tday
+            self._save_handoff_state(st)
+            self.set_status("\U0001fa9e Before you log off: a 30-second "
+                            "After-Action Review \u2014 what went right, what "
+                            "you'd do differently.")
             self._flash_review_button()
         except Exception:
             pass
+        self._arm_review_nudge()
+
+    #: How long a session must have run before a reflection is worth asking
+    #: for. Measured, not an hour of the day (GATE-19 R2).
+    REVIEW_NUDGE_AFTER_S = 90 * 60
+    #: How often the condition is re-checked. The old code checked once.
+    REVIEW_NUDGE_EVERY_MS = 15 * 60 * 1000
+
+    def _arm_review_nudge(self) -> None:
+        """Re-arm the recurring check. A wall-clock re-read each time, so a
+        laptop that slept through the interval still evaluates correctly on
+        waking instead of trusting a stale countdown."""
+        try:
+            old = getattr(self, "_review_nudge_id", None)
+            if old:
+                self.root.after_cancel(old)
+        except Exception:
+            pass
+        try:
+            self._review_nudge_id = self.root.after(
+                self.REVIEW_NUDGE_EVERY_MS, self._maybe_evening_review_nudge)
+        except Exception:
+            self._review_nudge_id = None
 
     def _flash_review_button(self, times: int = 6) -> None:
         btn = getattr(self, "_review_btn", None)
@@ -7217,9 +7604,24 @@ class BookReader:
         amt_ent.focus_set()
 
     # ---- Dream Bucket target funder (Dave Ramsey) ----------------------
-    def _ask_amount(self, title, prompt, initial=""):
+    def _ask_amount(self, title, prompt, initial="", money=True, unit=""):
         """Tiny modal number prompt (simpledialog isn't imported). Returns a
-        non-negative float, or None if cancelled."""
+        non-negative float, or None if cancelled.
+
+        GATE-25 M1. This is a CURRENCY widget -- a hard-coded dollar sign
+        beside the box -- and it was being reused for any measurement. The
+        owner photographed the result: a prompt whose own example is a body
+        weight, reading "Latest measurement (e.g. your current weight): $__".
+        A lag measure is any result: pounds, days, pages, reps, bugs. Wiring
+        a general feature to one data type tells the user the wrong thing
+        about what to type, and then parses what they type with a money
+        parser.
+
+        ``money=False`` drops the dollar sign and reads a plain number;
+        ``unit`` puts the real unit beside the box when one is known. The
+        dialog is also wider now -- at 320px the title "Update reading"
+        truncated to "U..." in the title bar.
+        """
         dlg = tk.Toplevel(self.root)
         dlg.title(title); dlg.configure(bg=BG_DARK)
         # No transient(): it strips min/max on Windows; the dialog centers
@@ -7228,22 +7630,36 @@ class BookReader:
             sw = dlg.winfo_screenwidth(); sh = dlg.winfo_screenheight()
         except tk.TclError:
             sw, sh = 1280, 800
-        dlg.geometry(f"320x150+{(sw-320)//2}+{(sh-150)//2}")
-        tk.Label(dlg, text=prompt, bg=BG_DARK, fg=FG_TEXT, wraplength=290,
+        dlg.geometry("420x170+%d+%d" % ((sw - 420) // 2, (sh - 170) // 2))
+        tk.Label(dlg, text=prompt, bg=BG_DARK, fg=FG_TEXT, wraplength=390,
                  justify=tk.LEFT, font=("Segoe UI", 10)).pack(padx=14, pady=(14, 6))
         row = tk.Frame(dlg, bg=BG_DARK); row.pack(padx=14)
-        tk.Label(row, text="$", bg=BG_DARK, fg=FG_TEXT,
-                 font=("Segoe UI", 13, "bold")).pack(side=tk.LEFT)
+        if money:
+            tk.Label(row, text="$", bg=BG_DARK, fg=FG_TEXT,
+                     font=("Segoe UI", 13, "bold")).pack(side=tk.LEFT)
         var = tk.StringVar(value=str(initial))
         ent = tk.Entry(row, textvariable=var, width=14, bg=BG_INPUT, fg=FG_TEXT,
                        insertbackground=FG_TEXT, relief=tk.FLAT,
                        font=("Segoe UI", 13, "bold"))
         ent.pack(side=tk.LEFT, padx=(4, 0), ipady=3)
+        if unit:
+            tk.Label(row, text=unit, bg=BG_DARK, fg=FG_MUTED,
+                     font=("Segoe UI", 11, "bold")).pack(side=tk.LEFT,
+                                                         padx=(6, 0))
         ent.focus_set(); ent.select_range(0, tk.END)
         result = {"v": None}
 
         def _ok():
-            result["v"] = _finance.money_parse(var.get())
+            if money:
+                result["v"] = _finance.money_parse(var.get())
+            else:
+                # A general measurement is not currency: no symbol
+                # stripping, no thousands grouping assumptions.
+                try:
+                    result["v"] = float(str(var.get()).strip()
+                                        .replace(",", ""))
+                except (TypeError, ValueError):
+                    result["v"] = None
             dlg.destroy()
 
         def _cancel():
@@ -10837,6 +11253,16 @@ class BookReader:
         except Exception:
             return []
 
+    @staticmethod
+    def _measure(text):
+        """Read a general measurement. GATE-25 M1: a lag measure is any
+        result, so this must not strip currency symbols or apply money
+        grouping rules to a weight or a page count."""
+        try:
+            return float(str(text).strip().replace(",", ""))
+        except (TypeError, ValueError):
+            return 0.0
+
     def _lag_add(self, text, current, target, unit):
         now = datetime.now().isoformat()
         try:
@@ -10945,14 +11371,14 @@ class BookReader:
             sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
         except tk.TclError:
             sw, sh = 1280, 800
-        w = min(760, max(560, sw - 80)); h = min(680, max(470, sh - 100))
-        x = max(0, (sw - w) // 2); y = max(0, (sh - h) // 2 - 24)
-        win.geometry(f"{w}x{h}+{x}+{y}")
-        win.minsize(560, 470)
+        # GATE-21 L3: third room with this defect. Shared helper, not a
+        # third patch.
+        w, h = self._place_room(win, "leadlag_geometry", 760, 680, 560, 470)
         win.configure(bg=BG_DARK)
         # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
 
         def _close():
+            self._remember_room(win, "leadlag_geometry")
             self._leadlag_win = None
             try:
                 win.destroy()
@@ -11017,8 +11443,11 @@ class BookReader:
         def _add_lag():
             if not lt.get().strip():
                 return
-            self._lag_add(lt.get().strip(), _finance.money_parse(lcur.get()) or 0,
-                          _finance.money_parse(ltar.get()) or 0, lun.get().strip())
+            # GATE-25 M1, same root: "now" and "goal" are a general
+            # measurement -- pounds, pages, reps -- and were being read by a
+            # money parser.
+            self._lag_add(lt.get().strip(), self._measure(lcur.get()),
+                          self._measure(ltar.get()), lun.get().strip())
             lt.set(""); lcur.set(""); ltar.set(""); lun.set("")
             _render()
         tk.Button(lar, text="+ Lag", command=_add_lag, font=("Segoe UI", 9, "bold"),
@@ -11129,8 +11558,20 @@ class BookReader:
                 win_var.set(f"○ {d}/{t}")
 
         def _upd(lid):
-            v = self._ask_amount("Update reading",
-                                 "Latest measurement (e.g. your current weight):")
+            # GATE-25 M1: ask for a measurement with the right widget and
+            # the row's OWN unit, instead of a currency box and a guess.
+            unit = ""
+            try:
+                r = self._db_query(
+                    "SELECT unit FROM lag_measures WHERE id=?", (lid,))
+                unit = (r[0][0] or "") if r else ""
+            except Exception:
+                unit = ""
+            v = self._ask_amount(
+                "Update reading",
+                "Latest reading for this measure%s:"
+                % ((" (in %s)" % unit) if unit else ""),
+                money=False, unit=unit)
             if v is None:
                 return
             self._lag_set_current(lid, v)
@@ -11165,12 +11606,61 @@ class BookReader:
         except Exception:
             pass
 
-    def _habit_dates(self, hid):
+    def _habit_marks(self, hid):
+        """{day: status} for one habit -- 'done' or 'missed'.
+
+        GATE-23 S1. habit_marks recorded COMPLETIONS and nothing else, so the
+        calendar had two states for the past: a row (green) or no row (red).
+        "No row" means nobody clicked. 1,872 of 1,954 cells across twelve
+        habits were being painted as failures on that basis.
+        """
         try:
-            return {r[0] for r in self._db_query(
-                "SELECT day FROM habit_marks WHERE habit_id=?", (hid,))}
+            rows = self._db_query(
+                "SELECT day, COALESCE(status,'done') FROM habit_marks "
+                "WHERE habit_id=?", (hid,))
         except Exception:
-            return set()
+            # Pre-migration databases have no status column.
+            try:
+                rows = [(r[0], "done") for r in self._db_query(
+                    "SELECT day FROM habit_marks WHERE habit_id=?", (hid,))]
+            except Exception:
+                rows = []
+        return {r[0]: (r[1] or "done") for r in rows}
+
+    def _habit_dates(self, hid):
+        """Days actually COMPLETED. Streak maths must never count a day the
+        owner marked as missed, and must never count silence either."""
+        return {d for d, st in self._habit_marks(hid).items()
+                if st != "missed"}
+
+    def _habit_missed_dates(self, hid):
+        """Days the owner explicitly said he missed. Only these are red."""
+        return {d for d, st in self._habit_marks(hid).items()
+                if st == "missed"}
+
+    def _habit_retired_on(self, hid):
+        try:
+            r = self._db_query("SELECT retired_on FROM habits WHERE id=?",
+                               (hid,))
+            return (r[0][0] or "") if r else ""
+        except Exception:
+            return ""
+
+    def _habit_retire(self, hid, retired=True):
+        """GATE-23 S1. A habit had no way to END. Abandoned ones kept
+        accruing a red cell a day forever, which is why the tracker reported
+        96% failure regardless of behaviour. Retiring is reversible and
+        deletes nothing: the history he did build stays exactly as it is."""
+        now = datetime.now()
+        try:
+            self._db_exec(
+                "UPDATE habits SET retired_on=?, updated_at=? WHERE id=?",
+                (now.strftime("%Y-%m-%d") if retired else "",
+                 now.isoformat(), hid))
+            return True
+        except Exception as e:
+            _qlog("habit retire failed for %s: %r" % (hid, e))
+            return False
 
     def _habit_done_today(self, hid):
         return date.today().isoformat() in self._habit_dates(hid)
@@ -11191,18 +11681,14 @@ class BookReader:
         return s
 
     def _habit_toggle_today(self, hid):
-        today = date.today().isoformat()
-        try:
-            if self._habit_done_today(hid):
-                self._db_exec(
-                    "DELETE FROM habit_marks WHERE habit_id=? AND day=?",
-                    (hid, today))
-            else:
-                self._db_exec(
-                    "INSERT OR IGNORE INTO habit_marks (habit_id,day,created_at) "
-                    "VALUES (?,?,?)", (hid, today, datetime.now().isoformat()))
-        except Exception:
-            pass
+        """The dashboard card's one-click "did it today".
+
+        This used to carry its own copy of the insert and delete SQL, which
+        is how it ended up writing rows with no status while the tracker
+        wrote rows with one. One writer, one place.
+        """
+        self._habit_set_day(hid, date.today().isoformat(),
+                            not self._habit_done_today(hid))
 
     def open_habits(self):
         """James Clear's habit stacking ('After I [cue], I will [new habit]')
@@ -11432,29 +11918,61 @@ class BookReader:
             prev = d
         return best
 
-    def _habit_set_day(self, hid, day_iso, done):
+    def _habit_set_mark(self, hid, day_iso, status):
+        """Write one day's answer. ``status`` is 'done', 'missed', or None to
+        remove the row entirely.
+
+        Removing is a real option and not a nicety: an unrecorded day must
+        stay unrecorded, so the owner needs a way back out of a cell he
+        clicked by accident without the app inventing a verdict for it.
+        """
+        now = datetime.now().isoformat()
         try:
-            if done:
-                self._db_exec(
-                    "INSERT OR IGNORE INTO habit_marks (habit_id,day,created_at) "
-                    "VALUES (?,?,?)", (hid, day_iso, datetime.now().isoformat()))
-            else:
+            if status is None:
                 self._db_exec(
                     "DELETE FROM habit_marks WHERE habit_id=? AND day=?",
                     (hid, day_iso))
-        except Exception:
-            pass
+                return
+            try:
+                self._db_exec(
+                    "INSERT INTO habit_marks (habit_id,day,status,created_at) "
+                    "VALUES (?,?,?,?) ON CONFLICT(habit_id,day) DO UPDATE "
+                    "SET status=excluded.status", (hid, day_iso, status, now))
+            except Exception:
+                # Pre-migration database: no status column to write.
+                self._db_exec(
+                    "INSERT OR IGNORE INTO habit_marks "
+                    "(habit_id,day,created_at) VALUES (?,?,?)",
+                    (hid, day_iso, now))
+        except Exception as e:
+            _qlog("habit mark failed %s/%s: %r" % (hid, day_iso, e))
 
-    def _tracker_day_state(self, hid, d, created, dates):
-        """green=done, red=a past miss, pending=today-not-yet, none=blank."""
-        today = date.today()
-        if d > today or d < created:
-            return "none"
-        if d.isoformat() in dates:
-            return "green"
-        if d == today:
-            return "pending"
-        return "red"
+    def _habit_set_day(self, hid, day_iso, done):
+        """Kept for the callers that only ever mean done/not-done."""
+        self._habit_set_mark(hid, day_iso, "done" if done else None)
+
+    def _tracker_day_state(self, hid, d, created, marks, retired_on=None):
+        """Delegates to lyceum/day_state.py.
+
+        What used to be here:
+
+            if d.isoformat() in dates: return "green"
+            if d == today:             return "pending"
+            return "red"               # every unmarked day, forever
+
+        That last line is the defect. It asserted a failure for every day
+        between a habit's creation and today that nobody had ticked --
+        including days the owner worked, and including habits abandoned
+        months earlier. Measured on the live table: 96% of all cells red.
+        The same conflation fed classify_lapse(), so the red "you have
+        lapsed twice, start fresh" banner fired on days he HAD done the work
+        (GATE-27 S2). A display fault and an accusation, one root.
+        """
+        from lyceum import day_state as _dstate
+        if not isinstance(marks, dict):          # legacy set-of-dates caller
+            marks = {k: "done" for k in (marks or ())}
+        return _dstate.day_state(d, date.today(), created, marks,
+                                 retired_on or self._habit_retired_on(hid))
 
     def _fireworks(self, canvas, frames=11):
         import math
@@ -11513,16 +12031,16 @@ class BookReader:
             sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
         except tk.TclError:
             sw, sh = 1280, 800
-        w = min(640, max(500, sw - 110)); h = min(700, max(520, sh - 80))
-        x = max(0, (sw - w) // 2); y = max(0, (sh - h) // 2 - 24)
-        win.geometry(f"{w}x{h}+{x}+{y}")
-        win.minsize(500, 520)
+        # GATE-23 S4: fourth room with this defect -- which is what earned
+        # the shared helper.
+        w, h = self._place_room(win, "tracker_geometry", 640, 700, 500, 520)
         win.configure(bg=BG_DARK)
         # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
         self._tracker_month = date.today().replace(day=1)
         self._tracker_hid = None
 
         def _close():
+            self._remember_room(win, "tracker_geometry")
             self._tracker_win = None
             try:
                 win.destroy()
@@ -11556,16 +12074,46 @@ class BookReader:
         sel = tk.Frame(win, bg=BG_DARK, padx=12, pady=4); sel.pack(fill=tk.X)
         tk.Label(sel, text="Tracking:", bg=BG_DARK, fg=FG_TEXT,
                  font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
-        names = {}
+        # GATE-23 S3. This dict was keyed on a 40-character TRUNCATION of
+        # the habit text, so two habits sharing their first 40 characters
+        # collapsed to one dropdown entry and the survivor pointed at the
+        # LATER habit's id -- the list would show one habit's name while
+        # tracking another's data. Not biting on the live table (12 habits,
+        # 12 distinct labels) but concrete for this user, whose habits are
+        # dictated and start alike: "I will study while I am at work", "I
+        # will wash my clothes...", "I will clean my house...". Keying on
+        # the id is the fix; the label is for reading, never for lookup.
+        # Same family as Law 8.
+        #
+        # Retired habits are listed, marked, and not hidden: hiding them
+        # would be another silent decision about the owner's own records.
+        _labels = []
+        _by_label = {}
         for hid, cue, new, two in habits:
-            label = (new.strip() or _util.habit_formula(cue, new))[:40]
-            names[label] = hid
+            base = (new.strip() or _util.habit_formula(cue, new))[:40]
+            retired = bool(self._habit_retired_on(hid))
+            label = "%s  [#%d]%s" % (base, hid, "  (retired)" if retired else "")
+            _labels.append(label)
+            _by_label[label] = hid
         self._tracker_hid = habits[0][0]
-        sel_var = tk.StringVar(value=list(names)[0])
-        smenu = tk.OptionMenu(sel, sel_var, *names.keys(),
+        sel_var = tk.StringVar(value=_labels[0])
+        smenu = tk.OptionMenu(sel, sel_var, *_labels,
                               command=lambda _v: _pick())
         _style_optionmenu(smenu); smenu.configure(font=("Segoe UI", 10, "bold"))
         smenu.pack(side=tk.LEFT, padx=(6, 0))
+
+        # GATE-23 S1: the control that lets a habit END. Twelve habits since
+        # June, several plainly abandoned, none of them removable -- and each
+        # accruing another red cell every day. The trash button added in
+        # Batch 3 is a HARD delete that takes the history with it; retiring keeps
+        # the history and just stops the scoring. Both belong here, and the
+        # confirmations say which is which.
+        retire_btn = tk.Button(sel, text="📦 Retire",
+                               font=("Segoe UI", 9, "bold"), bg=BG_PANEL,
+                               fg=FG_MUTED, activebackground=ACCENT_SLATE,
+                               relief=tk.FLAT, padx=10, pady=2,
+                               cursor="hand2", borderwidth=0)
+        retire_btn.pack(side=tk.RIGHT)
 
         # fireworks + reward
         fw = tk.Canvas(win, height=64, bg=BG_DARK, highlightthickness=0)
@@ -11601,55 +12149,134 @@ class BookReader:
 
         grid = tk.Frame(win, bg=BG_DARK, padx=12, pady=8); grid.pack(fill=tk.BOTH,
                                                                      expand=True)
+        legend_var = tk.StringVar()
+        tk.Label(win, textvariable=legend_var, bg=BG_DARK, fg=FG_MUTED,
+                 font=("Segoe UI", 9)).pack(fill=tk.X, padx=12)
+        caption_var = tk.StringVar()
+        tk.Label(win, textvariable=caption_var, bg=BG_DARK, fg=FG_MUTED,
+                 font=("Segoe UI", 9, "italic"), wraplength=w - 30,
+                 justify=tk.LEFT).pack(fill=tk.X, padx=12, pady=(2, 0))
 
         def _pick():
-            self._tracker_hid = names.get(sel_var.get(), habits[0][0])
+            self._tracker_hid = _by_label.get(sel_var.get(), habits[0][0])
+            _clamp_month()
             _render()
+
+        def _clamp_month():
+            """GATE-23 S5. _shift had no floor or ceiling, so the arrows
+            paged to any month in any year -- before the habit existed and
+            arbitrarily far into the future. Harmless, but it makes the
+            controls feel broken, and there is nothing out there to see."""
+            from lyceum import day_state as _dstate
+            hid = self._tracker_hid
+            m = self._tracker_month
+            y2, mo2 = _dstate.clamp_month(
+                m.year, m.month, self._habit_created_date(hid), date.today(),
+                self._habit_retired_on(hid) or None)
+            self._tracker_month = date(y2, mo2, 1)
 
         def _shift(n):
             m = self._tracker_month
             y2, mo2 = (m.year + (m.month - 1 + n) // 12,
                        (m.month - 1 + n) % 12 + 1)
             self._tracker_month = date(y2, mo2, 1)
+            _clamp_month()
             _render()
 
-        def _toggle(d_iso, is_today, was_done):
-            self._habit_set_day(self._tracker_hid, d_iso, not was_done)
-            if not was_done and is_today:
+        def _cycle(d_iso, is_today, current):
+            """One click answers for a day: unrecorded -> done -> missed ->
+            unrecorded.
+
+            Red takes TWO clicks and can be cleared with a third. That is
+            the whole point of GATE-23 S1: a red cell is something the owner
+            SAYS, never something the app assumed from his silence.
+            """
+            from lyceum import day_state as _dstate
+            nxt = _dstate.next_status(current)
+            self._habit_set_mark(self._tracker_hid, d_iso, nxt)
+            if nxt == _dstate.DONE and is_today:
                 try:
                     import winsound
                     winsound.MessageBeep(winsound.MB_OK)
                 except Exception:
                     pass
                 self._fireworks(fw)
-                self.set_status("🎉 Done! Dopamine delivered — keep the chain "
-                                "alive.")
+                self.set_status("🎉 Done! Dopamine delivered "
+                                "— keep the chain alive.")
+            elif nxt == _dstate.MISSED:
+                self.set_status("Marked as missed. One miss is a lapse, not "
+                                "a broken chain — never miss twice.")
+            elif nxt is None:
+                self.set_status("Cleared — that day has no entry again, "
+                                "which is not the same as a miss.")
             _render()
+
+        def _toggle_retire():
+            hid = self._tracker_hid
+            was = self._habit_retired_on(hid)
+            if was:
+                if not self._habit_retire(hid, retired=False):
+                    return
+                self.set_status("Habit is active again — it will be "
+                                "scored from today.")
+            else:
+                if not self._confirm_destroy(
+                        "habit", "Retire this habit? It stops being scored "
+                        "from today. Nothing is deleted — every check-in "
+                        "you have made stays, and you can un-retire it.",
+                        permanent=False):
+                    return
+                if not self._habit_retire(hid, retired=True):
+                    return
+                self.set_status("Retired. It stops accruing days from today; "
+                                "the history you built is untouched.")
+            _render()
+
+        retire_btn.configure(command=_toggle_retire)
 
         def _render():
             import calendar
+            from lyceum import day_state as _dstate
             hid = self._tracker_hid
             created = self._habit_created_date(hid)
-            dates = self._habit_dates(hid)
+            retired = self._habit_retired_on(hid) or None
+            marks = self._habit_marks(hid)
+            dates = {d for d, s in marks.items() if s != "missed"}
             today = date.today()
             for ch in grid.winfo_children():
                 ch.destroy()
             m = self._tracker_month
             month_var.set(m.strftime("%B %Y"))
+            retire_btn.configure(
+                text=("\u267b Un-retire" if retired else "\U0001f4e6 Retire"))
             for c in range(7):
                 grid.columnconfigure(c, weight=1)
             for c, wd in enumerate(["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]):
                 tk.Label(grid, text=wd, bg=BG_DARK, fg=FG_MUTED,
                          font=("Segoe UI", 8, "bold")).grid(row=0, column=c, pady=(0, 2))
             weeks = calendar.Calendar(firstweekday=0).monthdayscalendar(m.year, m.month)
-            colormap = {"green": "#22c55e", "red": "#ef4444",
-                        "pending": "#fbbf24", "none": "#1e293b"}
+            # GATE-23 S1. The old map had four entries and one of them was
+            # the defect: every unmarked past day was "red". UNRECORDED now
+            # gets its own colour -- a dim slate ring, visibly "no answer"
+            # rather than "failure" -- and red belongs to MISSED alone,
+            # which only the owner can set.
+            colormap = {_dstate.DONE: "#22c55e",
+                        _dstate.MISSED: "#ef4444",
+                        _dstate.PENDING: "#fbbf24",
+                        _dstate.UNRECORDED: "#334155",
+                        _dstate.NONE: "#1e293b"}
+            glyph = {_dstate.DONE: "\u25cf", _dstate.MISSED: "\u2715",
+                     _dstate.PENDING: "\u25cf", _dstate.UNRECORDED: "\u25cb",
+                     _dstate.NONE: "\u25cf"}
+            seen = []
             for ri, week in enumerate(weeks, start=1):
                 for ci, dnum in enumerate(week):
                     if dnum == 0:
                         continue
                     d = date(m.year, m.month, dnum)
-                    state = self._tracker_day_state(hid, d, created, dates)
+                    state = self._tracker_day_state(hid, d, created, marks,
+                                                    retired)
+                    seen.append(state)
                     is_today = (d == today)
                     cell = tk.Frame(grid, bg=BG_PANEL,
                                     highlightthickness=(2 if is_today else 0),
@@ -11657,24 +12284,37 @@ class BookReader:
                     cell.grid(row=ri, column=ci, padx=2, pady=2, sticky="nsew")
                     tk.Label(cell, text=str(dnum), bg=BG_PANEL, fg=FG_MUTED,
                              font=("Segoe UI", 8)).pack(anchor="ne", padx=2)
-                    dot = tk.Label(cell, text="●", bg=BG_PANEL,
+                    dot = tk.Label(cell, text=glyph[state], bg=BG_PANEL,
                                    fg=colormap[state],
                                    font=("Segoe UI", 16, "bold"))
                     dot.pack(pady=(0, 4))
-                    if state != "none":
-                        wd_done = (state == "green")
+                    if state != _dstate.NONE:
                         for wdg in (cell, dot):
                             wdg.bind("<Button-1>",
                                      lambda _e, di=d.isoformat(), it=is_today,
-                                     wdn=wd_done: _toggle(di, it, wdn))
+                                     cs=state: _cycle(di, it, cs))
                             wdg.configure(cursor="hand2")
+            # A legend, because four states need naming. The old calendar
+            # needed none: everything was red.
+            legend_var.set(
+                "\u25cf done   \u2715 you marked it missed   "
+                "\u25cb no entry   \u00b7   click a day to answer for it")
+            tally = _dstate.counts(seen)
+            caption_var.set(_dstate.honesty_caption(tally)
+                            + ("   \u00b7   retired %s" % retired
+                               if retired else ""))
             # stats + never-miss-twice banner
             cur = self._habit_streak(hid)
             best = self._habit_best_streak(hid)
             month_done = sum(1 for s in dates
                              if s.startswith(m.strftime("%Y-%m")))
-            stat_var.set(f"🔥 {cur}-day streak   ·   🏆 best {best}   ·   "
-                         f"{month_done} this month")
+            _rate = _dstate.rate(tally)
+            stat_var.set(
+                "\U0001f525 %d-day streak   \u00b7   \U0001f3c6 best %d   "
+                "\u00b7   %d this month%s"
+                % (cur, best, month_done,
+                   ("   \u00b7   %d%% of the days you answered for"
+                    % round(_rate * 100) if _rate is not None else "")))
             # Two-lapse protocol (lyceum.streaks): ONE missed day is an amber
             # rest-day encouragement, never shame; only a SECOND consecutive
             # miss escalates to the red fresh-start prompt with an exact time.
@@ -11682,8 +12322,16 @@ class BookReader:
             done_today = today.isoformat() in dates
             yest = (today - timedelta(days=1))
             dby = (today - timedelta(days=2))
-            yest_miss = (yest >= created and yest.isoformat() not in dates)
-            dby_miss = (dby >= created and dby.isoformat() not in dates)
+            # GATE-27 S2 / GATE-23 S1. These two lines used to read
+            # "yest.isoformat() not in dates" -- i.e. NO ROW IN habit_marks.
+            # That is not a miss; that is nobody clicking. The owner did deep
+            # work on a Friday, Friday had no row, and the app told him he
+            # had lapsed twice and needed a fresh start. The red banner is
+            # now driven by days he SAID he missed, so it can no longer fire
+            # on a premise he never stated.
+            missed = self._habit_missed_dates(hid)
+            yest_miss = (yest >= created and yest.isoformat() in missed)
+            dby_miss = (dby >= created and dby.isoformat() in missed)
             state = _streaks.classify_lapse(done_today, yest_miss, dby_miss)
             # GATE-27 S1: hand the stored time to the banner so it either
             # reads it back or names the field that takes it -- instead of
@@ -11711,8 +12359,13 @@ class BookReader:
             else:
                 btn_today.configure(text="✅ I did it today!",
                                     bg=ACCENT_GREEN, activebackground=ACCENT_GREEN)
+            # The big button always means "I did it today", so it maps to
+            # the DONE state directly rather than walking the click cycle --
+            # pressing it must never be the thing that marks a day missed.
             btn_today.configure(
-                command=lambda: _toggle(today.isoformat(), True, done_today))
+                command=lambda: _cycle(
+                    today.isoformat(), True,
+                    _dstate.DONE if done_today else _dstate.UNRECORDED))
 
         _render()
 
@@ -30971,7 +31624,8 @@ def main() -> None:
     root.after(1200, app._maybe_evening_planning_nudge)
     # Winner's Time Log: start the recurring "where did the hour go?" check-in.
     root.after(1800, app._start_time_auditor)
-    # After-Action Review: late-evening nudge if today's reflection is blank.
+    # After-Action Review: recurring nudge if today's reflection is blank.
+    app._session_started_at = datetime.now()
     root.after(2200, app._maybe_evening_review_nudge)
     # Zero-Based Audit: force a recurring-expense review every ~90 days.
     root.after(2600, app._maybe_quarterly_audit)
