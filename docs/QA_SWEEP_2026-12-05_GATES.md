@@ -1191,3 +1191,199 @@ mode indicator and confirming the gate fails.
 Six of seven life-area walks complete. **Build-order change:** GATE-32 P1 moves to the head of
 the batch. It is the only open defect that silently forks user records during normal use, and
 the sweep produced three duplicate records as evidence.
+
+---
+
+# REMEDIATION — three batches
+
+The sweep is closed. What follows is the fix record. Each batch was written
+test-first, run against the full suite, and committed separately so that any one
+of them can be reverted without taking the others with it.
+
+## Batch 1 — the Goals room
+
+Eight defects, all in one room, all downstream of the same two causes: a form
+that did not say what it would do, and a graph that did not say what it hid.
+
+- **Law 9 applied.** The save handler branches on a nullable identity field;
+  nothing in the form was bound to that field's state, so create mode and update
+  mode rendered identically. A mode badge now names which one the Save button
+  will perform, and the record id when updating.
+- **Law 7 applied.** Multi-line fields could hide content with no indication. A
+  scrollbar now appears exactly when something is out of view and hides itself
+  when nothing is.
+- **Law 8 applied.** The planner's duplicate guard keyed on text composed for
+  display, so renaming a goal defeated it and two goals with the same title
+  collided. It now keys on the record's identity, with the text comparison kept
+  only as a fallback for rows that have no identity to key on.
+- Baseline and target sliders did not redraw the graph they control.
+- Overlapping graph labels now diverge when their values are within 16px.
+
+## Batch 2 — recovery, guessability, the eighth spoke
+
+- **Focus-block recovery.** A site block edits the hosts file. If the process
+  ended while a block was live — crash, forced quit, power loss — the block
+  stayed on the machine with nothing left to lift it. The expiry is now written
+  **into the hosts file itself**, and reconciled at startup. A database
+  timestamp was considered and rejected: it would be a second source of truth
+  able to disagree with the first, invisibly. Indefinite blocks are **cleared**
+  at startup, never re-armed; every uncertain case clears. The timer is a
+  wall-clock tick, so it survives machine sleep rather than resuming a stale
+  countdown.
+- **Admin affordance.** Writing the hosts file needs elevation. Without it the
+  write fails and the feature silently does nothing — Law 3. The panel now warns
+  at open rather than failing at use.
+- **Duration menu.** The label-to-minutes map is now a single table, and an
+  unknown label raises instead of defaulting.
+- **Password meter rewritten against guessability, not character variety.** The
+  old meter scored Shannon-style entropy, which measures how *varied* a string
+  is, not how *hard to guess*. The replacement implements a guess-count model
+  (dynamic programming over ranked wordlists, keyboard walks, sequences,
+  repeats, leet substitutions, and user-supplied tokens; `bits = log2(guesses)`;
+  the reported figure is the minimum of the three models, because the weakest
+  model is the attacker's model).
+
+  Measured, before → after:
+
+  ```
+  qwertyuiopasdfghjklzxcvbnm1234567890   186.1 Very strong  ->   8.0 Very weak
+  my password is password                 75.7 Strong       ->   8.0 Very weak
+  correct horse battery staple            97.9 Strong       ->  50.2 Reasonable
+  1234567                                 19.7 Very weak    ->   3.0 Very weak
+  x7#mQ!9vLp2@wR4$kZ8  (control)              -             ->  80.7 Strong
+  ```
+
+  The control matters as much as the headline. The model had to stop flattering
+  patterns **without** condemning genuinely unpredictable strings. A field for
+  names, pets and years feeds those in as tokens, which is the only way a meter
+  can see a password that is weak *for this person specifically*.
+- **Eighth wheel spoke** added, `DEFAULT NULL` rather than `DEFAULT 5` — Law 5.
+  Historical snapshots were never asked the question and must not be given an
+  answer.
+- **Streak banner** no longer renders a literal blank for the user to read, and
+  no longer invents a reason for a day with no record. It states what is known.
+- **Habit time-of-day column** added. The coaching text instructed the user to
+  name a time; no control accepted one and no column stored it — Law 4.
+
+## Batch 3 — measured time, date-spaced trend, the affordance pass
+
+### A duration that was never measured
+
+The time-log write path recorded whatever minute figure it was handed, and every
+call site handed it the **interval spinner**. Nothing was ever timed. Every
+derived figure inherited it: the weekly total, the category shares, the chart.
+Any stretch with no check-in was invisible rather than unaccounted.
+
+The creation timestamp was in the table from the first migration. Nothing read
+it.
+
+Elapsed time now comes from the previous row's timestamp. A gap beyond 1.5× the
+interval is never filed silently: the app states the gap and asks whether to log
+all of it. The status line says **measured** or **estimated**, because those are
+different claims. The check-in prompt names the real window — it previously
+asked about "the last ~15 min" regardless of how long had passed, which does not
+merely misreport, it *invites a wrong answer*.
+
+### A trend that charted saves, not dates
+
+Three defects, one cause: every save inserts a row with no uniqueness on the
+snapshot date, the trend read returned all of them, and points were spaced by
+index. A feature whose purpose is *change over time* was plotting how often the
+button was pressed, including byte-identical pairs seconds apart.
+
+Now one point per date, the last save of a day winning, spaced by **elapsed
+days**, with a caption stating when days were merged. Nothing is deleted:
+repeated saves on one date with *different* scores are real re-scores.
+
+This also caught a regression Batch 2 would otherwise have shipped. The old
+averaging cast every spoke to `int`, and Batch 2's new eighth spoke is `NULL` on
+every historical row. Unrated spokes are now skipped rather than counted as
+zero — **an unasked question is not an answer** (Law 5).
+
+### Law 10 — a duration must be MEASURED, never assumed
+
+> Any column, axis, or percentage labelled in units of time must derive from two
+> timestamps. A count of events multiplied by an expected spacing is a **count**,
+> and must be labelled as one.
+
+**Static gate.** Flag any assignment to an identifier matching
+`*minutes|*_mins|*duration|*elapsed` whose right-hand side contains no
+timestamp-derived term. Verified at batch close by reverting the measurement and
+confirming the gate fails.
+
+Earned because the same mistake appeared in two unrelated features by two
+different routes. That is the threshold a heuristic must clear to become a
+contract: it has to miss twice.
+
+### The affordance pass — and a correction to this document's own count
+
+The sweep recorded the capability-without-affordance pattern as **six
+instances**. The marker comment appears **twenty-seven** times.
+
+That changes what the finding *is*. Six scattered patches is a bug. Twenty-seven
+is one sweeping decision that was never reversed — handlers left behind, written
+and correct and called from nowhere.
+
+Restoring all 27 blind would be its own defect. One table already carried **two
+contradictory deletion models**: a list reading `WHERE active=1` beside a hard
+`DELETE`, with `active` written as `1` at insert and never set to `0` anywhere.
+Guessing what "delete" means across two dozen unwalked features is how the next
+sweep gets manufactured.
+
+A shared confirmation helper now states whether an action can be undone, and the
+three features the sweep actually walked are wired: one soft, one hard with its
+cascade named in the confirmation, and one settled as soft to match the read
+that was already there — which also gives the dead `active` column a meaning and
+restores the ability to park a row rather than erase it.
+
+The remaining 24 are deferred, not forgotten. Each needs its own decision about
+what deleting means there.
+
+### Labels that were written and never attached
+
+Three entry boxes had no labels. The placeholder strings were authored, packed
+into the loop's tuple, and never bound to a widget. The consequence is in the
+data: every active row of that table carries `target=0`, and the percentage is
+guarded behind a truthiness check, so half of that scoreboard has shown no
+progress on any row for months. Nobody can fill in a box that does not say what
+it wants.
+
+## Process failure recorded against the author
+
+A splice during Batch 3 removed roughly **1,150 lines** from the GUI module. The
+file still parsed cleanly; `ast.parse` passed. It was caught by a **line count**,
+not by the syntax check.
+
+Cause: an `index()` call matched an earlier unrelated occurrence of the anchor.
+The file was restored from the previous commit and every edit redone through a
+patcher that **refuses any anchor not matching exactly once**. No index-based
+splicing.
+
+This is recorded because the near-miss is the finding. A syntax check is not an
+integrity check, and a passing parse on a file that lost four percent of itself
+is the clearest demonstration of that available.
+
+## Two defects were protected by passing tests
+
+- A goals test asserted the unclassified bucket as correct behaviour. The
+  catch-all defect (Law 6) survived a green suite because of it.
+- A streaks test asserted the literal blank placeholder as expected output.
+
+**Two of the defects fixed across these batches were encoded in their own
+tests.** A green suite proves the code matches the tests. It says nothing about
+whether the tests are right. This is carried forward into the static-gate work,
+where each gate is verified by **reintroducing its own defect** rather than by
+passing.
+
+**Laws in force: 10.**
+
+## Open
+
+- The ten static gates. Prevention, not defects; each verified by
+  reintroducing its own bug.
+- The 24 remaining affordance sites, feature by feature.
+- The database mirror (HIGH), and the two features blocked behind it.
+- One reported defect remains **unreproduced** and is scoped to a
+  restart → reload → save cycle rather than guessed at.
+
+Four schema migrations apply at next launch.
