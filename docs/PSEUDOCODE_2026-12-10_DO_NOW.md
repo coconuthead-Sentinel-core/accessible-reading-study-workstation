@@ -2,7 +2,7 @@
 
 **Shop:** Sentinel's Forge · **Item:** Sentinel Personal Development
 **Supersedes:** draft 1 (`179a07a`) and draft 2 (`7708381`)
-**Status:** DESIGN. No code written.
+**Status:** D-01 and D-13 **IMPLEMENTED**. D-02 **HELD** — see WO-006.
 
 > **Two drafts were audited and both were rejected.** Draft 1's line
 > numbers were copied from a stale note. Draft 2 was audited at
@@ -191,3 +191,73 @@ path to the same data.* Third time this law has been the answer today.
 4. **D-03** — the unlogged delete, on its own merit.
 
 **Filed:** 2026-12-10, third draft, after two rejected audits.
+
+---
+
+## WO-006 — third audit. D-01 and D-13 cleared; D-02 held.
+
+Verified against the checkout, not taken on the reviewer's word.
+
+**Cleared, and now implemented:**
+
+- **D-01.** `_enter_goals_room` has exactly one caller — `_show_goals`
+  at `:14987`, and only when the page is not already packed. The clear is
+  not load-bearing. **Implemented:** the `_clear_form()` call is gone, the
+  docstring no longer announces "create mode," and the breadcrumb now says
+  `form=kept` instead of `form=cleared`.
+- **D-13.** One argument. **Implemented:** the carry insert passes
+  `goal_id=state["id"]`, which is set at `:28220` before the insert runs.
+
+**Corrections to this file's own draft 3:**
+
+| Claimed | True |
+| --- | --- |
+| "New (`:28346`)" | **`:28346` is Delete's no-goal-selected clear.** The ＋ New button is **`:28361`**. |
+| D-13 gate: "assert ONE row" | **Stricter than the code.** The guard keys on `(goal_id, day)`, so one goal on two days is two tasks and **both rows should survive.** Gate now asserts the guard keys on both columns rather than asserting a row count the code does not promise. |
+| "out of scope" for the sticky flag | It sat directly above a resolver that **reads** that flag. Not out of scope for D-02. |
+
+**D-13 is only half closed, and deliberately so.** `_add_to_calendar`
+passes `goal_id=state["id"]` at `:28004` — on a goal that has never been
+saved that is **`None`**, so the guard's `if goal_id is not None` falls
+through to the title check and the row is stored with a null `goal_id`.
+Save then inserts the goal and writes a second row under the new id; the
+identity check cannot see the null row. **Save-then-＋ dedupes.
+＋-then-Save on a brand-new goal still writes two rows.** Recorded as
+open rather than patched blind.
+
+**D-02 IS NOT READY. Two faults in draft 3's own algorithm:**
+
+1. **Step 3 is unreachable.** The refuse-on-unparseable branch sits
+   *after* step 2's unconditional return. The ＋ button refuses a bad date
+   at `:27989`; Save under this resolver would silently ignore
+   `"13/40/2026"` and file `carry_day` instead — **the two doors diverging
+   again, on the very case the button already handles.**
+2. **`_user_typed` is a sticky flag.** Verified: exactly two references in
+   the whole app — read at `:27949`, set at `:27958`, **never reset.**
+   Not by `_clear_form`, not by `_load`, and the sync's programmatic
+   insert does not fire `<KeyRelease>`. So: type a date, press ＋ New, set
+   a June target, Save — and Save files the old date because the flag
+   still claims the owner typed it.
+
+**That is Law 11 a fourth time today.** The flag's meaning was "the user
+typed the date now in the box." It guards one path. New, Delete and
+`_load` all replace the form without touching it, so any *second* reader
+inherits a lie.
+
+**D-02's precondition, before any resolver ships:** clear `_user_typed`
+at the start of `_clear_form`, and in `_load` before `_sync_calendar_day()`
+— which also restores today's prefill into `day_e` on New and Delete. And
+`_add_to_calendar` must read the flag too, or after a target FocusOut the
+two doors agree by accident and disagree the moment the owner saves
+without leaving the field.
+
+## One more trap, caught by the gate on itself
+
+The first version of `test_the_breadcrumb_no_longer_claims_a_clear...`
+**failed on its own docstring** — the prose explaining the defect contains
+the words `form=cleared`. That is the "a text scan matches its own
+documentation" trap, which the gate algorithm on file says in capitals to
+avoid by PARSING when the question is about code. It had cost this board
+four tickets; **this was the fifth, and the gate caught it before the
+commit.** The test now reads the `_qlog` call's arguments, not every
+string in the function.

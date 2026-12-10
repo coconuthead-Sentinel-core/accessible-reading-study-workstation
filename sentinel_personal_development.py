@@ -28168,14 +28168,34 @@ class BookReader:
             title_e.focus_set()
 
         def _enter_goals_room():
-            """Open this worksheet in create mode and list goals from every area."""
+            """List goals from every area, KEEPING the worksheet on screen.
+
+            D-01 (2026-12-10): this used to call `_clear_form()`, so every
+            return to the Goals page threw away whatever had been typed.
+            The owner lost a filled Financial worksheet that way, and
+            `qa_debug.log` carries 67 `goals-enter` lines every one of
+            which says `form=cleared` -- it was not a gate-switch defect,
+            it was an every-entry defect.
+
+            Three independent audits agreed the clear is not load-bearing:
+            `_show_goals` (:14983) already returns without clearing when
+            the page is packed, the ＋ New button (:28361) and both Delete
+            paths call `_clear_form` themselves, and the panel build
+            (:28377) blanks the form once before the page is ever shown.
+            No test required the clear.
+
+            `state["id"]` is deliberately LEFT ALONE. Nulling the id while
+            the widgets still hold a goal is how the next Save becomes an
+            INSERT of what is already on screen -- the confusion recorded
+            at :27550 that produced three duplicate goals. The mode line
+            at :27569 says which way Save will go.
+            """
             try:
-                _clear_form()
                 state["view_area"] = None
                 _refresh_list()
                 title_e.focus_set()
                 _qlog(f"goals-enter: area=None rows={len(records)} "
-                      f"form=cleared badge={area_var.get()!r}")
+                      f"form=kept badge={area_var.get()!r}")
             except tk.TclError as e:
                 # Law 3: a decline speaks. This used to be a bare `pass`.
                 _qlog(f"goals-enter: DECLINED — {e!r}")
@@ -28304,8 +28324,21 @@ class BookReader:
                             # six. Its check now lives in
                             # _planner_insert_task so the other five get
                             # it too; the behaviour here is unchanged.
+                            #
+                            # D-13 (2026-12-10): goal_id was MISSING here.
+                            # The ＋ button passes it at :28004 -- the
+                            # GATE-30 G3 fix, "file it under the GOAL, not
+                            # under the text" -- so the button deduped by
+                            # goal identity while this door fell to the
+                            # title check at :26550. The composed title
+                            # changes whenever the action field changes, so
+                            # pressing ＋ and then Save could write two
+                            # planner rows for one goal on one day, and the
+                            # guard built to stop exactly that never fired
+                            # on this path. Law 11: a guard that names one
+                            # path must name every path to the same data.
                             _rid, _st = self._planner_insert_task(
-                                today, ptitle)
+                                today, ptitle, goal_id=state["id"])
                             if _st == "duplicate":
                                 dup = bool(ptitle)
                             elif _st == "added":
