@@ -784,4 +784,6 @@ The City Gates screen now pairs each static area label with its rating
 slider and directs users to **Save snapshot**. **Goals** sits beside **Wheel
 of Life** in the Session Start navigation and opens the worksheet for all
 areas.
+**Session setup** opens first. The timer starts from **Begin Session** at
+the bottom of the setup form, where Chat is a secondary action.
 

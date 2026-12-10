@@ -52,7 +52,7 @@ def count_do_items(body: str) -> int:
 
 
 def session_briefing(tasks, do_count: int = 0) -> str:
-    """§12 Phase D: the loaded-plan summary at the flow's end.
+    """The session setup summary of today's planner and Do Now.
 
     ``tasks``: iterable of (title, done) for today, in list order.
     Returns the briefing text; an empty plan SPEAKS (law 3) instead of
@@ -61,8 +61,8 @@ def session_briefing(tasks, do_count: int = 0) -> str:
     items = [((t or "").strip(), bool(d)) for t, d in tasks
              if (t or "").strip()]
     if not items and do_count <= 0:
-        return ("🛡 The plan is empty — enter through a gate to load "
-                "today, or begin freely.")
+        return ("🛡 The plan is empty. Enter a primary task below or choose "
+                "Goals to make a plan.")
     open_n = sum(1 for _t, d in items if not d)
     lines = [f"⚔ Today's march — {open_n} open task"
              f"{'' if open_n == 1 else 's'}"

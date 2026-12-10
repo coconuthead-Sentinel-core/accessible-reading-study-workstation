@@ -93,10 +93,11 @@ class CountDoItemsTest(unittest.TestCase):
 
 
 class SessionBriefingTest(unittest.TestCase):
-    def test_empty_plan_speaks(self):
+    def test_empty_plan_points_to_the_task_field_and_goals(self):
         out = session_briefing([], 0)
         self.assertIn("empty", out)
-        self.assertIn("gate", out)
+        self.assertIn("primary task", out)
+        self.assertIn("Goals", out)
 
     def test_lists_tasks_with_marks_and_counts(self):
         out = session_briefing([("🎯 A: step", 0), ("🎯 B", 1)], 3)

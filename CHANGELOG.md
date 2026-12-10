@@ -11,6 +11,10 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **Session setup.** The app opens on **Session setup**, first in the
+  navigation. **Begin Session** starts the timer from the setup form, and
+  **Chat** appears as a secondary action. The compact form scrolls above
+  the timer row. Save snapshot stays on the Wheel.
 - **Goals navigation.** The purple **Goals** button now follows **Wheel of
   Life** in the Session Start navigation and opens the worksheet for all areas.
 - **City Gates ratings and snapshots.** The eight gate names are static,

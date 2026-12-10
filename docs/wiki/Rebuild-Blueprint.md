@@ -324,12 +324,20 @@ KNOWN TRAP (worked out here before code):
 
 **2026-12-10 design amendment.** The owner designated the City Gates as a
 ratings and snapshot screen. The July design below records the earlier flow.
-Each colored gate names a rating slider. The footer provides Save snapshot
-and Start session. The Session Start navigation puts Goals directly after
-Wheel of Life.
+Each colored gate names a rating slider. The Wheel footer offers Save snapshot.
+Session setup opens first and leads the navigation, followed by Wheel of Life,
+Goals, Track, and Study. Begin Session is the primary action beside the timer.
 
 ```text
-OPEN City Gates with the most recent ratings
+OPEN Session setup with the handoff and session fields
+IN a separate Session Start window, put the task and notes before the handoff
+    and scroll the form above the fixed timer and action row
+WHEN Session setup is selected
+    SHOW the existing form and keep the timer state
+WHEN Begin Session is pressed
+    RECORD the session and handoff, open Do Now, and start the chosen duration
+WHEN Wheel of Life is selected
+    SHOW City Gates with the ratings
 FOR each life area
     SHOW its name and color as a static label beside its rating slider
 WHEN a rating changes
@@ -344,8 +352,9 @@ WHEN Goals is selected while already open
     KEEP the current worksheet and its draft
 ```
 
-Accept when all eight labels are passive, all eight scores round-trip through
-a saved snapshot, and Goals opens from the navigation beside Wheel of Life.
+Accept when setup opens first, opening setup leaves the timer idle, Begin
+Session starts the selected duration, and the Wheel and Goals remain reachable.
+All eight ratings must still round-trip through a saved snapshot.
 
 Universal-design guided flow: ONE entry, one job per screen, data walks
 forward, no re-entry. Anchored in W3C COGA guidance (one purpose per

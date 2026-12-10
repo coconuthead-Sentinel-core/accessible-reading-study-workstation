@@ -511,6 +511,9 @@ dashboards.
 - 2026-12-10 — The owner moved the purple **Goals** action into Session Start
   navigation, immediately after **Wheel of Life**. Each Session Start view
   opens its own all-areas worksheet.
+- 2026-12-10 — The owner made **Session setup** the first page and first
+  navigation item. **Begin Session** is the primary action beside the timer.
+  The Wheel footer is for snapshots, and Chat is a secondary action.
 - (empty — Shannon or the assistant may append instructions here; the
   next README check executes them)
 

@@ -35,7 +35,7 @@ def _attrs(node):
 
 
 class OneDoorTest(unittest.TestCase):
-    def test_goals_follows_wheel_of_life_in_navigation(self):
+    def test_session_setup_opens_first_and_goals_follows_wheel_in_navigation(self):
         session = _func("_build_session_start_panel")
         texts = []
         for call in sorted((n for n in ast.walk(session) if isinstance(n, ast.Call)),
@@ -45,7 +45,14 @@ class OneDoorTest(unittest.TestCase):
                     and call.args[0].id == "tabbar"):
                 texts.extend(kw.value.value for kw in call.keywords
                              if kw.arg == "text" and isinstance(kw.value, ast.Constant))
-        self.assertEqual(texts[:2], ["☸ Wheel of Life", "🎯 Goals"])
+        self.assertEqual(texts[:3], ["Session setup", "☸ Wheel of Life", "🎯 Goals"])
+        initial_page_calls = [
+            node.value for node in session.body
+            if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)
+            and isinstance(node.value.func, ast.Name) and node.value.func.id == "_show_ss"
+        ]
+        self.assertEqual([ast.literal_eval(call.args[0]) for call in initial_page_calls],
+                         ["start"])
 
     def test_goals_navigation_uses_the_callback_from_its_own_worksheet(self):
         panel = _func("_build_goals_panel")
@@ -56,10 +63,12 @@ class OneDoorTest(unittest.TestCase):
         self.assertNotIn("_zz_enter_goals_room", _attrs(panel))
         self.assertIn("enter_goals_room()", ast.unparse(_func("_show_goals")))
 
-    def test_snapshot_footer_does_not_offer_a_goals_button(self):
+    def test_snapshot_footer_keeps_navigation_out_of_the_ratings_page(self):
         wheel = _func("_build_wheel_panel")
-        self.assertNotIn("goto_goals", {arg.arg for arg in wheel.args.args})
-        self.assertNotIn("🎯 Set goals on weak areas", _strings(wheel))
+        self.assertTrue({"goto_goals", "goto_start"}.isdisjoint(
+            arg.arg for arg in wheel.args.args))
+        self.assertTrue({"🎯 Set goals on weak areas", "▶ Start session"}.isdisjoint(
+            _strings(wheel)))
 
     def test_goals_entry_reports_declines(self):
         entry = _func("_enter_goals_room")

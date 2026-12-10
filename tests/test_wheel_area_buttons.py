@@ -105,11 +105,8 @@ class WheelAreaLabelTest(unittest.TestCase):
                 f"{key} color {color} has contrast {ratio:.2f}:1 vs white "
                 "text — WCAG AA needs 4.5:1; pick a darker shade")
 
-    def test_front_door_wheel_tab(self):
-        """F3 Phase A (Blueprint §12): the Session window opens on the
-        Wheel, the wheel tab wears its own identity color (also WCAG AA
-        vs white), and a fresh goal's save advances the flow to the
-        Matrix."""
+    def test_wheel_navigation_color_and_goal_carry(self):
+        """The Wheel keeps its own color and a new goal can reach the Matrix."""
         for node in ast.walk(_app_tree()):
             if isinstance(node, ast.Assign) and any(
                     isinstance(t, ast.Name) and t.id == "_WHEEL_TAB_COLOR"
@@ -117,14 +114,14 @@ class WheelAreaLabelTest(unittest.TestCase):
                 color = ast.literal_eval(node.value)
                 break
         else:
-            self.fail("_WHEEL_TAB_COLOR missing — the front door lost "
+            self.fail("_WHEEL_TAB_COLOR missing — the Wheel lost "
                       "its identity color")
         self.assertGreaterEqual(
             _contrast_vs_white(color), 4.5,
             f"wheel tab color {color} fails WCAG AA vs white text")
         areas = _class_dict_literal("_WHEEL_AREA_COLORS")
         self.assertNotIn(color, areas.values(),
-                         "front-door color must be distinct from every "
+                         "Wheel navigation color must be distinct from every "
                          "area color")
         ss = _func_consts("_build_session_start_panel")
         self.assertIn("wheel", ss)

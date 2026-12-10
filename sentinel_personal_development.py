@@ -14901,6 +14901,11 @@ class BookReader:
             _show_ss("goals")
             enter_goals_room()
 
+        tk.Button(tabbar, text="Session setup", command=lambda: _show_ss("start"),
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
+                  activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+                  relief=tk.FLAT, padx=10, pady=6, cursor="hand2",
+                  borderwidth=0).pack(side=tk.LEFT, padx=(0, 3))
         wheel_color = self._WHEEL_TAB_COLOR
         tk.Button(tabbar, text="☸ Wheel of Life", command=lambda: _show_ss("wheel"),
                   font=("Segoe UI", 10, "bold"), bg=wheel_color, fg=_ink(wheel_color),
@@ -14957,15 +14962,26 @@ class BookReader:
                   relief=tk.FLAT, padx=8, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.LEFT, padx=(0, 4))
 
-        # The original Session Start flow becomes the "Start" panel.
-        body = tk.Frame(ss_frames["start"], bg=BG_DARK, padx=18, pady=12)
-        body.pack(fill=tk.BOTH, expand=True)
+        start_body = tk.Frame(ss_frames["start"], bg=BG_DARK, padx=18, pady=12)
+        start_body.pack(fill=tk.BOTH, expand=True)
+        form_area = tk.Frame(start_body, bg=BG_DARK)
+        form_area.pack(fill=tk.BOTH, expand=True)
+        body = form_area
+        if not inline:
+            # The standalone window needs its own scroll area for the form.
+            setup_canvas = tk.Canvas(form_area, bg=BG_DARK, highlightthickness=0)
+            setup_scroll = tk.Scrollbar(form_area, command=setup_canvas.yview)
+            setup_canvas.configure(yscrollcommand=setup_scroll.set)
+            setup_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+            setup_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+            body = tk.Frame(setup_canvas, bg=BG_DARK)
+            setup_window = setup_canvas.create_window(0, 0, window=body, anchor="nw")
+            body.bind("<Configure>", lambda _e: setup_canvas.configure(
+                scrollregion=setup_canvas.bbox("all")))
+            setup_canvas.bind("<Configure>", lambda e: setup_canvas.itemconfigure(
+                setup_window, width=e.width))
 
-        # §12 Phase D (owner's order, 2026-07-27): the LOADED PLAN —
-        # the flow's end greets you with what it carried in: today's
-        # planner tasks (✔/▫, capped) + the Do-Now count, rebuilt by
-        # the pure kernel every time Start is shown. An empty plan
-        # speaks (law 3) instead of rendering blank.
+        # Show today's planner tasks and Do Now count when setup opens.
         _brief_var = tk.StringVar()
         tk.Label(body, textvariable=_brief_var, bg=BG_PANEL, fg=FG_TEXT,
                  font=("Segoe UI", 10), justify=tk.LEFT, anchor="w",
@@ -14991,6 +15007,12 @@ class BookReader:
         ss_hooks["briefing"] = _refresh_briefing
         _refresh_briefing()
 
+        fields = body
+        if not inline:
+            # Give the editable fields priority over the past handoff.
+            fields = tk.Frame(body, bg=BG_DARK)
+            fields.pack(fill=tk.X)
+
         # (Mic accuracy + Voice Memory row removed — microphone feature
         #  was taken out of the project.)
 
@@ -15007,7 +15029,7 @@ class BookReader:
         summary_frame = tk.Frame(body, bg=BG_INPUT)
         summary_frame.pack(fill=tk.X, pady=(0, 14))
         summary_box = tk.Text(
-            summary_frame, height=10,
+            summary_frame, height=10 if inline else 3,
             bg=BG_INPUT, fg=FG_TEXT, font=("Segoe UI", 10),
             relief=tk.FLAT, bd=0, wrap=tk.WORD, padx=10, pady=8,
             insertbackground=FG_TEXT)
@@ -15036,12 +15058,12 @@ class BookReader:
         self._session_start_mic_btns = []
 
         # ---- Primary task -----
-        pt_head = tk.Frame(body, bg=BG_DARK)
+        pt_head = tk.Frame(fields, bg=BG_DARK)
         pt_head.pack(fill=tk.X)
         tk.Label(pt_head, text="One primary task for this session",
                  bg=BG_DARK, fg=FG_TEXT, font=("Segoe UI", 11, "bold")
                  ).pack(side=tk.LEFT)
-        tk.Label(body,
+        tk.Label(fields,
                  text="(The Sentinel spec is strict — pick ONE focus.)",
                  bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9, "italic")
                  ).pack(anchor=tk.W)
@@ -15049,7 +15071,7 @@ class BookReader:
         if state and state.get("next_session_primary_task"):
             primary_task_var.set(state["next_session_primary_task"])
         task_entry = tk.Entry(
-            body, textvariable=primary_task_var,
+            fields, textvariable=primary_task_var,
             bg=BG_INPUT, fg=FG_TEXT, insertbackground=FG_TEXT,
             font=("Segoe UI", 11), relief=tk.FLAT, bd=0,
         )
@@ -15061,18 +15083,18 @@ class BookReader:
             clear_label="Clear", track_for_mic=False)
 
         # ---- Session notes -----
-        sn_head = tk.Frame(body, bg=BG_DARK)
+        sn_head = tk.Frame(fields, bg=BG_DARK)
         sn_head.pack(fill=tk.X)
         tk.Label(sn_head, text="Session notes",
                  bg=BG_DARK, fg=FG_TEXT, font=("Segoe UI", 11, "bold")
                  ).pack(side=tk.LEFT)
-        tk.Label(body,
+        tk.Label(fields,
                  text="(Anything you want to remember for this session — "
                       "saved with your handoff.)",
                  bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9, "italic")
                  ).pack(anchor=tk.W)
         notes_text = tk.Text(
-            body, height=5,
+            fields, height=5,
             bg=BG_INPUT, fg=FG_TEXT, insertbackground=FG_TEXT,
             font=("Segoe UI", 10), relief=tk.FLAT, bd=0, wrap=tk.WORD,
         )
@@ -15082,6 +15104,19 @@ class BookReader:
         self._attach_clipboard_menu(
             notes_text, clear_cmd=lambda: self._clear_input(notes_text),
             clear_label="Clear", track_for_mic=False)
+        if not inline:
+            def _reveal_setup_field(event):
+                widget = event.widget
+                top = widget.winfo_rooty() - body.winfo_rooty()
+                bottom = top + widget.winfo_height()
+                offset = setup_canvas.canvasy(0)
+                height = setup_canvas.winfo_height()
+                if top < offset or bottom > offset + height:
+                    visible_top = min(top, max(0, bottom - height))
+                    setup_canvas.yview_moveto(visible_top / max(1, body.winfo_height()))
+
+            for field in (task_entry, notes_text):
+                field.bind("<FocusIn>", _reveal_setup_field, add="+")
         if state and state.get("session_notes"):
             notes_text.insert("1.0", state["session_notes"])
         try:
@@ -15120,9 +15155,9 @@ class BookReader:
         notes_text.bind("<<Modified>>", _notes_modified, add="+")
         primary_task_var.trace_add("write", _schedule_save)
 
-        # ---- Buttons -----
-        btn_row = tk.Frame(body, bg=BG_DARK)
-        btn_row.pack(fill=tk.X, pady=(12, 0))
+        # Keep the action row visible while the form grows or scrolls.
+        btn_row = tk.Frame(start_body, bg=BG_DARK)
+        btn_row.pack(side=tk.BOTTOM, fill=tk.X, pady=(12, 0), before=form_area)
 
         # Session timer duration dropdown
         session_len_var = tk.StringVar(value="25")
@@ -15190,9 +15225,9 @@ class BookReader:
                   cursor="hand2", borderwidth=0
                   ).pack(side=tk.LEFT, padx=(0, 8))
         tk.Button(btn_row, text="🤖 Chat", command=self.open_ai_chat,
-                  bg=ACCENT_ORANGE, fg=_ink(ACCENT_ORANGE),
-                  font=("Segoe UI", 11, "bold"),
-                  activebackground=ACCENT_ORANGE, relief=tk.FLAT,
+                  bg=BG_INPUT, fg=FG_TEXT, font=("Segoe UI", 11),
+                  activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+                  relief=tk.FLAT,
                   padx=18, pady=8, cursor="hand2", borderwidth=0
                   ).pack(side=tk.LEFT, padx=(0, 8))
         if dismiss is not None:
@@ -15203,11 +15238,9 @@ class BookReader:
                       cursor="hand2", borderwidth=0
                       ).pack(side=tk.LEFT)
 
-        # Open on the Wheel for ratings and snapshots.
-        self._build_wheel_panel(ss_frames["wheel"],
-                                goto_start=lambda: _show_ss("start"))
+        self._build_wheel_panel(ss_frames["wheel"])
         enter_goals_room = self._build_goals_panel(ss_frames["goals"])
-        _show_ss("wheel")
+        _show_ss("start")
 
         if not inline:
             task_entry.focus_set()
@@ -26586,7 +26619,7 @@ class BookReader:
     }
     # F3 Phase A (Blueprint §12): the Wheel itself — the FRONT DOOR —
     # wears its own identity color, distinct from all seven area colors.
-    _WHEEL_TAB_COLOR = "#1d4ed8"   # blue — the front door
+    _WHEEL_TAB_COLOR = "#1d4ed8"   # blue — Wheel of Life
     # F6 color law (owner QA 2026-07-26, Blueprint §12): the traffic
     # light's meanings are RESERVED (green=go/add, yellow=save, red=
     # stop/delete — platform HIGs; ISO 3864 gives red the strongest
@@ -26639,7 +26672,7 @@ class BookReader:
                 return k
         return self._WHEEL_AREAS[0][0]
 
-    def _build_wheel_panel(self, parent: tk.Frame, goto_start=None) -> None:
+    def _build_wheel_panel(self, parent: tk.Frame) -> None:
         """Rate eight areas and save dated snapshots in the Session Start panel."""
         # Prefill from the most recent snapshot, if any.
         cols = ",".join(k for k, _ in self._WHEEL_AREAS)
@@ -27321,15 +27354,6 @@ class BookReader:
                   font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=12, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(12, 0))
-
-        if goto_start is not None:
-            tk.Button(foot, text="▶ Start session",
-                      command=goto_start,
-                      font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE,
-                      fg=_ink(ACCENT_SLATE), activebackground=ACCENT_SLATE,
-                      relief=tk.FLAT, padx=12, pady=4, cursor="hand2",
-                      borderwidth=0).pack(side=tk.RIGHT, padx=(0, 8))
-
 
     def _build_goals_panel(self, parent: tk.Frame) -> Callable[[], None]:
         """Ziglar's goal-setting worksheet, with a tie-in that drops a goal's
