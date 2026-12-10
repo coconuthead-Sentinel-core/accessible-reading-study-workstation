@@ -134,15 +134,20 @@ class EisenhowerQuadrantVocabularyTest(unittest.TestCase):
             if sum(q in low for q in ("delegate", "schedule", "eliminate")) < 2:
                 continue
             for bad in self.IMPOSTOR_KEYS:
-                if re.search(rf"{bad}", low):
+                if re.search(rf"\b{bad}\b", low):
                     offenders.append(f"line {n}: {bad!r} in {line.strip()[:80]}")
         self.assertEqual(offenders, [], nl_join(offenders))
 
     def test_the_four_real_quadrants_are_what_the_schema_stores(self):
         from lyceum.db import study_db
-        schema = getattr(study_db, "SCHEMA", "") or ""
-        if "quadrant" not in schema:
-            self.skipTest("quadrant column not in the exported schema string")
+        # The module exports STUDY_SCHEMA. It has never exported SCHEMA, so
+        # the old getattr(study_db, "SCHEMA", "") resolved to "" and this
+        # test skipped itself on EVERY run it ever had -- a gate that was
+        # green because it never opened. Read the real name, and assert the
+        # column is there rather than skipping past its absence.
+        schema = study_db.STUDY_SCHEMA
+        self.assertIn("quadrant", schema,
+                      "the schema no longer declares a quadrant column")
         for q in self.QUADRANTS:
             self.assertIn(q, schema)
 

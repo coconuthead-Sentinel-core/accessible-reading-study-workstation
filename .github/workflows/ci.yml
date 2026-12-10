@@ -67,8 +67,18 @@ jobs:
       # The "ceiling": the functional core must stay green. Skips are printed
       # so a growing skip count is visible in the log rather than absorbed
       # into a passing summary.
-      - name: Run unit tests
-        run: python -m unittest discover -s tests -v
+      - name: Run unit tests (a skip is not a pass)
+        # NOT `unittest discover` directly. unittest exits 0 on
+        # `OK (skipped=N)`, so a test that could not run is reported as a
+        # test that passed -- which is exactly how this gate stayed green
+        # over thirteen silently skipping tests. scripts/ci_test_gate.py
+        # runs the same suite and fails the build on any skip whose REASON
+        # is not on a written, signed-off allowlist.
+        #
+        # Raised by an independent contributor auditing commit 9a14980:
+        # that commit fixed the CAUSE it had found (missing packages) and
+        # left the FAILURE MODE intact. Correct critique, applied here.
+        run: python scripts/ci_test_gate.py
 
       # Coverage of the functional core (informational; does not fail the build).
       - name: Coverage report (functional core)
