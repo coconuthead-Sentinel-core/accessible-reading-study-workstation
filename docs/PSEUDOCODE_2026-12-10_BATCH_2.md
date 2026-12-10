@@ -3,7 +3,7 @@
 **Shop:** Sentinel's Forge · **Item:** Sentinel Personal Development
 **Register:** `docs/foreman/EISENHOWER_A1_2026-12-10_DEFECTS.md`
 **Head when written:** `b980830`
-**Status:** DESIGN. **No code written.** Awaiting audit.
+**Status:** DESIGN, **revised after WO-007 audit.** No code written.
 
 > **Scope of this batch: only what the shop writes code for.** D-04
 > (GATE-30 G1) is excluded on purpose — its deliverable is a
@@ -267,3 +267,144 @@ blindness on a path he uses rarely. **5 last**, latent and self-healing.
 backwards and an auditor caught it. If the harm ranking is wrong, say so.
 
 **Filed:** 2026-12-10, before implementation, for audit.
+
+---
+
+# WO-007 AUDIT — D-03 REBUILT, three others amended
+
+Verified against the checkout, not accepted on the reviewer's word.
+
+## The finding that matters: D-03 was BACKWARDS
+
+My design counted `goal_checkins` as **orphans that survive** a delete
+and said so in the breadcrumb. **Verified at `study_db.py:755`:**
+
+```sql
+FOREIGN KEY (goal_id) REFERENCES goals(id) ON DELETE CASCADE
+```
+
+and `connect()` sets `PRAGMA foreign_keys = ON` at **`:1371`**. So the
+check-ins are **DELETED WITH THE GOAL, by design** — that cascade is what
+GATE-07 added, because leaving them behind let a new goal inherit a dead
+goal's history through rowid reuse.
+
+**The rows that actually survive are in `planner_tasks`.** Verified at
+`:252`: `goal_id INTEGER DEFAULT NULL` — **declared with no FOREIGN KEY
+clause at all.** Those rows stay, still pointing at an id that no longer
+exists.
+
+**So my breadcrumb would have counted the wrong table, called a
+cascade-delete an orphaning, and presented a destruction as a survival —
+a false warning in a confirm dialog on a destructive button.**
+
+**Law 11, FIFTH instance today, and it was inside the very fix I was
+writing.** The delete path has two dependent tables. I named one, and I
+named the one the database already handles.
+
+```text
+ALGORITHM Delete-A-Goal                              // REBUILT
+1   IF state["id"] is None
+1.1     BREADCRUMB "goal-delete: refused, nothing selected"
+1.2     keep the existing GATE-32 P2 status line, RETURN
+2   READ title and life_area for state["id"]
+2.1     IF no row came back
+2.1.1       BREADCRUMB "goal-delete: refused, id not in the table"
+2.1.2       TELL the owner the goal is already gone, RETURN
+2.1.3       // the exit I had MISSED. Without it the handler reports a
+2.1.4       // commit for a goal that was already deleted.
+3   doomed   <- COUNT goal_checkins  WHERE goal_id = id   // CASCADE-DELETED
+4   stranded <- COUNT planner_tasks  WHERE goal_id = id   // THESE SURVIVE
+5   CONFIRM naming the title, and stating BOTH honestly:
+5.1     "<title>" will be deleted, with its <doomed> check-ins.
+5.2     <stranded> planner task(s) will remain and no longer point at it.
+5.3     // a count of check-ins presented as survivors is a FALSE warning.
+5.4     // a count of planner rows left unsaid hides the real residue.
+6   IF declined -> BREADCRUMB "goal-delete: declined" + id + title, RETURN
+7   DELETE the row
+8   IF it raised -> BREADCRUMB "goal-delete: FAILED" + id + error,
+8.1                 keep the existing showerror, RETURN
+9   BREADCRUMB "goal-delete: committed" + id + title + area
+9.1               + "checkins_cascaded=" + doomed
+9.2               + "planner_rows_stranded=" + stranded
+10  TELL the owner what was deleted, by name
+11  _clear_form(); _refresh_list()
+
+ASSERT FIVE exits, each breadcrumbed: nothing selected · id not in the
+ASSERT table · declined · delete raised · committed.
+```
+
+**K3 withdrawn.** I had proposed leaving the check-ins alone as "the
+owner's data decision." There is nothing to leave — the schema already
+deletes them, and turning the cascade off would reopen the rowid-reuse
+bug GATE-07 closed. The honest action is to **say** what the cascade
+does, not to second-guess it.
+
+**One thing the record and the schema disagree about, flagged not
+resolved.** The register cites "48 orphaned `goal_checkins`" surviving a
+delete nobody could account for. With this cascade live, a normal delete
+cannot produce that. Those rows either predate the cascade or were
+written through a path that did not have the pragma on. **Worth
+explaining before D-04 is reproduced — it may be the same incident.**
+
+## D-02b — the resolver must report the fallback, not just the day
+
+**TRUE on both draft faults** (refuse branch reachable, prefill cannot
+reach step 1). But step 2's reason string is still wrong: it always says
+*"the goal's target date"*, and `carry_day` (`flow_carry.py:165-168`)
+returns **today** when the target is empty, unparseable, or not after
+today. An empty target and a target of today give the same answer, so the
+caller cannot tell them apart after the return. The ➕ button already
+tracks this at `:27983` and says so at `:28018`.
+
+```text
+2   d <- carry_day(normalise(target_e), today)
+2.1 IF d == today AND normalise(target_e) is not today
+2.1.1   RETURN (d, "no usable target date, so today", substituted = TRUE)
+2.2 RETURN (d, "the goal's target date", substituted = FALSE)
+ASSERT a shared resolver that cannot distinguish these will make BOTH
+ASSERT doors describe a fallback as the owner's own choice.
+```
+
+## D-13b — placement corrected
+
+The refusal goes **after** the existing *"Add a plan-of-action step
+first"* return at **`:27966`**. Placed before it, a new goal with an
+empty plan is told to save — the wrong instruction for the actual fault.
+
+## K5 — MY LINE NUMBERS DRIFTED AGAIN, AND I CAUSED IT
+
+| I wrote | Actually at HEAD |
+| --- | --- |
+| carry read at `:28267` | **`:28320`** (`:28267` is a `set_status` call) |
+| goal INSERT at `:28220` | **`:28234`**, id stored at **`:28240`** |
+| Matrix opens `:28271-28272` | **`:28292-28293`** |
+| "today's Planner" at `:28321/:28326` | **`:28354`** and **`:28359`** |
+
+**Every one verified; every one mine.** The cause is specific and worth
+recording: **this morning's own commit added ~35 lines above them** — the
+D-01 docstring and the D-13 comment block — and I carried numbers forward
+from reads taken *before my own edit*. Third instance of paperwork drift
+in one session, and the first one I generated by editing the file I was
+citing.
+
+**The rule this earns: re-read every line number after your own commit,
+not before it.**
+
+**Also corrected:** "a stale flag makes a later Save file a date the owner
+did not choose" is true **only after D-02b**. Save does not read the flag
+today. The live harm is the calendar box and the ➕ button.
+
+## Cleared unchanged
+
+**J1** reset points complete · **J2** clear-then-sync order right, and
+resetting `day_e` in `_clear_form` matches what that function already
+does to every other field · **J3** both draft-3 faults closed · **J6**
+`needs_rebuild` correct in both directions (predicate reads
+`sqlite_master`, not the source file) · **K1** the ordering is sound ·
+**K2** name the goal in the confirm — *"you cannot confirm a destruction
+you cannot identify."*
+
+**Ready to implement:** D-02a · D-13b (behind the step check) · D-03 as
+rebuilt above · D-02b once the resolver reports substitution and the
+status lines are taken from `:28354`/`:28359`. **D-06 not taken this
+pass.**
