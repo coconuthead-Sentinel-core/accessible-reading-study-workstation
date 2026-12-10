@@ -28,6 +28,53 @@ listed at the end so the count is not inflated.
 
 ---
 
+## ⚠ CORRECTION — independent review WO-004, same day
+
+**This register was reviewed by an independent contributor within hours
+of being filed, and it did not survive.** The findings below are the
+maintainer's, verified against this checkout, not taken on the
+reviewer's word. Recorded in place rather than quietly edited, because a
+register that was wrong once and shows no scar teaches nothing.
+
+| # | What I claimed | What is true |
+| --- | --- | --- |
+| 1 | D-02's root cause is at `:25058` / `:25259` | **FALSE.** `:25058` is a commentary-save status line; `:25259` packs a notes title entry. `_add_to_calendar` is at **`:27963`**, the flow-carry at **`:28267`**. **I copied both numbers out of punch #21 and never re-read them.** |
+| 2 | The flow-carry hardcodes `date.today()` and ignores the field | **OBSOLETE.** `lyceum/flow_carry.py:158` `carry_day()` already returns the target date when it is in the future. The code was refactored after punch #21 was written. **The real defect is different and worse-shaped: `_save_goal` never reads `day_e` at all** — verified, zero references in the whole function. The reviewer found the actual bug by reading the code I only quoted. |
+| 3 | D-05 (scroll affordance) is open and delegable | **ALREADY FIXED, 2026-12-05.** `_ftext` at `:27841` builds the scrollbar and shows it only when text is hidden — the GATE-30 **G6** fix, carrying the owner's own words in its comment. **I was one message away from assigning a contributor work that was finished five days ago.** |
+| 4 | D-06 is `study_db.py:800-801`, the fresh schema broadly | **TOO BROAD.** Those lines are `memory_cards` only, and that table *is* still born in the old vocabulary. But `grid_cards` (`lyceum/grid_cards.py:87`) is already `DEFAULT 'HEAVY'` / `CHECK (zone IN ('LIGHT','MEDIUM','HEAVY'))`. A fresh grid is not affected. |
+| 5 | **12 open defects** | **NOT SUPPORTABLE.** D-10 is labelled "NOT YET A DEFECT" **in my own text**. D-11 and D-12 are an unmerged draft branch and a one-line doc edit. D-05 is fixed. The honest figure is **8**. I padded a defect count while claiming in the same document to be guarding against an inflated one. |
+| 6 | **S-08 — five life gates never walked, "the largest unknown on the board"** | **FLATLY FALSE.** `qa_debug.log` holds `goals-enter` for all five: family 5, mental 8, physical 10, social 3, spiritual 9 — **35 entries.** I wrote "never been looked at" about rooms the log shows him walking through repeatedly. |
+| 7 | D-02 and D-08 | **THEY CONTRADICT EACH OTHER.** D-02 calls the mechanism guilty; D-08, four rows later, says "the mechanism is correct." Both are in the same table, filed the same hour. |
+
+**And one thing the review found that strengthens D-01:** every one of the
+**67** `goals-enter` events in the log reads `form=cleared`. The form is
+not cleared only when switching gates — **it is cleared on every entry to
+the Goals page.** D-01 is real, more frequent than I described, and my
+pseudocode aimed at the wrong trigger: `_show_goals` (`:14983`) returns
+early when the page is already showing, and the Life-area menu
+(`:27643`) only sets `area_var`, so the gate-to-gate switch I designed
+around is **not the path that clears the form.**
+
+**Confirmed as filed:** C3's core (the app's one `DELETE FROM goals` does
+write no breadcrumb — though two more exist in `tests/test_gate07_migration.py`),
+C4 (the duplicate record — though the duplicated item is *stale*, not
+open), C6 (the seven non-defects, with a live trademark string sitting
+inside the Store epic), C7 (the gate runs clean), B3 (leaving GATE-30 G1
+unreproduced was the right call), and B4's **principle** — compare
+against the loaded baseline, never against empty.
+
+**Where the reviewer corrected my judgement, not just my facts:** my
+ordering argument for D-03-before-D-01 was **backwards**. D-01 is verified
+by whether the switch is intercepted; D-02 by the planner row's `day`.
+Neither needs a goal-delete breadcrumb to be testable. D-03 is worth
+doing because an unlogged destroy already cost 40 minutes — not because
+the other two depend on it. I had reasoned from a conclusion.
+
+**Status of this document: SUPERSEDED IN PART.** Trust the incidents, not
+the line numbers or the count. The underlying faults — the form clearing
+on entry, the save path ignoring the calendar field, and the silent
+delete — are all real and all confirmed.
+
 ## 1. DO NOW — urgent AND important. Data loss or data wrong.
 
 | ID | Defect | Evidence | Why Q1 |
