@@ -391,3 +391,23 @@ error at least stops you.
   Windows QA reproduced a file-lock error, then verified a successful retry.
 - **Regression check.** Exercise a failed write and a successful retry from
   the same screen, using temporary data. Reopen the record to verify it.
+
+## 2026-12-10 — Study Reader sash callback outlives destroyed window
+
+- **Symptom.** Destroying a withdrawn Study `Toplevel` within 150 ms while the
+  `root` Tk interpreter survived caused Tcl to report a background error
+  (`invalid command name "..._place_reader_sashes"`), and repeated layout calls
+  queued duplicate `after` timers on `root` while polling hidden panes
+  indefinitely.
+- **Concept — stale callback lifetime + unbounded timer re-scheduling.**
+  `body.after(150, self._place_reader_sashes)` registered a Tcl command on the
+  child `PanedWindow` (`_tclCommands` deleted on `body.destroy()`) while leaving
+  the Tcl `after` timer alive on the interpreter, with no `<Destroy>`
+  cancellation and no deduplication.
+- **Fix and guard.** `BookReader._place_reader_sashes` now cancels any prior
+  sash timer before scheduling on the surviving `root`, cancels on `body`
+  `<Destroy>`, stops polling when unmapped or past bounded retries, and binds
+  `<Map>` / `<Configure>` (scheduling `after_idle` + `update_idletasks`) so
+  usable defaults (~62% / max(160, 30%)) apply when mapped or reopened. Covered
+  by [`tests/test_reader_sash_lifecycle.py`](../../tests/test_reader_sash_lifecycle.py);
+  full suite and owner Windows QA pending on `antigravity/reader-sash-lifecycle`.

@@ -15,6 +15,11 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   and verification references.
 
 ### Fixed
+- **Study Reader sash callback lifecycle.** `BookReader._place_reader_sashes`
+  now tracks a single pending timer on the surviving `root`, cancels it on
+  re-entry and `<Destroy>`, stops polling when hidden, and applies default
+  pane splits once mapped (including after reopen) without Tcl
+  `invalid command name` background errors.
 - **Opening and Wheel check-in.** The purpose text stays still and wraps
   beside **Edit**. The selected page has an underline and inset border.
   **End session** appears for a started session awaiting its handoff.

@@ -1128,6 +1128,11 @@ class BookReader:
         self.font_size = 16
         self._reader_body = None
         self._reader_right_pane = None
+        self._reader_sash_after_id: str | None = None
+        self._reader_sash_after_host = None
+        self._reader_sash_bound_body = None
+        self._reader_sash_idle_pending: bool = False
+        self._reader_sashes_placed: bool = False
         # The chapter navigator's title lives here so it exists app-wide even
         # before the Reader tab is built.
         self.chapter_title_var = tk.StringVar(value="📖  No book open")
@@ -24605,6 +24610,9 @@ class BookReader:
         main dashboard so all reading happens inside the Study workspace.
         Built once (the Study window is persistent), so every reader-widget
         reference elsewhere in the app stays valid."""
+        self._cancel_reader_sash_after()
+        self._reader_sashes_placed = False
+        self._reader_sash_bound_body = None
         # Reading controls (font, size, mic accuracy, highlight, color, voice,
         # Read-aloud) sit at the top of this tab — right where you read.
         self._build_reader_controls(parent)
@@ -24714,24 +24722,117 @@ class BookReader:
         # hidden at build time since the Study window starts withdrawn).
         self._place_reader_sashes()
 
-    def _place_reader_sashes(self) -> None:
+    def _cancel_reader_sash_after(self) -> None:
+        """Cancel any pending Reader sash-layout callback."""
+        aid = getattr(self, "_reader_sash_after_id", None)
+        host = getattr(self, "_reader_sash_after_host", None)
+        self._reader_sash_after_id = None
+        self._reader_sash_after_host = None
+        self._reader_sash_idle_pending = False
+        if aid is None:
+            return
+        if host is None:
+            host = getattr(self, "root", None)
+        if host is None:
+            return
+        try:
+            host.after_cancel(aid)
+        except tk.TclError:
+            pass
+
+    def _bind_reader_sash_lifecycle(self, body: tk.PanedWindow) -> None:
+        """Attach one-shot lifecycle bindings so Reader sash layout cancels on
+        destroy and applies defaults when mapped or reopened."""
+        if getattr(self, "_reader_sash_bound_body", None) is body:
+            return
+        self._reader_sash_bound_body = body
+
+        def _on_destroy(event) -> None:
+            if event.widget is body:
+                BookReader._cancel_reader_sash_after(self)
+                if getattr(self, "_reader_sash_bound_body", None) is body:
+                    self._reader_sash_bound_body = None
+                self._reader_sashes_placed = False
+
+        def _on_ready(_event=None) -> None:
+            if getattr(self, "_reader_sashes_placed", False):
+                return
+            try:
+                if (not body.winfo_exists() or not body.winfo_ismapped()
+                        or body.winfo_width() < 60 or body.winfo_height() < 60):
+                    return
+                if getattr(self, "_reader_sash_idle_pending", False):
+                    return
+                BookReader._cancel_reader_sash_after(self)
+                host = getattr(self, "root", None) or body.nametowidget(".")
+                if host is None or not host.winfo_exists():
+                    return
+                self._reader_sash_idle_pending = True
+                self._reader_sash_after_host = host
+                self._reader_sash_after_id = host.after_idle(
+                    lambda: BookReader._place_reader_sashes(self, _from_idle=True)
+                )
+            except tk.TclError:
+                self._reader_sash_idle_pending = False
+                BookReader._cancel_reader_sash_after(self)
+
+        body.bind("<Destroy>", _on_destroy, add="+")
+        body.bind("<Map>", _on_ready, add="+")
+        body.bind("<Configure>", _on_ready, add="+")
+
+    def _place_reader_sashes(
+        self,
+        _from_idle: bool = False,
+        _from_timer: bool = False,
+        _attempt: int = 0,
+    ) -> None:
         """Position the Reader panes (~62% text, chapters over notes) once the
-        tab has a real size; retry while it's still hidden/unmapped."""
+        tab is mapped with a real size, with single-callback lifecycle cleanup."""
+        BookReader._cancel_reader_sash_after(self)
+        if _from_idle:
+            self._reader_sash_idle_pending = False
         body = getattr(self, "_reader_body", None)
         rp = getattr(self, "_reader_right_pane", None)
         if body is None or rp is None:
             return
         try:
-            if not body.winfo_exists():
+            if not body.winfo_exists() or not rp.winfo_exists():
                 return
-            w = body.winfo_width(); h = body.winfo_height()
-            if w < 60 or h < 60:
-                body.after(150, self._place_reader_sashes)
+            BookReader._bind_reader_sash_lifecycle(self, body)
+            if not body.winfo_ismapped():
+                self._reader_sashes_placed = False
+                if _from_idle or _from_timer:
+                    return
+            else:
+                body.update_idletasks()
+            mapped = bool(body.winfo_ismapped())
+            w = body.winfo_width()
+            h = body.winfo_height()
+            if mapped and w >= 60 and h >= 60:
+                body.sash_place(0, int(w * 0.62), 0)
+                rp.sash_place(0, 0, max(160, int(h * 0.30)))
+                self._reader_sashes_placed = True
                 return
-            body.sash_place(0, int(w * 0.62), 0)
-            rp.sash_place(0, 0, max(160, int(h * 0.30)))
-        except Exception:
-            pass
+            if _from_idle:
+                return
+            self._reader_sashes_placed = False
+            if _from_timer and (not mapped or _attempt >= 3):
+                return
+            host = getattr(self, "root", None)
+            if host is None:
+                host = body.nametowidget(".")
+            if host is None or not host.winfo_exists():
+                return
+            self._reader_sash_after_host = host
+            self._reader_sash_after_id = host.after(
+                150,
+                lambda next_attempt=_attempt + 1: BookReader._place_reader_sashes(
+                    self, _from_timer=True, _attempt=next_attempt
+                ),
+            )
+        except tk.TclError:
+            self._reader_sash_idle_pending = False
+            BookReader._cancel_reader_sash_after(self)
 
     def _build_tab_commentary(self, parent: tk.Frame) -> None:
         """📑 Commentary — study a secondary document (e-Sword-style commentary
