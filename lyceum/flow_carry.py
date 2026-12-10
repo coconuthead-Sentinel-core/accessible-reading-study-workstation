@@ -6,6 +6,23 @@ the Tk shell only calls them. First rule shipped: goal → Matrix.
 """
 from __future__ import annotations
 
+from datetime import datetime
+
+
+def session_needs_handoff(state: dict | None) -> bool:
+    """Check whether a saved start is waiting for its end-of-session handoff."""
+    if not isinstance(state, dict):
+        return False
+    try:
+        started = datetime.fromisoformat(state.get("session_start_iso"))
+        ended = state.get("session_end_iso")
+        if ended is None or ended == "":
+            return True
+        # Older versions can leave a previous session's end in the record.
+        return started > datetime.fromisoformat(ended)
+    except (TypeError, ValueError):
+        return False
+
 
 def next_action(title: str, action_plan: str = "") -> tuple[str, bool]:
     """What a freshly saved goal carries into the Do-Now quadrant.

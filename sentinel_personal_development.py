@@ -41,6 +41,7 @@ from lyceum.dictation_commands import apply_dictation_commands
 from lyceum.dictation_guard import dedup_punctuation
 from lyceum.platform_dpi import enable_high_dpi_awareness
 from lyceum.handoff_view import fill_readonly
+from lyceum.flow_carry import session_needs_handoff
 from lyceum.select_all import select_all
 from lyceum import room_signs
 from lyceum.pomo_clock import deadline_for, remaining_seconds
@@ -687,10 +688,6 @@ class BookReader:
         self._prompts_current_id: int | None = None
         self._prompts_fields: dict[str, tk.Widget] = {}
         self._prompts_save_after_id: str | None = None
-        self._mdp_after_id: str | None = None
-        self._mdp_text_item: int | None = None
-        self._mdp_scroll_x = 0
-        self._mdp_scroll_speed = 2
         # Prompt Library (green-button window: prompt + response archive,
         # separate from the Books library)
         self._prompt_lib_win: tk.Toplevel | None = None
@@ -880,14 +877,15 @@ class BookReader:
         tk.Label(mdp_left, text="🛡 STATE YOUR PURPOSE — NAME YOUR GOAL",
                  bg=MDP_BG, fg="#a5b4fc", font=("Segoe UI", 8, "bold")).pack(anchor="w")
         self._mdp_var = tk.StringVar()
-        self._mdp_font = tkfont.Font(family="Segoe UI", size=18, weight="bold")
-        self._mdp_canvas = tk.Canvas(
-            mdp_left, height=42, bg=MDP_BG, highlightthickness=0, bd=0,
-            cursor="hand2",
+        self._mdp_label = tk.Label(
+            mdp_left, textvariable=self._mdp_var, bg=MDP_BG, anchor=tk.W,
+            justify=tk.LEFT, font=("Segoe UI", 18, "bold"),
+            wraplength=640, padx=0, bd=0, cursor="hand2",
         )
-        self._mdp_canvas.pack(anchor="w", fill=tk.X)
-        self._mdp_canvas.bind("<Button-1>", lambda _e: self.edit_major_purpose())
-        self._mdp_canvas.bind("<Configure>", self._mdp_reset_scroll)
+        self._mdp_label.pack(fill=tk.X)
+        self._mdp_label.bind("<Button-1>", lambda _e: self.edit_major_purpose())
+        mdp_left.bind("<Configure>", lambda e: self._mdp_label.configure(
+            wraplength=max(1, e.width)))
         self._mdp_refresh()
 
         # ---- Session Header --------------------------------------------
@@ -907,14 +905,15 @@ class BookReader:
             text=date.today().strftime("%a · %Y-%m-%d"),
             bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 10),
         ).pack(side=tk.RIGHT, padx=(8, 0))
-        tk.Button(
-            session_bar, text="⏹ End",
+        self._session_end_button = tk.Button(
+            session_bar, text="⏹ End session",
             command=self.open_session_end_wizard,
             bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
             font=("Segoe UI", 9, "bold"),
             relief=tk.FLAT, padx=10, pady=4,
             cursor="hand2", borderwidth=0,
-        ).pack(side=tk.RIGHT, padx=2)
+        )
+        self._refresh_session_end_button(self._load_handoff_state())
         # ▶ Start button removed — the Session Start panel is now embedded at
         # the bottom of the dashboard (built at the end of __init__), so it's
         # always visible and needs no launcher button.
@@ -4332,17 +4331,39 @@ class BookReader:
     def _load_handoff_state(self) -> dict | None:
         try:
             with open(HANDOFF_STATE_PATH, "r", encoding="utf-8") as f:
-                return json.load(f)
+                state = json.load(f)
+                return state if isinstance(state, dict) else None
         except (OSError, json.JSONDecodeError):
             return None
 
-    def _save_handoff_state(self, data: dict) -> None:
+    def _save_handoff_state(self, data: dict) -> bool:
+        path = Path(HANDOFF_STATE_PATH)
+        pending = None
         try:
-            os.makedirs(os.path.dirname(HANDOFF_STATE_PATH), exist_ok=True)
-            with open(HANDOFF_STATE_PATH, "w", encoding="utf-8") as f:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(mode="w", dir=path.parent,
+                                             encoding="utf-8", delete=False) as f:
+                pending = Path(f.name)
                 json.dump(data, f, indent=2, ensure_ascii=False)
-        except OSError:
-            pass
+            pending.replace(path)
+        except (OSError, TypeError, ValueError) as exc:
+            _qlog(f"handoff-state: save failed ({type(exc).__name__})")
+            return False
+        finally:
+            if pending is not None:
+                try:
+                    pending.unlink(missing_ok=True)
+                except OSError:
+                    _qlog("handoff-state: could not remove temporary file")
+        return True
+
+    def _refresh_session_end_button(self, state: dict | None) -> None:
+        button = self._session_end_button
+        if session_needs_handoff(state):
+            button.pack(side=tk.RIGHT, padx=2)
+        else:
+            button.pack_forget()
+        self._refresh_dash_scroll()
 
     @staticmethod
     def _format_handoff_message(data: dict) -> str:
@@ -10187,51 +10208,8 @@ class BookReader:
                    "⚔ Halt! State your purpose. Name your goal — "
                    "then enter.")
         self._mdp_var.set(display)
-        self._mdp_draw_text(display, has_value=bool(txt))
-
-    def _mdp_draw_text(self, text: str, has_value: bool = True) -> None:
-        if not hasattr(self, "_mdp_canvas"):
-            return
-        try:
-            canvas = self._mdp_canvas
-            canvas.delete("all")
-            fg = "#fef9c3" if has_value else "#818cf8"
-            canvas.create_rectangle(0, 0, 9999, 42, fill="#1e1b4b", outline="")
-            self._mdp_text_item = canvas.create_text(
-                max(canvas.winfo_width(), 1), 21,
-                text=f"   {text}   ", anchor="w", fill=fg,
-                font=self._mdp_font,
-            )
-            self._mdp_scroll_x = max(canvas.winfo_width(), 1)
-            if self._mdp_after_id is None:
-                self._mdp_animate()
-        except (tk.TclError, AttributeError):
-            pass
-
-    def _mdp_reset_scroll(self, _event=None) -> None:
-        try:
-            if self._mdp_text_item is not None:
-                self._mdp_scroll_x = max(self._mdp_canvas.winfo_width(), 1)
-                self._mdp_canvas.coords(self._mdp_text_item, self._mdp_scroll_x, 21)
-        except (tk.TclError, AttributeError):
-            pass
-
-    def _mdp_animate(self) -> None:
-        try:
-            if self._mdp_text_item is None:
-                self._mdp_after_id = self.root.after(80, self._mdp_animate)
-                return
-            canvas = self._mdp_canvas
-            width = max(canvas.winfo_width(), 1)
-            bbox = canvas.bbox(self._mdp_text_item)
-            text_width = (bbox[2] - bbox[0]) if bbox else 0
-            self._mdp_scroll_x -= self._mdp_scroll_speed
-            if self._mdp_scroll_x < -text_width:
-                self._mdp_scroll_x = width
-            canvas.coords(self._mdp_text_item, self._mdp_scroll_x, 21)
-            self._mdp_after_id = self.root.after(35, self._mdp_animate)
-        except (tk.TclError, AttributeError):
-            self._mdp_after_id = None
+        self._mdp_label.configure(fg="#fef9c3" if txt else "#a5b4fc")
+        self._refresh_dash_scroll()
 
     def edit_major_purpose(self) -> None:
         """Set/edit the single burning goal that organizes everything (Napoleon
@@ -10246,10 +10224,9 @@ class BookReader:
             return
         st = self._load_handoff_state() or {}
         st["major_purpose"] = val.strip()
-        try:
-            self._save_handoff_state(st)
-        except Exception:
-            pass
+        if not self._save_handoff_state(st):
+            self.set_status("Could not save your purpose. Try again.")
+            return
         self._mdp_refresh()
         if val.strip():
             self.set_status("⭐ North Star set. Let it pull every day forward.")
@@ -14835,6 +14812,30 @@ class BookReader:
                               row=r, column=c, sticky="nsew", padx=4, pady=4)
 
     # ---- Session Start wizard ------------------------------------------
+    @staticmethod
+    def _session_scroll_form(container, **padding):
+        """Fit a session form to its viewport with vertical scrolling."""
+        canvas = tk.Canvas(container, bg=BG_DARK, highlightthickness=0)
+        scroll = tk.Scrollbar(container, command=canvas.yview)
+        canvas.configure(yscrollcommand=scroll.set)
+        scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        body = tk.Frame(canvas, bg=BG_DARK, **padding)
+        body_window = canvas.create_window(0, 0, window=body, anchor="nw")
+        body.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(body_window, width=e.width))
+        return canvas, body
+
+    @staticmethod
+    def _reveal_session_field(canvas, body, widget):
+        top = widget.winfo_rooty() - body.winfo_rooty()
+        bottom = top + widget.winfo_height()
+        offset = canvas.canvasy(0)
+        height = canvas.winfo_height()
+        if top < offset or bottom > offset + height:
+            visible_top = min(top, max(0, bottom - height))
+            canvas.yview_moveto(visible_top / max(1, body.winfo_height()))
+
     def open_session_start_wizard(self) -> None:
         """Popup form of the Session Start panel. The panel is normally
         embedded at the bottom of the dashboard (see _build_session_start_panel,
@@ -14948,6 +14949,10 @@ class BookReader:
         content.pack(fill=tk.BOTH, expand=True)
         ss_frames = {key: tk.Frame(content, bg=BG_DARK)
                      for key in ("start", "wheel", "goals")}
+        page_buttons = {}
+        page_font = ("Segoe UI", 10, "bold")
+        selected_page_font = tkfont.Font(family="Segoe UI", size=10, weight="bold",
+                                         underline=True)
 
         # §12 Phase D: hooks the panels register after _show_ss exists —
         # the Start room refreshes its loaded-plan briefing every time
@@ -14958,6 +14963,9 @@ class BookReader:
             for f in ss_frames.values():
                 f.pack_forget()
             ss_frames[key].pack(fill=tk.BOTH, expand=True)
+            for page, button in page_buttons.items():
+                button.configure(font=selected_page_font if page == key else page_font,
+                                 relief=tk.SUNKEN if page == key else tk.FLAT)
             # GATE-12: the rooms are different heights — the Wheel asks
             # for ~798 px against the Start room's handful. Swapping them
             # changes the dashboard's requirement without resizing any
@@ -14978,22 +14986,25 @@ class BookReader:
             _show_ss("goals")
             enter_goals_room()
 
-        tk.Button(tabbar, text="Session setup", command=lambda: _show_ss("start"),
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
-                  activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
-                  relief=tk.FLAT, padx=10, pady=6, cursor="hand2",
-                  borderwidth=0).pack(side=tk.LEFT, padx=(0, 3))
+        page_buttons["start"] = tk.Button(
+            tabbar, text="Session setup", command=lambda: _show_ss("start"),
+            font=page_font, bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
+            activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+            relief=tk.FLAT, padx=10, pady=6, cursor="hand2", borderwidth=2)
+        page_buttons["start"].pack(side=tk.LEFT, padx=(0, 3))
         wheel_color = self._WHEEL_TAB_COLOR
-        tk.Button(tabbar, text="☸ Wheel of Life", command=lambda: _show_ss("wheel"),
-                  font=("Segoe UI", 10, "bold"), bg=wheel_color, fg=_ink(wheel_color),
-                  activebackground=wheel_color, activeforeground=_ink(wheel_color),
-                  relief=tk.FLAT, padx=10, pady=6, cursor="hand2",
-                  borderwidth=0).pack(side=tk.LEFT, padx=(0, 3))
-        tk.Button(tabbar, text="🎯 Goals", command=_show_goals,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_PURPLE, fg=_ink(ACCENT_PURPLE),
-                  activebackground=ACCENT_PURPLE, activeforeground=_ink(ACCENT_PURPLE),
-                  relief=tk.FLAT, padx=10, pady=6, cursor="hand2",
-                  borderwidth=0).pack(side=tk.LEFT, padx=(0, 3))
+        page_buttons["wheel"] = tk.Button(
+            tabbar, text="☸ Wheel of Life", command=lambda: _show_ss("wheel"),
+            font=page_font, bg=wheel_color, fg=_ink(wheel_color),
+            activebackground=wheel_color, activeforeground=_ink(wheel_color),
+            relief=tk.FLAT, padx=10, pady=6, cursor="hand2", borderwidth=2)
+        page_buttons["wheel"].pack(side=tk.LEFT, padx=(0, 3))
+        page_buttons["goals"] = tk.Button(
+            tabbar, text="🎯 Goals", command=_show_goals,
+            font=page_font, bg=ACCENT_PURPLE, fg=_ink(ACCENT_PURPLE),
+            activebackground=ACCENT_PURPLE, activeforeground=_ink(ACCENT_PURPLE),
+            relief=tk.FLAT, padx=10, pady=6, cursor="hand2", borderwidth=2)
+        page_buttons["goals"].pack(side=tk.LEFT, padx=(0, 3))
 
         # F4 (owner's design 2026-07-26): the house's other two doors sit
         # beside the front door — 📊 Track (garage) and 📓 Study (back),
@@ -15045,18 +15056,7 @@ class BookReader:
         form_area.pack(fill=tk.BOTH, expand=True)
         body = form_area
         if not inline:
-            # The standalone window needs its own scroll area for the form.
-            setup_canvas = tk.Canvas(form_area, bg=BG_DARK, highlightthickness=0)
-            setup_scroll = tk.Scrollbar(form_area, command=setup_canvas.yview)
-            setup_canvas.configure(yscrollcommand=setup_scroll.set)
-            setup_scroll.pack(side=tk.RIGHT, fill=tk.Y)
-            setup_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-            body = tk.Frame(setup_canvas, bg=BG_DARK)
-            setup_window = setup_canvas.create_window(0, 0, window=body, anchor="nw")
-            body.bind("<Configure>", lambda _e: setup_canvas.configure(
-                scrollregion=setup_canvas.bbox("all")))
-            setup_canvas.bind("<Configure>", lambda e: setup_canvas.itemconfigure(
-                setup_window, width=e.width))
+            setup_canvas, body = self._session_scroll_form(form_area)
 
         # Show today's planner tasks and Do Now count when setup opens.
         _brief_var = tk.StringVar()
@@ -15183,14 +15183,7 @@ class BookReader:
             clear_label="Clear", track_for_mic=False)
         if not inline:
             def _reveal_setup_field(event):
-                widget = event.widget
-                top = widget.winfo_rooty() - body.winfo_rooty()
-                bottom = top + widget.winfo_height()
-                offset = setup_canvas.canvasy(0)
-                height = setup_canvas.winfo_height()
-                if top < offset or bottom > offset + height:
-                    visible_top = min(top, max(0, bottom - height))
-                    setup_canvas.yview_moveto(visible_top / max(1, body.winfo_height()))
+                self._reveal_session_field(setup_canvas, body, event.widget)
 
             for field in (task_entry, notes_text):
                 field.bind("<FocusIn>", _reveal_setup_field, add="+")
@@ -15246,15 +15239,21 @@ class BookReader:
 
         def _begin():
             cur = self._load_handoff_state() or {}
-            cur["session_start_iso"]   = datetime.now().isoformat(timespec="seconds")
-            cur["session_start_date"]  = date.today().isoformat()
+            started = datetime.now()
+            cur["session_start_iso"] = started.isoformat(timespec="microseconds")
+            cur["session_start_date"] = started.date().isoformat()
+            cur.pop("session_end_iso", None)
             
             primary = primary_task_var.get().strip()
             notes = notes_text.get("1.0", tk.END).strip()
             
             cur["session_primary_task"] = primary
             cur["session_notes"] = notes
-            self._save_handoff_state(cur)
+            if not self._save_handoff_state(cur):
+                messagebox.showerror("Could not start session", "Try saving the session again.",
+                                     parent=parent.winfo_toplevel())
+                return
+            self._refresh_session_end_button(cur)
             _refresh_summary()
             
             task = primary or "(none)"
@@ -15315,7 +15314,17 @@ class BookReader:
                       cursor="hand2", borderwidth=0
                       ).pack(side=tk.LEFT)
 
-        self._build_wheel_panel(ss_frames["wheel"])
+        wheel_body = ss_frames["wheel"]
+        if not inline:
+            wheel_canvas, wheel_body = self._session_scroll_form(wheel_body)
+
+            def _scroll_wheel(event):
+                if wheel_canvas.winfo_ismapped():
+                    wheel_canvas.yview_scroll(-int(event.delta / 120), "units")
+                    return "break"
+
+            parent.bind("<MouseWheel>", _scroll_wheel, add="+")
+        self._build_wheel_panel(wheel_body)
         enter_goals_room = self._build_goals_panel(ss_frames["goals"])
         _show_ss("start")
 
@@ -15338,6 +15347,12 @@ class BookReader:
             self._session_end_win = None
 
         state = self._load_handoff_state() or {}
+        if not session_needs_handoff(state):
+            _qlog("session-end: no started session awaiting handoff")
+            self._refresh_session_end_button(state)
+            self.set_status("Begin a session before saving a handoff.")
+            return
+        started = datetime.fromisoformat(state["session_start_iso"])
         win = tk.Toplevel(self.root)
         self._session_end_win = win
         win.title("⏹  Session End")
@@ -15357,16 +15372,21 @@ class BookReader:
                  bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 10)
                  ).pack(side=tk.RIGHT)
 
-        body = tk.Frame(win, bg=BG_DARK, padx=18, pady=12)
-        body.pack(fill=tk.BOTH, expand=True)
+        btn_row = tk.Frame(win, bg=BG_DARK)
+        btn_row.pack(side=tk.BOTTOM, fill=tk.X, padx=18, pady=12)
+        form = tk.Frame(win, bg=BG_DARK)
+        form.pack(fill=tk.BOTH, expand=True)
+        canvas, body = self._session_scroll_form(form, padx=18, pady=12)
 
         primary_task = (state.get("session_primary_task") or "").strip()
         if primary_task:
-            tk.Label(body, text=f"Today's primary task: {primary_task}",
-                     bg=BG_DARK, fg=FG_MUTED,
-                     font=("Segoe UI", 10, "italic"),
-                     wraplength=540, justify=tk.LEFT, anchor=tk.W
-                     ).pack(fill=tk.X, pady=(0, 8))
+            primary_label = tk.Label(
+                body, text=f"Today's primary task: {primary_task}",
+                bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 10, "italic"),
+                wraplength=540, justify=tk.LEFT, anchor=tk.W)
+            primary_label.pack(fill=tk.X, pady=(0, 8))
+            primary_label.bind("<Configure>", lambda e: primary_label.configure(
+                wraplength=max(1, e.width - 4)))
 
         def _text_block(label: str, height: int = 4) -> tk.Text:
             tk.Label(body, text=label, bg=BG_DARK, fg=FG_TEXT,
@@ -15387,13 +15407,13 @@ class BookReader:
                  bg=BG_DARK, fg=FG_TEXT, font=("Segoe UI", 10, "bold")
                  ).pack(anchor=tk.W, pady=(10, 2))
         next_task_var = tk.StringVar()
-        tk.Entry(body, textvariable=next_task_var,
-                 bg=BG_INPUT, fg=FG_TEXT, insertbackground=FG_TEXT,
-                 font=("Segoe UI", 11), relief=tk.FLAT, bd=0
-                 ).pack(fill=tk.X, ipady=6)
-
-        btn_row = tk.Frame(body, bg=BG_DARK)
-        btn_row.pack(fill=tk.X, pady=(14, 0))
+        next_task = tk.Entry(body, textvariable=next_task_var,
+                             bg=BG_INPUT, fg=FG_TEXT, insertbackground=FG_TEXT,
+                             font=("Segoe UI", 11), relief=tk.FLAT, bd=0)
+        next_task.pack(fill=tk.X, ipady=6)
+        for field in (completed, remaining, blockers, next_task):
+            field.bind("<FocusIn>", lambda e: self._reveal_session_field(
+                canvas, body, e.widget))
 
         def _close():
             self._session_end_win = None
@@ -15403,21 +15423,28 @@ class BookReader:
                 pass
 
         def _save():
-            now = datetime.now().isoformat(timespec="seconds")
-            data = {
-                "date":                       date.today().isoformat(),
-                "session_start_iso":          state.get("session_start_iso"),
-                "session_start_date":         state.get("session_start_date"),
-                "session_end_iso":            now,
-                "session_primary_task":       primary_task,
+            data = self._load_handoff_state() or {}
+            if (data.get("session_start_iso") != state["session_start_iso"]
+                    or not session_needs_handoff(data)):
+                _qlog("session-end: handoff skipped because the current session changed")
+                messagebox.showerror("Could not save handoff",
+                                     "The current session has changed.", parent=win)
+                return
+            now = datetime.now(tz=started.tzinfo)
+            data.update({
+                "date":                       now.date().isoformat(),
+                "session_end_iso":            max(now, started).isoformat(timespec="microseconds"),
                 "tasks_completed":            completed.get("1.0", tk.END).strip(),
                 "tasks_remaining":            remaining.get("1.0", tk.END).strip(),
                 "blockers":                   blockers.get("1.0", tk.END).strip(),
                 "next_session_primary_task":  next_task_var.get().strip(),
-                "session_notes":              state.get("session_notes"),
-            }
+            })
             data["handoff_message"] = self._format_handoff_message(data)
-            self._save_handoff_state(data)
+            if not self._save_handoff_state(data):
+                messagebox.showerror("Could not save handoff", "Try saving the handoff again.",
+                                     parent=win)
+                return
+            self._refresh_session_end_button(data)
             nxt = next_task_var.get().strip() or "(none)"
             self.set_status(f"⏹ Handoff saved — next task: {nxt}")
             _close()
@@ -27191,14 +27218,6 @@ class BookReader:
         wall.bind("<Configure>", _draw_city_wall)
         _draw_city_wall()
 
-        # Footer first (pack BOTTOM) so the buttons are always on screen.
-        foot = tk.Frame(parent, bg=BG_PANEL, padx=14, pady=10)
-        foot.pack(side=tk.BOTTOM, fill=tk.X)
-        info = tk.StringVar(value=(f"Last snapshot: {last_date}" if last_date
-                                   else "No snapshot saved yet."))
-        tk.Label(foot, textvariable=info, bg=BG_PANEL, fg=FG_MUTED,
-                 font=("Segoe UI", 9)).pack(side=tk.LEFT)
-
         body = tk.Frame(parent, bg=BG_DARK, padx=16, pady=10)
         body.pack(fill=tk.BOTH, expand=True)
         ratings = tk.Frame(body, bg=BG_DARK)
@@ -27268,11 +27287,7 @@ class BookReader:
             s.configure(command=_recompute)
         _recompute()
 
-        # ---- Honest progress + trend, computed from your saved snapshots -----
-        # Baseline = your FIRST snapshot's roundness (avg of the 7 spokes); "now"
-        # = your LATEST snapshot's roundness; target = how round you're aiming
-        # for. Progress = (now - baseline)/(target - baseline) — the same cold
-        # formula the Goals panel uses. No encouragement, just where you land.
+        # ---- Saved progress and trend ------------------------------------
         _st0 = self._load_handoff_state() or {}
         try:
             _wheel_target_init = int(_st0.get("wheel_target", 8))
@@ -27320,6 +27335,18 @@ class BookReader:
                             activebackground=ACCENT_GREEN)
         target_s.set(_wheel_target_init)
         target_s.pack(side=tk.LEFT, padx=(8, 0))
+
+        save_row = tk.Frame(body, bg=BG_PANEL, padx=12, pady=8)
+        save_row.pack(fill=tk.X, pady=(10, 4))
+        tk.Button(save_row, text="📸 Save snapshot", command=lambda: _save(),
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
+                  activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=12, pady=4,
+                  cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
+        info = tk.StringVar(value=(f"Last snapshot: {last_date}" if last_date
+                                   else "No snapshot saved yet."))
+        tk.Label(save_row, textvariable=info, bg=BG_PANEL, fg=FG_MUTED,
+                 wraplength=220, justify=tk.LEFT,
+                 font=("Segoe UI", 9)).pack(side=tk.LEFT, padx=(12, 0))
 
         prog_var = tk.StringVar(value="")
         tk.Label(body, textvariable=prog_var, bg=BG_DARK, fg=ACCENT_GREEN,
@@ -27391,7 +27418,7 @@ class BookReader:
                 prog_var.set("No snapshots yet — save one to start tracking.")
             else:
                 prog_var.set(
-                    f"Baseline {p['baseline']:.1f} → now {p['now']:.1f} "
+                    f"Baseline {p['baseline']:.1f} → Last saved score {p['now']:.1f} "
                     f"{p['arrow']}  (target {p['target']}) — {p['pct']}% of the "
                     f"way · {p['n']} snapshot(s)")
             _draw_wheel_graph(data, t)
@@ -27419,18 +27446,13 @@ class BookReader:
                     f"INSERT INTO wheel_of_life (snapshot_date,{colnames},"
                     f"created_at) VALUES (?,{placeholders},?)",
                     (today,) + vals + (now,))
-                info.set(f"Saved snapshot for {today}.")
-                self.set_status("Wheel of Life snapshot saved.")
-                _refresh_progress()      # fold the new point into the trend
             except Exception as e:
-                messagebox.showerror("Could not save", str(e))
-
-        # 📸 Save snapshot — the Wheel's "check-in". Each save is a dated point
-        # that feeds the roundness trend + progress readout above.
-        tk.Button(foot, text="📸 Save snapshot", command=_save,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
-                  activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=12, pady=4,
-                  cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(12, 0))
+                _qlog(f"wheel-snapshot: save failed ({type(e).__name__})")
+                messagebox.showerror("Could not save", str(e), parent=parent.winfo_toplevel())
+                return
+            info.set(f"Saved snapshot for {today}.")
+            self.set_status("Wheel of Life snapshot saved.")
+            _refresh_progress()
 
     def _build_goals_panel(self, parent: tk.Frame) -> Callable[[], None]:
         """Ziglar's goal-setting worksheet, with a tie-in that drops a goal's

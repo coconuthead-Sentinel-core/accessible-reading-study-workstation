@@ -518,6 +518,10 @@ dashboards.
   bill shows its amount, exact due date, and last recorded payment. Windows
   QA with a temporary database covered confirmation, cancellation, write
   failure, reopening, and compact layout.
+- 2026-12-10 — The owner approved the stationary purpose banner, selected
+  page marker, session-aware **End session**, and the Wheel save row
+  before history. Windows QA verified a dated snapshot, compact forms,
+  a failed handoff retry, and a completed handoff using temporary data.
 - (empty — Shannon or the assistant may append instructions here; the
   next README check executes them)
 

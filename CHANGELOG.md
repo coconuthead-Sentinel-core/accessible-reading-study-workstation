@@ -11,13 +11,18 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **Opening and Wheel check-in.** The purpose text stays still and wraps
+  beside **Edit**. The selected page has an underline and inset border.
+  **End session** appears for a started session awaiting its handoff.
+  **Save snapshot** and its dated confirmation sit above the saved score
+  and chart. The compact Wheel and handoff forms scroll.
 - **Bill Sentinel review.** Select a bill to see its amount, exact due
   date, and last recorded payment together. **Mark paid** asks for
   confirmation, then verifies the stored date before showing success.
 - **Session setup.** The app opens on **Session setup**, first in the
   navigation. **Begin Session** starts the timer from the setup form, and
   **Chat** appears as a secondary action. The compact form scrolls above
-  the timer row. Save snapshot stays on the Wheel.
+  the timer row.
 - **Goals navigation.** The purple **Goals** button now follows **Wheel of
   Life** in the Session Start navigation and opens the worksheet for all areas.
 - **City Gates ratings and snapshots.** The eight gate names are static,

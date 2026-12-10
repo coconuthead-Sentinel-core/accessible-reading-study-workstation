@@ -794,3 +794,10 @@ recorded payment. The recurring due-date rules drive both the countdown
 and the review, and a recorded payment is confirmed after readback from
 SQLite.
 
+## 2026-12-10 — Opening and Wheel check-in
+
+Persisted session timestamps show whether a handoff is due. A saved
+handoff closes the session and retains the other settings in the record.
+The Wheel places **Save snapshot** and its dated confirmation between the
+rating inputs and saved history.
+

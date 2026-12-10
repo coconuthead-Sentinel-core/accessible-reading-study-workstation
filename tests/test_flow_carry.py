@@ -7,7 +7,41 @@ import unittest
 
 from lyceum.flow_carry import (next_action, planner_task_title,
                                is_duplicate_task, count_do_items,
-                               session_briefing)
+                               session_briefing, session_needs_handoff)
+
+
+class SessionHandoffTest(unittest.TestCase):
+    def test_launch_and_unsent_setup_have_no_session_to_end(self):
+        for state in (None, {}, {"session_primary_task": "Draft task"}):
+            with self.subTest(state=state):
+                self.assertFalse(session_needs_handoff(state))
+
+    def test_a_started_session_needs_a_handoff_after_restart(self):
+        state = {"session_start_iso": "2026-12-09T22:00:00"}
+        self.assertTrue(session_needs_handoff(state))
+
+    def test_completed_session_hides_end(self):
+        state = {"session_start_iso": "2026-12-09T22:00:00",
+                 "session_end_iso": "2026-12-09T22:25:00"}
+        self.assertFalse(session_needs_handoff(state))
+
+    def test_equal_times_are_a_finished_session(self):
+        state = {"session_start_iso": "2026-12-09T22:00:00",
+                 "session_end_iso": "2026-12-09T22:00:00"}
+        self.assertFalse(session_needs_handoff(state))
+
+    def test_a_previous_finish_in_a_legacy_record_leaves_the_new_session_open(self):
+        state = {"session_start_iso": "2026-12-10T04:30:00",
+                 "session_end_iso": "2026-12-09T22:25:00"}
+        self.assertTrue(session_needs_handoff(state))
+
+    def test_invalid_or_incomparable_times_do_not_expose_end(self):
+        for start, end in (("unknown", None), (17, None),
+                           ("2026-12-09T22:00:00", "unknown"),
+                           ("2026-12-09T22:00:00", "2026-12-09T22:25:00+00:00")):
+            with self.subTest(start=start, end=end):
+                state = {"session_start_iso": start, "session_end_iso": end}
+                self.assertFalse(session_needs_handoff(state))
 
 
 class NextActionTest(unittest.TestCase):

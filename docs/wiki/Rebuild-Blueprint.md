@@ -330,27 +330,39 @@ KNOWN TRAP (worked out here before code):
 
 **2026-12-10 design amendment.** The owner designated the City Gates as a
 ratings and snapshot screen. The July design below records the earlier flow.
-Each colored gate names a rating slider. The Wheel footer offers Save snapshot.
-Session setup opens first and leads the navigation, followed by Wheel of Life,
+Each colored gate names a rating slider. Session setup opens first and
+leads the navigation, followed by Wheel of Life,
 Goals, Track, and Study. Begin Session is the primary action beside the timer.
+
+**Opening and check-in refinement.** The purpose stays still and wraps beside
+Edit. The selected embedded page is visibly marked. Session timestamps govern
+when the handoff is available. The Wheel's save row follows the ratings and
+target, followed by the saved score and history. This refinement uses the
+existing session and snapshot records.
 
 ```text
 OPEN Session setup with the handoff and session fields
+SHOW the purpose text at rest with Edit beside it
+SHOW End session when a saved start has no finish for that start
 IN a separate Session Start window, put the task and notes before the handoff
     and scroll the form above the fixed timer and action row
 WHEN Session setup is selected
     SHOW the existing form and keep the timer state
 WHEN Begin Session is pressed
     RECORD the session and handoff, open Do Now, and start the chosen duration
+WHEN End session is pressed
+    OPEN the handoff for the current session
+WHEN Save handoff succeeds
+    MARK the session finished and hide End session
 WHEN Wheel of Life is selected
-    SHOW City Gates with the ratings
+    SHOW City Gates with the ratings and mark Wheel of Life selected
 FOR each life area
     SHOW its name and color as a static label beside its rating slider
 WHEN a rating changes
     REFRESH the summary of lowest-rated areas
 WHEN Save snapshot is pressed
     STORE the current ratings in a dated snapshot
-    SHOW confirmation and refresh the trend on City Gates
+    SHOW the date beside Save snapshot and refresh the saved score and trend below
 WHEN Goals is selected from another page
     SHOW the Goals panel that belongs to this Session Start view
     OPEN its blank worksheet with goals from every area
