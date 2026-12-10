@@ -14901,14 +14901,8 @@ class BookReader:
                     b.configure(bg=ACCENT_SLATE if k == key else BG_INPUT,
                                 fg=_ink(ACCENT_SLATE) if k == key else FG_TEXT)
 
-        # F3 Phase A (Blueprint §12, owner's design 2026-07-26): ONE
-        # visible tab — ☸ Wheel of Life in its own identity color. The
-        # FRONT DOOR. Start and Goals frames are still BUILT and are
-        # reached through the flow (colored area buttons → Goals;
-        # ▶ on the Wheel's footer → Start; Save goal → Matrix), not
-        # through a tab bar — one purpose per screen (W3C COGA
-        # guidance; Hick–Hyman). The old 🎯 Matrix launcher tab is
-        # gone: the flow itself advances there after a goal is saved.
+        # The Wheel is the front door. Its footer provides the separate
+        # Goals and Start actions. Saving a new goal can open the Matrix.
         for key, label in (("start", "🎯 Start"),
                            ("wheel", "☸ Wheel of Life"),
                            ("goals", "🎯 Goals")):
@@ -15215,9 +15209,7 @@ class BookReader:
                       cursor="hand2", borderwidth=0
                       ).pack(side=tk.LEFT)
 
-        # Build the two Ziglar panels, then open on the FRONT DOOR —
-        # the Wheel (F3 Phase A: rate today's 1-10 first, then pick a
-        # colored area button; that's the key to the house).
+        # Open on the Wheel for ratings and snapshots.
         self._build_wheel_panel(ss_frames["wheel"],
                                 goto_goals=lambda: _show_ss("goals"),
                                 goto_start=lambda: _show_ss("start"))
@@ -26656,11 +26648,7 @@ class BookReader:
 
     def _build_wheel_panel(self, parent: tk.Frame, goto_goals=None,
                            goto_start=None) -> None:
-        """Ziglar's Wheel of Life: rate 7 areas 1-10, see your lowest spokes,
-        and save a dated snapshot so you can watch the wheel get rounder.
-        Builds into `parent` (a frame), so it can live as its own panel inside
-        the Session Start window. `goto_goals`, if given, is called by the
-        "Set goals" button to switch to the Goals panel."""
+        """Rate eight areas and save dated snapshots in the Session Start panel."""
         # Prefill from the most recent snapshot, if any.
         cols = ",".join(k for k, _ in self._WHEEL_AREAS)
         try:
@@ -26685,7 +26673,7 @@ class BookReader:
         head = tk.Frame(parent, bg=BG_PANEL, padx=14, pady=10)
         head.pack(fill=tk.X)
         # G1 (Blueprint §13, owner's design 2026-07-26): the Wheel is the
-        # SEVEN GATES of the city — theme is copy+color only (§13 Law 1).
+        # gates of the city, represented by static colored labels.
         # The method underneath remains Ziglar's Wheel of Life, credited.
         # G5d (owner's composition brief, 2026-07-26): the empty right
         # side of the header carries the CITY PROPER, glimpsed just past
@@ -26719,10 +26707,8 @@ class BookReader:
         tk.Label(head_txt, text="🏰 The City Gates", bg=BG_PANEL,
                  fg=FG_TEXT,
                  font=("Segoe UI", 15, "bold")).pack(anchor="w")
-        tk.Label(head_txt, text="Rate every area 1 (poor) – 10 "
-                 "(excellent), then face ONE gate at a time — your "
-                 "Sentinel goes with you. The lowest gate is where the "
-                 "quest is. (Ziglar's Wheel of Life underneath.)",
+        tk.Label(head_txt, text="Rate each area from 1 (poor) to 10 (excellent), "
+                 "then select Save snapshot. (Ziglar’s Wheel of Life.)",
                  bg=BG_PANEL,
                  fg=FG_MUTED, wraplength=520, justify=tk.LEFT,
                  font=("Segoe UI", 10)).pack(anchor="w", pady=(2, 0))
@@ -27113,48 +27099,21 @@ class BookReader:
 
         body = tk.Frame(parent, bg=BG_DARK, padx=16, pady=10)
         body.pack(fill=tk.BOTH, expand=True)
+        ratings = tk.Frame(body, bg=BG_DARK)
+        ratings.pack(fill=tk.X)
+        ratings.columnconfigure(1, weight=1)
         scales: dict = {}
-        for k, label in self._WHEEL_AREAS:
-            r = tk.Frame(body, bg=BG_DARK)
-            r.pack(fill=tk.X, pady=2)
-
-            # F1 (2026-07-26): the area name is a colored BUTTON — set the
-            # slider, push the color, land on a fresh Goals worksheet with
-            # this area already selected (no re-typing; first brick of the
-            # carry-the-data-forward flow).
-            def _area_goal(_key=k, _lab=label):
-                if goto_goals is not None:
-                    goto_goals()
-                enter = getattr(self, "_zz_enter_goals_room", None)
-                if enter is None:
-                    # Law 3: STOP and say so — never a silent pass.
-                    _qlog(f"goals-enter: DECLINED — room not built "
-                          f"(gate={_key})")
-                    self.set_status("The Goals room is not built yet — "
-                                    "details in qa_debug.log.")
-                    return
-                enter(_key)
-                # G1b: the Sentinel walks through the gate WITH you —
-                # companion voice, instructions still crystal clear.
-                self.set_status(f"🛡 Sentinel: I know, friend — but we've "
-                                f"got a plan. Through the {_lab} Gate: name "
-                                "the quest in one line, then 💾 Save.")
-            _color = self._WHEEL_AREA_COLORS.get(k, ACCENT_SLATE)
-            # G1b (owner's design 2026-07-26): gates are NAMED gates and
-            # dressed as gates — a ridge border for the carved-plaque
-            # look; still copy/color/border only (§13 Law 1).
-            tk.Button(r, text=f"{label} Gate", command=_area_goal,
-                      width=16, anchor="w", bg=_color, fg=_ink(_color),
-                      activebackground=_color, activeforeground=_ink(_color),
-                      relief=tk.RIDGE, borderwidth=2, cursor="hand2",
-                      font=("Segoe UI", 11, "bold"), padx=6,
-                      ).pack(side=tk.LEFT)
-            s = tk.Scale(r, from_=1, to=10, orient=tk.HORIZONTAL, bg=BG_DARK,
+        for index, (k, label) in enumerate(self._WHEEL_AREAS):
+            color = self._WHEEL_AREA_COLORS.get(k, ACCENT_SLATE)
+            tk.Label(ratings, text=f"{label} Gate", anchor="w", bg=color,
+                     fg=_ink(color), font=("Segoe UI", 11, "bold"), padx=8,
+                     ).grid(row=index, column=0, sticky="nsew", pady=2)
+            s = tk.Scale(ratings, from_=1, to=10, orient=tk.HORIZONTAL, bg=BG_DARK,
                          fg=FG_TEXT, troughcolor=BG_INPUT, highlightthickness=0,
                          font=("Segoe UI", 9), length=300, sliderrelief=tk.FLAT,
                          activebackground=ACCENT_CYAN)
             s.set(current[k])
-            s.pack(side=tk.LEFT, padx=(8, 0), fill=tk.X, expand=True)
+            s.grid(row=index, column=1, sticky="ew", padx=(8, 0), pady=2)
             scales[k] = s
 
         # GATE-01/02. The old line was:
@@ -27185,7 +27144,7 @@ class BookReader:
                       for k, label in self._WHEEL_AREAS]
             picks = _wheel.weakest(scored)
             level = _wheel.is_level(scored)
-            focus_var.set(_wheel.quest_prefix(picks, level) + " ")
+            focus_var.set(_wheel.rating_summary_prefix(picks, level) + " ")
             for child in focus_row.winfo_children()[1:]:
                 child.destroy()
             for i, (key, label, _score) in enumerate(picks):
@@ -27371,9 +27330,7 @@ class BookReader:
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=12, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(12, 0))
         def _all_areas_goals():
-            # The second door. It used to be wired straight to the screen
-            # switch, so it handed over whatever the form was last left
-            # holding; now it enters by the same contract as the gates.
+            # Enter through the Goals hook so a previous edit is cleared.
             if goto_goals is not None:
                 goto_goals()
             enter = getattr(self, "_zz_enter_goals_room", None)
@@ -28115,9 +28072,7 @@ class BookReader:
             lb.selection_clear(0, tk.END)
             title_e.focus_set()
 
-        # F1 (2026-07-26): the Wheel's colored area buttons land here —
-        # fresh worksheet, that life area preselected, cursor in the Goal
-        # line. Registered on self because the Wheel panel is built first.
+        # Registered on self because the Wheel footer is built before Goals.
         def _enter_goals_room(area=None):
             """ALGORITHM EnterGoalsRoom — the ONE door into this room.
 

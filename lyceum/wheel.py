@@ -82,19 +82,13 @@ def is_level(scored) -> bool:
     return bool(scores) and len(set(scores)) == 1
 
 
-def quest_prefix(picks, level: bool = False) -> str:
-    """The words before the gate names. `picks` is `weakest()`'s result.
-
-    Separate from the names so the caller can colour each name itself --
-    the single StringVar is exactly what made the quest line print
-    Family, Financial and Career all in cyan, a colour belonging to the
-    Mental area, in the one line whose whole job is to say where to go.
-    """
+def rating_summary_prefix(picks, level: bool = False) -> str:
+    """Describe the ratings before the UI draws each area's colored name."""
     if not picks:
-        return "Score the gates above to find your quest."
+        return "No ratings yet."
     if level:
-        return "Every gate is level — pick the one you'd dread most:"
+        return "All areas have the same rating:"
     lo = picks[0][2]
     if len(picks) == 1:
-        return f"⚔ Your quest is at the lowest gate ({lo}):"
-    return f"⚔ Start with the weakest of these ({lo} and up):"
+        return f"Lowest-rated area ({lo}):"
+    return f"Lowest-rated areas ({lo} and up):"

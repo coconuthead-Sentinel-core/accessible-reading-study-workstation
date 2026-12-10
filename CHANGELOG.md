@@ -11,6 +11,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **City Gates ratings and snapshots.** The eight gate names are static,
+  colored labels sized to fit their full text. Adjust the sliders, then
+  select **Save snapshot** to record the ratings on the same screen.
 - **🎯 The gates lead somewhere — the Goals list now filters by life
   area.** Owner report 2026-11-28: *"it doesn't matter what gate you click
   on, it always shows the first goal for the mental gate."* Measured, not

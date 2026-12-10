@@ -778,3 +778,9 @@ inside the very file whose docstring warns against text scans. A test
 suite's green is a claim about the tests, not about the code, until the
 tests have been shown to fail on purpose.
 
+## 2026-12-10 — City Gates ratings
+
+The City Gates screen now pairs each static area label with its rating
+slider and directs users to **Save snapshot**. The footer carries the
+separate Goals and session navigation.
+

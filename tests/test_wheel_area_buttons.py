@@ -1,13 +1,8 @@
-"""Gates for finish-out F1 (2026-07-26): Wheel of Life colored area buttons.
-
-Owner accessibility QA: each life area is a colored button (color-coding
-aids scanning and cuts text-decoding load; color is never the only
-signal — icon + word remain), and clicking it lands on a fresh Goals
-worksheet with that area preselected so nothing is re-typed.
+"""Regression tests for the Wheel of Life and its colored gate labels.
 
 Static ast gates over the live app file plus a computed WCAG contrast
 check: every area color must hold >= 4.5:1 against the white bold
-button text (WCAG 2.1 AA for normal-size text), so a future palette
+label text (WCAG 2.1 AA for normal-size text), so a future palette
 tweak cannot quietly break readability.
 
 Run from the repo root:   python -m unittest discover -s tests
@@ -72,7 +67,7 @@ def _contrast_vs_white(hex_color: str) -> float:
     return (1.0 + 0.05) / (lum + 0.05)
 
 
-class WheelAreaButtonGateTest(unittest.TestCase):
+class WheelAreaLabelTest(unittest.TestCase):
     def setUp(self):
         if not os.path.exists(_APP):
             self.skipTest("app file not found")
@@ -82,6 +77,23 @@ class WheelAreaButtonGateTest(unittest.TestCase):
         colors = _class_dict_literal("_WHEEL_AREA_COLORS")
         self.assertEqual(areas, set(colors.keys()),
                          "_WHEEL_AREA_COLORS keys must match _WHEEL_AREAS")
+
+    def test_gate_names_are_static_labels(self):
+        panel = next(n for n in ast.walk(_app_tree())
+                     if isinstance(n, ast.FunctionDef)
+                     and n.name == "_build_wheel_panel")
+        gate_widgets = [
+            call for call in ast.walk(panel)
+            if isinstance(call, ast.Call)
+            and any(kw.arg == "text" and isinstance(kw.value, ast.JoinedStr)
+                    and any(isinstance(part, ast.Constant) and part.value == " Gate"
+                            for part in kw.value.values)
+                    for kw in call.keywords)
+        ]
+        self.assertEqual(len(gate_widgets), 1)
+        gate = gate_widgets[0]
+        self.assertEqual(ast.unparse(gate.func), "tk.Label")
+        self.assertTrue({"command", "cursor"}.isdisjoint(kw.arg for kw in gate.keywords))
 
     def test_colors_meet_wcag_aa_against_white_text(self):
         for key, color in _class_dict_literal("_WHEEL_AREA_COLORS").items():

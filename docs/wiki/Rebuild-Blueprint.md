@@ -322,6 +322,25 @@ KNOWN TRAP (worked out here before code):
 
 ## 12. The Front Door — guided session flow (proprietor's design, 2026-07-26)
 
+**2026-12-10 design amendment.** The owner designated the City Gates as a
+ratings and snapshot screen. The July design below records the earlier flow.
+Each colored gate names a rating slider. The footer provides the separate
+Goals and session navigation.
+
+```text
+OPEN City Gates with the most recent ratings
+FOR each life area
+    SHOW its name and color as a static label beside its rating slider
+WHEN a rating changes
+    REFRESH the summary of lowest-rated areas
+WHEN Save snapshot is pressed
+    STORE the current ratings in a dated snapshot
+    SHOW confirmation and refresh the trend on City Gates
+```
+
+Accept when all eight labels are passive, all eight scores round-trip through
+a saved snapshot, and the two footer navigation controls reach their rooms.
+
 Universal-design guided flow: ONE entry, one job per screen, data walks
 forward, no re-entry. Anchored in W3C COGA guidance (one purpose per
 screen, minimal distraction, consistent cues, chunked steps, low memory

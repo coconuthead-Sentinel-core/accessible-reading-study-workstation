@@ -74,28 +74,24 @@ class WeakestTest(unittest.TestCase):
         self.assertEqual([l for _k, l, _s in got], ["B"])
 
 
-class QuestPrefixTest(unittest.TestCase):
+class RatingSummaryPrefixTest(unittest.TestCase):
 
-    def test_an_unscored_board_asks_him_to_score_it(self):
-        self.assertIn("Score the gates", wheel.quest_prefix([]))
+    def test_an_unscored_board_reports_no_ratings(self):
+        self.assertEqual(wheel.rating_summary_prefix([]), "No ratings yet.")
 
-    def test_a_level_board_does_not_pretend_to_have_an_answer(self):
-        """Saying 'the quest is at all seven' is noise dressed as
-        guidance."""
+    def test_a_level_board_describes_the_tie(self):
         flat = [(k, lab, 7) for k, lab, _s in BOARD]
-        msg = wheel.quest_prefix(wheel.weakest(flat), level=True)
-        self.assertIn("level", msg)
+        msg = wheel.rating_summary_prefix(wheel.weakest(flat), level=True)
+        self.assertEqual(msg, "All areas have the same rating:")
 
     def test_a_single_lowest_gate_is_named_as_one(self):
-        msg = wheel.quest_prefix(wheel.weakest([("a", "A", 1), ("b", "B", 9)],
-                                               n=1))
-        self.assertIn("lowest gate", msg)
+        picks = wheel.weakest([("a", "A", 1), ("b", "B", 9)], n=1)
+        self.assertEqual(wheel.rating_summary_prefix(picks), "Lowest-rated area (1):")
 
-    def test_the_prefix_carries_no_gate_NAMES(self):
-        """They are drawn separately so each wears its own colour."""
-        msg = wheel.quest_prefix(wheel.weakest(BOARD))
-        for _k, label, _s in wheel.weakest(BOARD):
-            self.assertNotIn(label, msg)
+    def test_the_shortlist_summary_leaves_names_to_the_labels(self):
+        picks = wheel.weakest(BOARD)
+        self.assertEqual(wheel.rating_summary_prefix(picks),
+                         f"Lowest-rated areas ({picks[0][2]} and up):")
 
 
 class ReadableColourTest(unittest.TestCase):

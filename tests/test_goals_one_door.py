@@ -56,13 +56,10 @@ class OneDoorTest(unittest.TestCase):
                         "_build_goals_panel no longer registers the single "
                         "entry point _zz_enter_goals_room")
 
-    def test_the_gates_reach_the_goals_room_through_it(self):
-        # The wheel panel is built BEFORE the goals panel, so it reaches
-        # the door late-bound via getattr — the name shows up as a
-        # string, not as an attribute access.
-        wheel = _func("_build_wheel_panel")
-        self.assertIn("_zz_enter_goals_room", _strings(wheel) | _attrs(wheel),
-                      "the gate buttons no longer reach the one door")
+    def test_the_goals_footer_uses_the_registered_entrypoint(self):
+        footer = _func("_all_areas_goals")
+        self.assertIn("_zz_enter_goals_room", _strings(footer) | _attrs(footer),
+                      "the Goals footer must use the registered entry point")
 
     def test_the_old_prefill_hook_is_gone(self):
         with open(_APP, encoding="utf-8") as f:
@@ -89,7 +86,7 @@ class OneDoorTest(unittest.TestCase):
 class SpeaksWhenItDeclinesTest(unittest.TestCase):
     """Law 3: a handler that declines to act must breadcrumb AND tell."""
 
-    def test_the_gate_path_breadcrumbs(self):
+    def test_the_goals_path_breadcrumbs(self):
         for fn in ("_build_wheel_panel", "_build_goals_panel"):
             said = [s for s in _strings(_func(fn)) if "goals-enter" in s]
             self.assertTrue(said, "%s writes no goals-enter breadcrumb" % fn)
