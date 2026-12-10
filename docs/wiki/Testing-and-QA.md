@@ -1,6 +1,6 @@
 # Testing & QA
 
-*Reviewed 2026-06-27 against `aea48c8`.*
+*Current verification reviewed 2026-12-10. Dated entries preserve earlier QA.*
 
 ## How to run the suite
 
@@ -10,16 +10,20 @@ From the repository root:
 python -m unittest discover -s tests
 ```
 
-All tests are **headless**: they import **no Tkinter** and touch **no real
-database** (the transaction tests use a throwaway temp DB). That is the entire
-payoff of the [functional-core / imperative-shell](Architecture.md) split — the
-decision logic can be verified without a display or audio device.
+Pure logic runs without a display. GUI cases use Tk and may be skipped
+where a display or optional dependency is unavailable. Database tests use
+isolated data. For new database probes, use
+`lyceum.db.study_db.temp_study_db()`.
 
-## Current state: 172 automated tests, all passing (July 2026)
+## Current verification
 
-> The README states 24; the [SDLC status doc](SDLC-and-Process.md) and the latest
-> dictation work bring it to **34** (24 + 10 dictation-command tests). Treat
-> **34** as current and reconcile the README badge — tracked as a doc item.
+On 2026-12-10 the suite ran against
+[`7f18de0`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/7f18de0)
+on Windows. It collected **1,219 tests**, with **1,204 passing and 15
+skipped**. The [engineering index](Engineering-Index.md#verified-changes)
+records the corresponding Windows walkthroughs.
+
+## Historical test inventory (June and July 2026)
 
 | Test file | Count | What it locks in |
 | --- | --- | --- |

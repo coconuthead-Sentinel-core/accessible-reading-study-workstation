@@ -23,7 +23,8 @@ _Baselined: 2026-07-13 · Owner: Shannon Brian Kelley · Maintainers: owner
   laptop, archive-never-delete everywhere.
 - The **engineering discipline itself**: functional core (`lyceum/`) with
   headless tests, design-law linter, additive-only migrations, the wiki as
-  the system's control loop, three-way mirror (laptop / OneDrive / GitHub).
+  the system's control loop, and the
+  [four-station mirror](wiki/Development-Workflow.md).
 - Evidence-based behavioral features **only after** passing
   `clinical-science-gate`; study features per `learning-science`.
 - **One optional outbound lookup** (added by logged scope change
@@ -66,7 +67,7 @@ _Baselined: 2026-07-13 · Owner: Shannon Brian Kelley · Maintainers: owner
   Python 3.11 and 3.13.
 - The owner can perform each shipped workflow on his real ~1097×617
   display — a control that does nothing is a defect.
-- All three mirrors verify byte-identical at the same commit hash.
+- GitHub and all three local checkouts verify at the same commit hash.
 
 ## 4. Lifecycle target
 

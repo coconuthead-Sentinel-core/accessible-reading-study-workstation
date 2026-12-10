@@ -11,6 +11,11 @@
   historical sections kept as the record of the road.
 - **Prepared with:** Claude (AI by Anthropic), working only from the local repository
 
+The [engineering index](wiki/Engineering-Index.md) and
+[current verification](wiki/Testing-and-QA.md#current-verification) carry
+the December 2026 development status. The numbered assessment below
+preserves the path to the first release.
+
 > Purpose: state, in the language used by software-engineering courses worldwide,
 > **which methodology this project follows**, **where it sits in the software
 > development life cycle (SDLC)**, and **what remains before a stakeholder
@@ -46,8 +51,8 @@ Each "lab" in this project is one Kanban card carried to Done *with tests*.
 The central finding: **the product is more mature than the process artifacts.**
 
 > **RE-MEASURED 2026-11-17 (triage N8).** The table below is the
-> **2026-06-27** assessment and is kept as the record of the road. Current
-> state, measured this session and not asserted: **536 tests, OK, 14
+> **2026-06-27** assessment. The November measurement was
+> **536 tests, OK, 14
 > skipped, 97.8 s** across 53 test modules · **28,537 lines, 2 classes,
 > 1,104 functions**, `BookReader` at **667 methods** · v1.0.0 released
 > 2026-07-25 with tag and CHANGELOG · SRS written (`docs/SRS_MODULE.md`)
@@ -84,7 +89,7 @@ acceptance review held 2026-07-25.
   app the stakeholder and user are the same person, so acceptance criteria can
   be short, but they must be **written down** to be testable.
 
-## 4. Implementation status (measured this cycle, via Python `ast`)
+## 4. Historical implementation measurement (June 2026, via Python `ast`)
 
 - Size: **1 class, 953 functions, ~23.6k LOC**. `BookReader` holds **590
   methods** → **God Object** anti-pattern (Single Responsibility Principle).
@@ -95,7 +100,7 @@ acceptance review held 2026-07-25.
   (`lyceum/metrics.py`) and an **atomic transaction primitive**
   (`lyceum/db/study_db.py: transaction()`), each with tests.
 
-## 5. Testing / QA status (IEEE 829 / SWEBOK V&V)
+## 5. Historical testing and QA baseline (June 2026)
 
 - **8 automated unit tests, all passing** (`tests/` — first in the project):
   6 for the progress math, 2 proving database **atomicity** (commit + rollback).

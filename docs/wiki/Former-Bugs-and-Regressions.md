@@ -365,3 +365,29 @@ practice in the meantime.
 **Lesson, stated the way the shop states them:** a tool that reports success
 about the wrong question is more dangerous than one that errors, because the
 error at least stops you.
+
+## 2026-12-10 — Compact session controls
+
+- **Observed.** The Wheel could extend past the viewport (punch #22), and
+  the separate Session End form could hide the next-task field and save row.
+- **Cause.** Long forms shared their window height with fixed controls.
+  The standalone Wheel and handoff needed a scrolling body.
+- **Fix and guard.** [`7f18de0`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/7f18de0)
+  gives the compact Wheel and handoff scrollable bodies and leaves the
+  handoff buttons visible. Windows QA reached Save snapshot at 600 × 480
+  and Save handoff at 460 × 360. The [scroll tests](../../tests/test_scrollfit.py)
+  guard the underlying geometry rule. The punch list tallies the Wheel and
+  the separately observed handoff under clipped and unreachable controls.
+
+## 2026-12-10 — Save confirmation must follow persistence
+
+- **Bill Sentinel.** The payment update could complete without evidence of
+  the intended row change. [`7877a45`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/7877a45)
+  requires an exact date readback before showing success. Windows QA
+  injected an error and a write that affected no rows.
+- **Session handoff.** The JSON writer swallowed file errors while the form
+  reported success and closed. [`7f18de0`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/7f18de0)
+  saves by atomic replacement and leaves the form open if saving fails.
+  Windows QA reproduced a file-lock error, then verified a successful retry.
+- **Regression check.** Exercise a failed write and a successful retry from
+  the same screen, using temporary data. Reopen the record to verify it.

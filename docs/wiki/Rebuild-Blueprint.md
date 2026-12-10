@@ -155,11 +155,21 @@ education-only (never execute trades) and **numbers need a picture**
 (every figure gets a gauge/meter/translation). Tables: pay-first
 balance, expenses, buckets, wishlist(+cooldown timestamps), holdings.
 
-**Bill Sentinel review.** Load active bills and retain the selected row ID.
-On selection, show its amount, the due date from the bill rules, and the
-stored last-payment date. On **Mark paid**, confirm the bill and date,
-update its active row, and read back the stored date. Refresh the review
-by ID and show payment confirmation when the readback matches.
+<a id="bill-sentinel-review"></a>
+
+**Bill Sentinel review** (source `7877a45`).
+
+```text
+LOAD active bills and retain the selected row ID while the app stays open
+ON selection, show the amount, exact scheduled or overdue date, and last payment
+IF no payment is recorded, show the next scheduled date
+IF payment covers the current due date, show the following due date
+IF a manual cycle was missed, show its due date
+ON Mark paid, confirm the bill and date
+IF confirmed, write the date to the active row and read it from SQLite
+IF readback matches, refresh that bill and show Payment recorded
+IF the write or readback fails, show that the record could not be verified
+```
 
 **Room 6 — the Memory room (FSRS).** The reference core module:
 
@@ -340,20 +350,29 @@ when the handoff is available. The Wheel's save row follows the ratings and
 target, followed by the saved score and history. This refinement uses the
 existing session and snapshot records.
 
+### Session and Wheel rules
+
 ```text
 OPEN Session setup with the handoff and session fields
 SHOW the purpose text at rest with Edit beside it
-SHOW End session when a saved start has no finish for that start
+MARK the selected embedded page
+SHOW End session when the saved start has no matching finish
+    A legacy finish older than the start belongs to the previous session
 IN a separate Session Start window, put the task and notes before the handoff
     and scroll the form above the fixed timer and action row
 WHEN Session setup is selected
     SHOW the existing form and keep the timer state
 WHEN Begin Session is pressed
-    RECORD the session and handoff, open Do Now, and start the chosen duration
+    WRITE the new start, task, and notes using atomic file replacement
+    IF saved, show End session, open Do Now, and start the chosen duration
+    IF saving fails, show the error in setup
 WHEN End session is pressed
     OPEN the handoff for the current session
-WHEN Save handoff succeeds
-    MARK the session finished and hide End session
+WHEN Save handoff is pressed
+    RELOAD the session record and verify that the same start is still open
+    MERGE the wrap-up and next task into the record and save atomically
+    IF saved, show confirmation and hide End session
+    IF saving fails, keep the form open and show the error
 WHEN Wheel of Life is selected
     SHOW City Gates with the ratings and mark Wheel of Life selected
 FOR each life area
@@ -362,7 +381,8 @@ WHEN a rating changes
     REFRESH the summary of lowest-rated areas
 WHEN Save snapshot is pressed
     STORE the current ratings in a dated snapshot
-    SHOW the date beside Save snapshot and refresh the saved score and trend below
+    IF saved, show the date beside Save snapshot and refresh the score and trend below
+    IF saving fails, show the error and keep the ratings in view
 WHEN Goals is selected from another page
     SHOW the Goals panel that belongs to this Session Start view
     OPEN its blank worksheet with goals from every area

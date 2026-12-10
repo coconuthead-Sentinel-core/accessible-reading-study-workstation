@@ -4,11 +4,15 @@ All notable changes to **Sentinel Forge — Personal Development** are documente
 here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project aims to follow [Semantic Versioning](https://semver.org/).
 
-> History before this file was reconstructed from the Git log; dates are the
-> commit dates. The project is on the **v0.9 release-candidate track** (a feature
-> freeze + stabilization phase — see `docs/SDLC_STATUS.md`).
+> This log records the tagged releases and subsequent changes on `main`.
+> Older entries were reconstructed from Git history.
 
 ## [Unreleased]
+
+### Documentation
+- Added a shared engineering index and skill for storing pseudocode,
+  commit evidence, and recurring defects. Updated the current repository
+  and verification references.
 
 ### Fixed
 - **Opening and Wheel check-in.** The purpose text stays still and wraps
@@ -1175,4 +1179,4 @@ keeping the product feature-complete.
   (`85906f5`); newline parsing error in TTS (`d0917be`); command-line length
   limit bypassed via a temp file (`8dca41d`); `for…else` syntax error (`d00ef47`).
 
-[Unreleased]: https://github.com/coconuthead-Sentinel-core/sentinel-forge-personal-development/compare/main...HEAD
+[Unreleased]: https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/compare/v1.0.0...main

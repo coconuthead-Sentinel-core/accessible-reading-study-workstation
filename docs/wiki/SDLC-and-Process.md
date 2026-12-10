@@ -1,7 +1,9 @@
 # SDLC & Process
 
 *Mirrors and links the in-repo
-[`docs/SDLC_STATUS.md`](https://github.com/coconuthead-Sentinel-core/sentinel-forge-personal-development/blob/main/docs/SDLC_STATUS.md).
+[`docs/SDLC_STATUS.md`](../SDLC_STATUS.md). The sections below reflect the
+early release cycle. See the [engineering index](Engineering-Index.md)
+for current verification and decisions.
 Reviewed 2026-06-27 against `aea48c8`. Reference standards: ISO/IEC/IEEE 12207
 (life-cycle processes), ISO/IEC/IEEE 29148 (requirements), the IEEE SWEBOK Guide,
 the Scrum Guide (Schwaber & Sutherland), and Fowler, *Refactoring*.*

@@ -12,10 +12,10 @@ foreman's mirror therefore lives as repo documents: same sections, same
 discipline, different substrate. What the proprietor's dashboard does
 with SQLite, this folder does with git.
 
-**Mirroring:** because these are repo files, every commit → push →
-pull cycle lands them on all four stations automatically (worktree,
-GitHub, the laptop's live install, the OneDrive clone). The
-proprietor's data syncs by OneDrive; the foreman's syncs by git.
+**Mirroring.** The [development workflow](../wiki/Development-Workflow.md)
+lists GitHub and the three local checkouts. Git carries these records.
+The [engineering index](../wiki/Engineering-Index.md) points to the
+current pseudocode, test evidence, and bug records.
 
 | Section | File | The foreman uses it for |
 |---|---|---|

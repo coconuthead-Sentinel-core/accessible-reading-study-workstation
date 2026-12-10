@@ -6,7 +6,18 @@ what's next. Reviewed 2026-06-27 against `aea48c8`.*
 
 ---
 
-## ⏱ Current state at a glance — re-measured 2026-11-17
+## Current handoff — 2026-12-10
+
+- The [engineering index](Engineering-Index.md) links the stable tag, current
+  verification, the December dashboard and Bill Sentinel changes, and open
+  defect records.
+- [Development Workflow](Development-Workflow.md) identifies the three local
+  checkouts and GitHub `main`. The Desktop shortcut runs
+  `run_sentinel.bat` from the OneDrive live install.
+- Use the [Sentinel Change Record skill](../../.claude/skills/sentinel-change-record/SKILL.md)
+  to record a change or look up a recurring bug.
+
+## Historical state at a glance — 2026-11-17
 
 - **Version:** **v1.0.0**, released 2026-07-25 (tag `v1.0.0`; `v0.9-rc1` also
   present). Project declared COMPLETE by the owner 2026-07-30 — the shop is
@@ -136,7 +147,7 @@ what's next. Reviewed 2026-06-27 against `aea48c8`.*
 - Migrate remaining app-level delete cascades to declared FK `ON DELETE CASCADE`.
 
 
-## ⏱ Current state at a glance (as of 2026-07-11)
+## Historical state at a glance — 2026-07-11
 
 - **v1.0 close-out in progress** ("stay the course" decision on record:
   finish the working product; the 2.0 Tauri re-platform is parked as

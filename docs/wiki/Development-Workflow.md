@@ -1,7 +1,7 @@
 # Development Workflow
 
-*Reviewed 2026-06-27 against `aea48c8`. This is the operating manual for changing
-the code safely and keeping all copies in sync.*
+*Checkout paths and provenance reviewed 2026-12-10. This is the operating
+manual for changing the code and keeping all copies in sync.*
 
 ## 1. The four stations and the golden rule
 
@@ -27,7 +27,7 @@ out of compliance.*
    │  LAPTOP station (NOT OneDrive)│   C:\Users\sbrya\Desktop\Sentinel personal Development
    └───────────────────────────────┘
    ┌───────────────────────────────┐
-   │  WORKTREE / old live install  │   C:\Users\sbrya\OneDrive\Desktop\Sentinel-Forge
+   │  ONEDRIVE DESKTOP MIRROR      │   C:\Users\sbrya\OneDrive\Desktop\Sentinel-Forge
    └───────────────────────────────┘
 ```
 
@@ -42,6 +42,13 @@ and the project has a checkout in each. The old "laptop and OneDrive are the
 same files" shortcut is what let one station drift 109 commits behind
 unnoticed. Mirror agreement is an acceptance criterion (`docs/SCOPE.md` §3):
 every station reports the same hash, or the breach gets a punch line.
+
+**Verification.** After a successful GitHub fetch or push, check the remote
+`refs/heads/main` with `git ls-remote --heads origin main`. Compare it with
+`git rev-parse HEAD` in each clean local checkout. Use fast-forward pulls
+for clean mirrors. In File Explorer, check the OneDrive status of the
+checkout and its changed files separately. A pending upload leaves cloud
+backup unverified even when Git hashes agree.
 
 **Golden rule (the project's standing workflow):**
 **edit the live install → commit → push to GitHub `main`.** GitHub `main` is the
@@ -91,7 +98,9 @@ git push origin main
 
 `py_compile` is the **floor** (a syntax error must never reach `main` — see
 [bug #7](Former-Bugs-and-Regressions.md#7-syntax-error-in-a-forelse-construct));
-a green `unittest` run is the **ceiling**.
+a green `unittest` run is required before merging. For UI changes, run the
+Windows walkthrough too. File the result using the
+[Sentinel Change Record skill](../../.claude/skills/sentinel-change-record/SKILL.md).
 
 ## 5. Running the app
 

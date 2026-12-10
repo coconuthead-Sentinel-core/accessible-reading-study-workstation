@@ -1,0 +1,45 @@
+# Engineering Change and Defect Index
+
+Start here when designing a change, checking a fix, or seeing a symptom again.
+The [Sentinel Change Record skill](../../.claude/skills/sentinel-change-record/SKILL.md)
+describes how to update the records. The [repository workflow](Development-Workflow.md#1-the-four-stations-and-the-golden-rule)
+identifies all four stations.
+
+## Current baseline
+
+- The tagged release is [v1.0.0](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/tree/v1.0.0).
+  [GitHub main](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/tree/main)
+  carries the subsequent development and fixes.
+- On December 10, 2026, the Windows run against
+  [`7f18de0`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/7f18de0)
+  ran **1,219 tests**, with **1,204 passing and 15 skipped**. See
+  [Testing and QA](Testing-and-QA.md#current-verification).
+
+## Verified changes
+
+| Change | Source commit | Design and verification |
+| --- | --- | --- |
+| City Gates became static rating labels | [`0ecb8d8`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/0ecb8d8) | [Session and Wheel rules](Rebuild-Blueprint.md#session-and-wheel-rules). [Gate widget check](../../tests/test_wheel_area_buttons.py) verifies labels are static. |
+| Goals moved into Session Start navigation | [`13a2c25`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/13a2c25) | [Session and Wheel rules](Rebuild-Blueprint.md#session-and-wheel-rules). [Goals navigation checks](../../tests/test_goals_one_door.py) cover tab order, worksheet entry, and ratings-only Wheel behavior. |
+| Session setup opens before the timer starts | [`e747734`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/e747734) | [Session and Wheel rules](Rebuild-Blueprint.md#session-and-wheel-rules). Automated navigation and timer checks plus a Windows walkthrough verified setup, selected duration, and the task and notes passed to Do Now. |
+| Bill Sentinel shows one selected bill and verifies payment readback | [`7877a45`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/7877a45) | [Bill review rules](Rebuild-Blueprint.md#bill-sentinel-review). [Bill tests](../../tests/test_bills.py) cover dates and classification. Windows QA used a temporary bill to check cancel, write failure, missing readback, payment, and reopening. |
+| Purpose banner, active page, session handoff, and snapshot placement | [`7f18de0`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/7f18de0) | [Session and Wheel rules](Rebuild-Blueprint.md#session-and-wheel-rules). [Session-state checks](../../tests/test_flow_carry.py) cover open and finished sessions. Windows QA verified the main window, compact Wheel and handoff forms, dated snapshot, and handoff failure and retry. |
+
+Use the [changelog](../../CHANGELOG.md) and Git history for earlier changes.
+The [December QA pseudocode](../PSEUDOCODE_2026-12-03_QA_FIXES.md) records
+reconstructed algorithms from the December 3 fixes.
+
+## Defect lookup
+
+The [Shop Punch List](Shop-Punch-List.md#a-defect-class-tally-the-red-plum-board)
+holds confirmed recurrence counts and open items. The
+[Former Bugs record](Former-Bugs-and-Regressions.md) holds verified fixes and
+their lessons.
+
+| What you see | Where to start |
+| --- | --- |
+| A field or button is clipped, unreachable, or only partly visible | [Clipped controls and compact session windows](Former-Bugs-and-Regressions.md#2026-12-10--compact-session-controls). See punch **#22** for the Wheel. |
+| A control appears to do nothing, loses its selection, or routes to a closed window | [Former Bugs](Former-Bugs-and-Regressions.md) and the *Precondition quietly false* and *Stale lifetime* rows in the [tally](Shop-Punch-List.md#a-defect-class-tally-the-red-plum-board). |
+| An action says it saved but the record or date is missing | [Bill and session save checks](Former-Bugs-and-Regressions.md#2026-12-10--save-confirmation-must-follow-persistence). |
+| A local copy claims to be current, yet its hash differs | [Failed-fetch regression](Former-Bugs-and-Regressions.md#2026-11-17--already-up-to-date-from-a-station-whose-fetch-had-just-failed) and [punch #24 verification](Shop-Punch-List.md#december-10-2026-rechecks). |
+| A report names a QA or GATE ID | [QA-01–25 completion report](../QA_COMPLETION_REPORT.md), [study sweep and fix log](../QA_SWEEP_2026-12.md), [December 4 Gates sweep](../QA_SWEEP_2026-12-04_GATES.md), and [December 5 Gates sweep](../QA_SWEEP_2026-12-05_GATES.md). |

@@ -12,10 +12,12 @@
 
 ---
 
-## ⚑ For the desktop coding assistant (Claude, by Anthropic) — start here
+## ⚑ For the desktop coding assistant — start here
 
-Your working orders live in
-[`docs/DESKTOP_ASSISTANT_HANDOFF.md`](docs/DESKTOP_ASSISTANT_HANDOFF.md).
+Start with [AGENTS.md](AGENTS.md) and the
+[engineering change and defect index](docs/wiki/Engineering-Index.md).
+The index links recent commits, rebuildable pseudocode, QA evidence, and
+recurrence counts for Codex, Claude, and other contributors.
 Summary of the standing guardrails, set by the owner:
 
 1. **Strict Clinical Science 2026.** Nothing enters this repo without a
@@ -27,10 +29,12 @@ Summary of the standing guardrails, set by the owner:
    pure kernel → headless tests green → wire with visible feedback → smoke
    under a real `mainloop()` → design-law linter → paperwork (CHANGELOG,
    wiki, whitepaper notes) → merge to `main` → delete the session branch →
-   mirror both clones (Desktop + OneDrive) as exact clones.
+   verify the [four stations](docs/wiki/Development-Workflow.md) at the same revision.
 3. **Functional code only.** A button that does nothing is a defect. Before
-   coding anything new, re-derive the queued sprint blueprints
-   (handoff §2) in your own pseudocode, reconcile differences, then build.
+   coding, write the behavior in pseudocode and check it against the
+   [Rebuild Blueprint](docs/wiki/Rebuild-Blueprint.md). Use the
+   [Sentinel Change Record skill](.claude/skills/sentinel-change-record/SKILL.md)
+   to file the design, tests, and any related defects.
 4. **Evidence-based learning only.** Study/review features and teaching use
    the [`learning-science`](.claude/skills/learning-science/SKILL.md) skill:
    retrieval practice, spacing (FSRS), worked examples with fading — and
@@ -49,8 +53,9 @@ Summary of the standing guardrails, set by the owner:
 This project follows an **iterative / incremental** software life cycle
 (single-developer **Kanban**), documented in
 [`docs/SDLC_STATUS.md`](docs/SDLC_STATUS.md) against ISO/IEC/IEEE 12207 and the
-IEEE SWEBOK. Current version: **v1.0 (released 2026-07-25, after
-stakeholder acceptance testing — see CHANGELOG for the release record)**.
+IEEE SWEBOK. The stable tag is **v1.0.0**. The current development build is
+on `main`. See the [release history](CHANGELOG.md) and
+[verification record](docs/wiki/Testing-and-QA.md#current-verification).
 
 **Architecture — functional core / imperative shell.** The Tkinter app
 (`sentinel_personal_development.py`) is the UI shell; reusable, UI-free logic
@@ -105,12 +110,16 @@ the GUI.
 
 Beyond reading, the app is a study and focus workstation:
 
-- **⭐ Major Definite Purpose banner** — a permanent scrolling marquee sign pinned
-  to the very top of the dashboard. Your one burning goal (e.g. *"Earn my
-  Computer Science Degree by 2028"*) moves across the screen whatever you're
-  doing — schedule, bills, reading — because Hill and Tracy found that one
-  organizing goal is what separates the achievers. Click it to edit; it persists
-  across sessions.
+- **⭐ Major Definite Purpose banner** — your purpose stays visible at the
+  top of the dashboard and wraps beside **Edit**. It remains available
+  when you return to the app.
+- **City Gates check-in** — open **Wheel of Life**, rate eight life areas,
+  and choose **Save snapshot** below the ratings and target. The dated
+  confirmation appears beside the button, followed by the last saved
+  score and history.
+- **Session setup and handoff** — choose one task and begin the timer.
+  **End session** is available once a session has started and stays
+  available until you save its handoff.
 - **🌤 Blue-Sky Vision Board** — upload images of the life you want (the exact
   car, the house, the diploma), add captions, and play the **60-second slideshow**
   — optionally set to your own **WAV music** — to keep your goals primed and
@@ -357,8 +366,8 @@ the way:
 
 ```powershell
 # 1. Get the code
-git clone https://github.com/coconuthead-Sentinel-core/sentinel-forge-personal-development.git
-cd sentinel-forge-personal-development
+git clone https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation.git
+cd accessible-reading-study-workstation
 
 # 2. Install Python deps
 py -3 -m pip install -r requirements.txt

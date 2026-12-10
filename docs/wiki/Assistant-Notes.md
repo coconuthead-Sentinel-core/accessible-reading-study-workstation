@@ -8,15 +8,17 @@
 > assistant FOR the assistant; Shannon may drop instructions into §5
 > at any time.
 
-_Last updated: 2026-07-13 (💼 Job Readiness audit — six-pillar real-world job self-examination, kernel + Planning-hub window) · updated by: Claude_
+_Current summary reviewed 2026-12-10. The dated entries below preserve the session history._
 
 ---
 
 ## 1. Project summary (current state)
 
-Sentinel Forge — Personal Development: v0.9 release-candidate, in the
-**v1.0 close-out** ("stay the course" decision on record; the 2.0
-Tauri re-platform is parked in `ROADMAP_2.0_GAMIFICATION.md`).
+Sentinel Forge — Personal Development is in maintenance and development
+after the **v1.0.0** tag. The
+[engineering index](Engineering-Index.md) lists verified changes and points to
+the current defect records. The 2.0 Tauri proposal remains in the
+[roadmap](../ROADMAP_2.0_GAMIFICATION.md).
 Architecture: functional core (`lyceum/`, headless-tested) /
 imperative shell (single-file Tk app). Data: SQLite with atomic
 `transaction()`, additive-only migrations, live DB in %LOCALAPPDATA%
@@ -37,7 +39,11 @@ dashboards.
 
 ## 2. Verification status (did we build it right?)
 
-- **312 automated tests, all green** (headless; temp DBs; injectable
+- [Current verification](Testing-and-QA.md#current-verification) gives the
+  last measured suite and Windows walkthrough evidence.
+- [Development workflow](Development-Workflow.md) names the four stations
+  and describes checking their Git revisions and OneDrive status.
+- July 2026 milestone, **312 automated tests passing** (headless; temp DBs; injectable
   clocks; proven review-log atomicity; deterministic FSRS).
 - UI flows verified by headless smoke scripts under a REAL
   `mainloop()` (worker `after()` delivery silently fails without one —
@@ -59,7 +65,10 @@ dashboards.
 - Open validation risk: n=1 user; mitigations documented in the
   white-paper outline's threats-to-validity section.
 
-## 4. TODO — v1.0 close-out (in order)
+## 4. Historical v1.0 close-out planning
+
+See the [open punch list](Shop-Punch-List.md#b-open-punch-items-walk-at-every-session)
+for work that still needs attention.
 
 1. 🔲 **Tagging UI** for the excerpt `tags: []` field (schema ready;
    README roadmap item).
@@ -522,6 +531,11 @@ dashboards.
   page marker, session-aware **End session**, and the Wheel save row
   before history. Windows QA verified a dated snapshot, compact forms,
   a failed handoff retry, and a completed handoff using temporary data.
+- 2026-12-10 — The owner approved a shared [engineering index](Engineering-Index.md)
+  and [Sentinel Change Record skill](../../.claude/skills/sentinel-change-record/SKILL.md)
+  for pseudocode, tested changes, and repeated defects. The laptop checkout
+  was fast-forwarded after its remote was corrected. See the
+  [punch-list recheck](Shop-Punch-List.md#december-10-2026-rechecks).
 - (empty — Shannon or the assistant may append instructions here; the
   next README check executes them)
 

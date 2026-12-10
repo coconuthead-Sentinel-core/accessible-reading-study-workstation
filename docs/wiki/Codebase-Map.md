@@ -1,7 +1,7 @@
 # Codebase Map
 
-*Reviewed 2026-06-27 against `aea48c8`. Line numbers are approximate and drift
-as the file changes — use them as a starting offset, then search by method name.*
+*Historical map from 2026-06-27 at `aea48c8`. For current behavior, start
+with the [engineering index](Engineering-Index.md) and search by method name.*
 
 ## Top-level layout
 

@@ -801,3 +801,9 @@ handoff closes the session and retains the other settings in the record.
 The Wheel places **Save snapshot** and its dated confirmation between the
 rating inputs and saved history.
 
+## 2026-12-10 — Engineering records
+
+The engineering index connects the verified December dashboard and Bill
+Sentinel commits to their rebuildable rules and QA evidence. The shared
+skill records confirmed occurrences once under an existing defect class.
+

@@ -35,8 +35,9 @@ source: a book to mine, a feature request, or a design idea.
 7. **Log it.** Append to `CHANGELOG.md`, one to three sentences to
    `docs/wiki/Whitepaper-Notes.md`, and a `§5` entry in
    `docs/wiki/Assistant-Notes.md`.
-8. **Ship it.** Branch per session → commit → push → **pull BOTH clones**
-   (`Desktop\Sentinel-Forge` + the OneDrive clone) → delete the branch.
+8. **Ship it.** Branch per session, commit, push, and verify GitHub and
+   all three local checkouts using the [development workflow](../../../docs/wiki/Development-Workflow.md).
+   Delete the merged branch.
 
 ## Guardrails
 - Honesty over polish — no "enterprise-grade" / "production-ready".

@@ -1,5 +1,8 @@
 # Desktop Assistant Handoff — Sentinel Forge, Personal Development
 
+This is the July 2026 handoff. For the active checkout, start at
+[AGENTS.md](../AGENTS.md) and the [engineering index](wiki/Engineering-Index.md).
+
 **Written for: the desktop coding assistant (Claude, built by Anthropic) on
 Shannon's machine.** This is the third reference, distilled from two vetted
 sources: (1) `docs/wiki/Review-ImprovementAudit.md` — the fact-checked July
