@@ -69,7 +69,7 @@ lives in the `lyceum/` package and is unit-tested in isolation:
 python -m unittest discover -s tests
 ```
 
-536 automated tests cover the **Prompt Library archive kernel**, the **Bill Sentinel kernel**, the **WCAG contrast kernel**, the **two-lapse streak protocol**, the **job-readiness audit kernel**, the password-strength estimator, the ECA automation engine, the **variable-ratio reward engine (Reward-Draw)**, the **ambience synthesis kernel**, the prompt coach, the readability analyzer, the spreadsheet formula engine, the knowledge harvester, the Commentary store, the progress kernels, database atomicity
+1,213 automated tests cover the **Prompt Library archive kernel**, the **Bill Sentinel kernel**, the **WCAG contrast kernel**, the **two-lapse streak protocol**, the **job-readiness audit kernel**, the password-strength estimator, the ECA automation engine, the **variable-ratio reward engine (Reward-Draw)**, the **ambience synthesis kernel**, the prompt coach, the readability analyzer, the spreadsheet formula engine, the knowledge harvester, the Commentary store, the progress kernels, database atomicity
 (commit + rollback), the speech normalizer, the hands-free
 dictation-command parser, local retrieval (RAG), the document writer,
 the cached file indexer, the FSRS spaced-repetition core, the study-panel
@@ -262,10 +262,11 @@ Beyond reading, the app is a study and focus workstation:
   shows **🟢 automated / 🟡 due soon / 🔴 overdue**, and ONE next-action line
   leads the panel (first red, else first amber, else "set up autopay for …").
   The goal state is every bill green (autopay) so the page goes **quiet** —
-  automation and defaults beat remembering (Thaler & Benartzi, 2004). Mark
-  paid, toggle autopay, send a due bill to today's planner, archive (never
-  delete). Honesty on its face: the app can't pay bills — it tracks what's
-  automated and cues what isn't.
+  automation and defaults beat remembering (Thaler & Benartzi, 2004).
+  Select a bill to see its amount, exact due date, and last recorded
+  payment. **Mark paid** asks for confirmation and reads back the saved
+  date. You can toggle autopay, send a due bill to today's planner, or
+  archive a bill. Payments are made outside Sentinel.
 - **📈 Save More Tomorrow (raise auto-escalator)** — we hate giving up money we
   have but happily commit *future* money. Sign a one-time contract and, by the
   **Wedge Theory**, **half of every future raise is swept into savings** before

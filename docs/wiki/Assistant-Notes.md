@@ -514,6 +514,10 @@ dashboards.
 - 2026-12-10 — The owner made **Session setup** the first page and first
   navigation item. **Begin Session** is the primary action beside the timer.
   The Wheel footer is for snapshots, and Chat is a secondary action.
+- 2026-12-10 — The owner approved the first Bill Sentinel review. A selected
+  bill shows its amount, exact due date, and last recorded payment. Windows
+  QA with a temporary database covered confirmation, cancellation, write
+  failure, reopening, and compact layout.
 - (empty — Shannon or the assistant may append instructions here; the
   next README check executes them)
 

@@ -54,6 +54,18 @@ def prev_due(due_day: int, today: date) -> date:
     return _clamped(y, m, due_day)
 
 
+def review_due_date(bill: dict, today: date) -> date:
+    """Return the missed due date or the next scheduled due date for review."""
+    due_day = int(bill["due_day"])
+    last_paid = bill.get("last_paid")
+    if last_paid is None:
+        return next_due(due_day, today)
+    previous = prev_due(due_day, today)
+    if last_paid >= previous:
+        return next_due(due_day, previous + timedelta(days=1))
+    return next_due(due_day, today) if bill.get("autopay") else previous
+
+
 def classify(bill: dict, today: date) -> dict:
     """Classify one bill for `today`.
 
@@ -66,25 +78,10 @@ def classify(bill: dict, today: date) -> dict:
     if bill.get("autopay"):
         return {"level": GREEN, "days": None,
                 "message": f"🟢 {name}: automated — nothing to remember."}
-    due_day = int(bill["due_day"])
-    last_paid = bill.get("last_paid")
-    pd = prev_due(due_day, today)
-    paid_current = last_paid is not None and last_paid >= pd
-    if last_paid is not None and not paid_current:
-        late = (today - pd).days
-        if late == 0:
-            return {"level": AMBER, "days": 0,
-                    "message": f"🟡 {name}: due TODAY — pay it or set up autopay."}
-        return {"level": RED, "days": -late,
-                "message": f"🔴 {name}: overdue {late}d — pay today."}
-    # No history yet, or current cycle already paid: look forward.
-    if paid_current:
-        nd = next_due(due_day, pd + timedelta(days=1))
-        if nd <= today:                       # edge: clamp rolled us backward
-            nd = next_due(due_day, today + timedelta(days=1))
-    else:
-        nd = next_due(due_day, today)
-    days = (nd - today).days
+    days = (review_due_date(bill, today) - today).days
+    if days < 0:
+        return {"level": RED, "days": days,
+                "message": f"🔴 {name}: overdue {-days}d — pay today."}
     if days == 0:
         return {"level": AMBER, "days": 0,
                 "message": f"🟡 {name}: due TODAY — pay it or set up autopay."}

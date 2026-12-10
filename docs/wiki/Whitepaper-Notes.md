@@ -787,3 +787,10 @@ areas.
 **Session setup** opens first. The timer starts from **Begin Session** at
 the bottom of the setup form, where Chat is a secondary action.
 
+## 2026-12-10 — Bill Sentinel review
+
+The bill review puts the exact due date next to the amount and last
+recorded payment. The recurring due-date rules drive both the countdown
+and the review, and a recorded payment is confirmed after readback from
+SQLite.
+

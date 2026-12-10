@@ -155,6 +155,12 @@ education-only (never execute trades) and **numbers need a picture**
 (every figure gets a gauge/meter/translation). Tables: pay-first
 balance, expenses, buckets, wishlist(+cooldown timestamps), holdings.
 
+**Bill Sentinel review.** Load active bills and retain the selected row ID.
+On selection, show its amount, the due date from the bill rules, and the
+stored last-payment date. On **Mark paid**, confirm the bill and date,
+update its active row, and read back the stored date. Refresh the review
+by ID and show payment confirmation when the readback matches.
+
 **Room 6 — the Memory room (FSRS).** The reference core module:
 
 ```pseudocode

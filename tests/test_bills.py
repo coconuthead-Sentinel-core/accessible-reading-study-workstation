@@ -37,6 +37,38 @@ class NextDueTest(unittest.TestCase):
                          date(2027, 1, 5))
 
 
+class BillReviewDueDateTest(unittest.TestCase):
+    def test_new_rent_due_today_has_an_exact_date(self):
+        today = date(2026, 1, 31)
+        rent = {"due_day": 31, "autopay": False, "last_paid": None}
+        self.assertEqual(bills.review_due_date(rent, today), today)
+
+    def test_paid_rent_shows_the_next_clamped_due_date(self):
+        today = date(2026, 1, 31)
+        rent = {"due_day": 31, "autopay": False, "last_paid": today}
+        self.assertEqual(bills.review_due_date(rent, today), date(2026, 2, 28))
+
+    def test_overdue_rent_shows_the_missed_due_date(self):
+        today = date(2026, 7, 13)
+        rent = {"due_day": 5, "autopay": False, "last_paid": date(2026, 6, 5)}
+        self.assertEqual(bills.review_due_date(rent, today), date(2026, 7, 5))
+
+    def test_no_payment_on_file_shows_the_next_scheduled_due_date(self):
+        today = date(2026, 7, 13)
+        rent = {"due_day": 5, "autopay": False, "last_paid": None}
+        self.assertEqual(bills.review_due_date(rent, today), date(2026, 8, 5))
+
+    def test_autopay_shows_the_schedule_even_with_an_older_payment(self):
+        today = date(2026, 7, 13)
+        rent = {"due_day": 5, "autopay": True, "last_paid": date(2026, 6, 5)}
+        self.assertEqual(bills.review_due_date(rent, today), date(2026, 8, 5))
+
+    def test_autopay_with_payment_recorded_today_shows_the_next_due_date(self):
+        today = date(2026, 7, 13)
+        rent = {"due_day": 13, "autopay": True, "last_paid": today}
+        self.assertEqual(bills.review_due_date(rent, today), date(2026, 8, 13))
+
+
 class ClassifyTest(unittest.TestCase):
     TODAY = date(2026, 7, 13)
 

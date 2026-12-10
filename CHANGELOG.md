@@ -11,6 +11,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **Bill Sentinel review.** Select a bill to see its amount, exact due
+  date, and last recorded payment together. **Mark paid** asks for
+  confirmation, then verifies the stored date before showing success.
 - **Session setup.** The app opens on **Session setup**, first in the
   navigation. **Begin Session** starts the timer from the setup form, and
   **Chat** appears as a secondary action. The compact form scrolls above

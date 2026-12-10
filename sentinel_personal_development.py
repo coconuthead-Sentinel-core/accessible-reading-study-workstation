@@ -8772,6 +8772,8 @@ class BookReader:
         self._bills_win = win
         win.title("🧾 Bill Sentinel")
         self._fit_dialog(win, 640, 560)
+        win.minsize(min(450, win.winfo_screenwidth() - 80),
+                    min(475, win.winfo_screenheight() - 80))
         win.configure(bg=BG_DARK)
 
         def _close():
@@ -8790,36 +8792,89 @@ class BookReader:
                   activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
-        tk.Label(win, text="This app cannot pay bills — it tracks what is "
-                 "automated and cues what still depends on memory. The goal: "
-                 "every bill green (autopay), so this page goes quiet.",
-                 bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9, "italic"),
-                 wraplength=560, justify=tk.LEFT, padx=14).pack(fill=tk.X,
-                                                                pady=(6, 2))
+        intro = tk.Label(win, text="Track scheduled bills and record payments "
+                         "you've made elsewhere.", bg=BG_DARK, fg=FG_MUTED,
+                         font=("Segoe UI", 9), wraplength=560, justify=tk.LEFT,
+                         anchor=tk.W, padx=14)
+        intro.pack(fill=tk.X, pady=(6, 2))
         # THE one next action — the single primary line of the whole panel.
         act_var = tk.StringVar(value="")
         act_lbl = tk.Label(win, textvariable=act_var, bg=BG_DARK, fg=FG_TEXT,
                            font=("Segoe UI", 12, "bold"), wraplength=560,
-                           justify=tk.LEFT, padx=14, pady=6)
+                           justify=tk.LEFT, anchor=tk.W, padx=14, pady=6)
         act_lbl.pack(fill=tk.X)
 
+        footer = tk.Frame(win, bg=BG_DARK)
+        footer.pack(fill=tk.X, side=tk.BOTTOM, padx=14, pady=(2, 8))
+        notice_var = tk.StringVar(master=win)
+        notice = tk.Label(footer, textvariable=notice_var, bg=BG_DARK, fg=FG_TEXT,
+                          font=("Segoe UI", 10), anchor=tk.W, justify=tk.LEFT,
+                          wraplength=560)
+        notice.pack(fill=tk.X)
+        btns = _FlowFrame(footer, bg=BG_DARK)
+        btns.pack(fill=tk.X)
+
+        review_var = tk.StringVar(master=win)
+        review = tk.Label(win, textvariable=review_var, bg=BG_PANEL, fg=FG_TEXT,
+                          font=("Segoe UI", 11), anchor=tk.W, justify=tk.LEFT,
+                          wraplength=560, padx=10, pady=8)
+        review.pack(fill=tk.X, side=tk.BOTTOM, padx=14, pady=(4, 0))
+
+        def _wrap_details(event):
+            if event.widget is not win:
+                return
+            wrap = max(80, event.width - 48)
+            for label in (intro, act_lbl, review, notice):
+                label.configure(wraplength=wrap)
+
+        win.bind("<Configure>", _wrap_details, add="+")
         lb = tk.Listbox(win, bg=BG_INPUT, fg=FG_TEXT,
                         selectbackground=ACCENT_CYAN, selectforeground="white",
                         font=("Segoe UI", 11), relief=tk.FLAT, bd=0,
-                        highlightthickness=0, activestyle="none", height=10)
+                        highlightthickness=1, highlightbackground=BG_INPUT,
+                        highlightcolor=ACCENT_CYAN, activestyle="none",
+                        exportselection=False, height=8)
         lb.pack(fill=tk.BOTH, expand=True, padx=14, pady=(2, 4))
         self._bills_listbox = lb
 
-        level_fg = {_bills.GREEN: "#22c55e", _bills.OK: FG_MUTED,
-                    _bills.AMBER: "#fbbf24", _bills.RED: "#f87171"}
+        def _report(message):
+            notice_var.set(message)
+            self.set_status(message)
+
+        def _show_review(_event=None):
+            notice_var.set("")
+            selection = lb.curselection()
+            if not selection:
+                self._bills_review_id = None
+                review_var.set("Select a bill to review its amount, due date, and payment record.")
+                return
+            row, _classification, bill = self._bills_rows[selection[0]]
+            bill_id, name, cents, *_ = row
+            self._bills_review_id = bill_id
+            today = _date.today()
+            due = _bills.review_due_date(bill, today)
+            due_label = "Overdue since" if due < today else "Due date"
+            amount = _finance.money_fmt(cents / 100) if cents else "No amount on file"
+            last_paid = bill["last_paid"]
+            payment = last_paid.strftime("%B %d, %Y") if last_paid else "No payment recorded"
+            review_var.set(f"{name}\nAmount: {amount}\n"
+                           f"{due_label}: {due:%B %d, %Y}\nLast recorded payment: {payment}")
+
+        lb.bind("<<ListboxSelect>>", _show_review)
 
         def _refresh():
+            review_id = getattr(self, "_bills_review_id", None)
             rows = self._bill_rows_classified()
             self._bills_rows = rows
             lb.delete(0, tk.END)
-            for (row, cls, _b) in rows:
+            for index, (row, cls, _b) in enumerate(rows):
                 amt = f"  (${row[2] / 100:,.2f})" if row[2] else ""
                 lb.insert(tk.END, f" {cls['message']}{amt}")
+                if row[0] == review_id or len(rows) == 1:
+                    lb.selection_set(index)
+                    lb.activate(index)
+                    lb.see(index)
+            _show_review()
             today = _date.today()
             plain = [b for (_r, _c, b) in rows]
             action = _bills.next_action(plain, today)
@@ -8832,7 +8887,8 @@ class BookReader:
         def _selected():
             sel = lb.curselection()
             if not sel or sel[0] >= len(self._bills_rows):
-                self.set_status("🧾 Select a bill first.")
+                _qlog("bill-review: action skipped because no bill was selected")
+                _report("Select a bill first.")
                 return None
             return self._bills_rows[sel[0]]
 
@@ -8899,10 +8955,35 @@ class BookReader:
             if not got:
                 return
             (bid, name, *_rest), _cls, _b = got
-            self._db_exec("UPDATE bills SET last_paid=? WHERE id=?",
-                          (date.today().isoformat(), bid))
+            paid_date = _date.today()
+            if not messagebox.askyesno(
+                "Record payment",
+                f"Record a payment for “{name}” on {paid_date:%B %d, %Y}?",
+                parent=win,
+            ):
+                _qlog("bill-review: payment recording canceled")
+                _report("Payment recording canceled.")
+                return
+            paid_on = paid_date.isoformat()
+            try:
+                self._db_exec(
+                    "UPDATE bills SET last_paid=? WHERE id=? AND archived=0 "
+                    "AND (date(last_paid) IS NULL OR date(last_paid)<=?)",
+                    (paid_on, bid, paid_on),
+                )
+                saved = self._db_query(
+                    "SELECT last_paid FROM bills WHERE id=? AND archived=0", (bid,),
+                )
+            except sqlite3.Error as exc:
+                _qlog(f"bill-review: payment write or readback failed: {exc!r}")
+                _report("Could not verify the payment record. Reopen this bill to check.")
+                return
             _refresh()
-            self.set_status(f"🧾 ✓ Marked “{name}” paid today.")
+            if saved != [(paid_on,)]:
+                _qlog("bill-review: payment date did not match after write")
+                _report("Could not verify the payment record. Reopen this bill to check.")
+                return
+            _report("Payment recorded.")
 
         def _toggle_autopay():
             got = _selected()
@@ -8944,27 +9025,23 @@ class BookReader:
             (bid, name, *_rest), _cls, _b = got
             if not messagebox.askyesno("Archive bill?",
                                        f"Archive “{name}”? (Kept in the "
-                                       "database — never deleted.)"):
+                                       "database — never deleted.)", parent=win):
                 return
             self._db_exec("UPDATE bills SET archived=1 WHERE id=?", (bid,))
             _refresh()
             self.set_status(f"🧾 ✓ Archived “{name}”.")
 
-        btns = tk.Frame(win, bg=BG_DARK, padx=14, pady=8)
-        btns.pack(fill=tk.X, side=tk.BOTTOM)
-
         def bbtn(text, cmd, color, ink="white"):
-            return tk.Button(btns, text=text, command=cmd,
-                             font=("Segoe UI", 10, "bold"), bg=color, fg=ink,
-                             activebackground=color, relief=tk.FLAT,
-                             padx=10, pady=5, cursor="hand2", borderwidth=0)
-        bbtn("➕ Add bill", _add, ACCENT_GREEN).pack(side=tk.LEFT, padx=(0, 4))
-        bbtn("✓ Mark paid", _mark_paid, ACCENT_CYAN).pack(side=tk.LEFT, padx=4)
-        bbtn("⚙ Autopay on/off", _toggle_autopay,
-             ACCENT_SLATE).pack(side=tk.LEFT, padx=4)
-        bbtn("📅 To planner", _to_planner, ACCENT_AMBER).pack(side=tk.LEFT,
-                                                              padx=4)
-        bbtn("🗄 Archive", _archive, ACCENT_RED).pack(side=tk.LEFT, padx=4)
+            btns.add(tk.Button(btns, text=text, command=cmd,
+                               font=("Segoe UI", 10, "bold"), bg=color, fg=ink,
+                               activebackground=color, relief=tk.FLAT,
+                               padx=10, pady=5, cursor="hand2", borderwidth=0))
+        bbtn("➕ Add bill", _add, ACCENT_GREEN)
+        bbtn("✓ Mark paid", _mark_paid, ACCENT_CYAN)
+        bbtn("⚙ Autopay on/off", _toggle_autopay, ACCENT_SLATE)
+        bbtn("📅 To planner", _to_planner, ACCENT_AMBER)
+        bbtn("🗄 Archive", _archive, ACCENT_RED)
+        btns.finalize()
 
         _refresh()
 
