@@ -16,8 +16,25 @@ Read this first; it is short on purpose.
    Use the [Sentinel Change Record skill](.claude/skills/sentinel-change-record/SKILL.md)
    when storing pseudocode, filing a fix, or counting a recurring defect.
    The index links the changelog, blueprint, open punch list, and defect history.
-4. **Tests:** `python -m unittest discover -s tests` from the repo
-   root. The suite must be green before any merge; headless tests
+4. **Tests:** run them through the gate, not the runner:
+
+       scripts/ci_test_gate.py
+
+   **A SKIP IS NOT A PASS.** `unittest` exits 0 on `OK (skipped=N)`, so a
+   test that could not run reports as a test that passed. This repository
+   shipped a green CI check over thirteen silently skipping tests. The
+   gate script fails the build on any skip whose reason is not on a
+   written allowlist. If you run the raw runner, read the skip count.
+
+   **USE THE FULL INTERPRETER PATH.** This machine has TWO Python 3.13
+   installs. A bare `python` resolves to the Microsoft Store build, which
+   has NONE of this project's packages, and your results will silently
+   differ from everyone else's:
+
+       %LOCALAPPDATA%\Programs\Python\Python313\python.exe
+
+   Confirm before measuring anything:
+   `<interpreter> -c "import fsrs, docx, openpyxl; print('deps OK')"` The suite must be green before any merge; headless tests
    isolate the database via `lyceum.db.study_db.temp_study_db()` —
    NEVER touch the live `study.db`.
 5. **Mirrors.** GitHub `main` is the source. The live install and both
@@ -30,3 +47,28 @@ Read this first; it is short on purpose.
    `antigravity/<assignment>` branch. Codex or Claude reviews the diff
    and test evidence before the maintainer integrates it. Follow the
    [assistant handoff workflow](docs/wiki/Assistant-Collaboration.md).
+8. **Which folder is the app.** Four checkouts of this repository exist
+   on this machine and only one of them is the one the owner launches:
+
+   | Path | Role |
+   | --- | --- |
+   | `OneDrive\Sentinel personal development` | **THE LIVE INSTALL** — holds `run_sentinel.bat`; the desktop shortcuts point here |
+   | `Desktop\Sentinel personal Development` | clean working copy — contributors work HERE |
+   | `source\repos\Sentinel-Grok-Build` | Grok's checkout |
+   | `source\repos\Sentinel-Antigravity` | Antigravity's checkout |
+
+   **Contributors must not work in the live install.** An assistant that
+   runs out of budget mid-job strands whatever it was doing; strand a temp
+   folder, never the app he uses every day. Describe a checkout by its
+   BRANCHES (`git branch -v`), not just `git status` — a clean working
+   tree can still be hiding two commits on a branch nobody mentioned.
+
+9. **The records you can read, and the one you cannot.** Everything an
+   agent needs is in this repository: the [engineering index](docs/wiki/Engineering-Index.md),
+   the [punch list](docs/wiki/Shop-Punch-List.md), the
+   [work orders](docs/work-orders/), and the triage board under
+   `docs/foreman/`. The shop's narrative journal is deliberately NOT here
+   — it is private and holds personal content that must never reach a
+   public repository. You are not missing anything technical by not having
+   it; if a fact matters to the code, it belongs in these files, and if it
+   is not in these files, treat it as not yet established.
