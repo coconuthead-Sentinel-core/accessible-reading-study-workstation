@@ -195,6 +195,38 @@ sliders to 1 / 2 / 4, Save, and confirm it leaves Mental, follows the view
 to Financial, and **updates id=1 rather than creating a second row**. A5
 can be closed in the same pass.
 
+## December 10, 2026 — LAW 12, and a gate that was lying
+
+| Item | Found | Status |
+| --- | --- | --- |
+| **The CI gate reported success for a suite it never ran.** `.github/workflows/ci.yml` installed only `coverage`, never the project's test dependencies. Several test classes are guarded by `skipIf(<package> is None, ...)` -- correct for an optional APP feature, catastrophic for a GATE. On a bare runner those classes SKIP, `unittest` prints `OK`, and a green check certifies a suite that did not execute. Thirteen failing `tests/test_srs.py` tests hid behind this for an unknown number of commits. Measured both ways on 2026-12-10: bare interpreter -> `OK (skipped=14)`; interpreter with `fsrs` -> `FAILED (errors=13)`. Same command, same commit, opposite verdicts. | 2026-12-10, by an INDEPENDENT contributor (Grok, WO-002) who happened to run on an interpreter without the packages. The maintainer could not see it because he was standing on the correct interpreter -- which is exactly the wrong place from which to notice that CI has no interpreter like his. | **FIXED.** CI now installs `fsrs`, `python-docx`, `openpyxl` (only what the TESTS skip without -- the heavy runtime extras gate app features, not tests), followed by a step that imports them and asserts `srs.SRS_AVAILABLE`, failing loudly if either is false. Gate verified by reintroducing its own defect: the assertion passes on the equipped interpreter and raises `ModuleNotFoundError` on the bare one. |
+
+**LAW 12, earned here: a gate must assert its own preconditions. A suite
+that is allowed to skip what it cannot run reports success for work it
+never did.** The family is familiar -- Law 11's cousin, and the fourth
+member of the "guard that looks like it is working the whole time" class.
+A red gate gets ignored. A GREEN gate that skips the broken tests is
+worse: it actively certifies them.
+
+**Process note, recorded against the maintainer.** WO-002 was a 110-line
+order for a task with one right answer, and the maintainer put FIVE errors
+in it: a false premise stated in capitals ("the two runners will not
+agree" -- they agree exactly), an ambiguous search instruction, a bare
+`python` command on a machine whose two-interpreter trap is a standing
+note, a claim that CI was "confirmed red" when only a COMMAND had been
+confirmed and not an ENVIRONMENT, and an answer key that missed three docs
+already carrying the correct figure. The contributor scored 5/5 against
+the rubric and beat the answer key twice. **The bottleneck in this shop on
+2026-12-10 was the foreman's instructions, not the contributor's
+capability.**
+
+## December 10, 2026 — sprint intake (maintainer)
+
+| Item | Found | Status |
+| --- | --- | --- |
+| **CI gate red, and has been.** `.github/workflows/ci.yml` runs on every push and pull request to `main`, so every review since the break was performed against a red build. Verified locally with CI's own command: `python -m unittest tests.test_srs` -> `FAILED (errors=13)`. Root cause traced: rename QA-19 moved the load tiers off colour words, and `lyceum/srs.py:175` kept `zone: str = "GREEN"` as its default argument, which the new validator rejects. One defect, thirteen symptoms. | 2026-12-10 maintainer intake, during branch-protection setup | **WORK ORDER 001 ISSUED** - see [WO-001](../work-orders/WO-001-srs-zone-default.md). Class: incomplete cross-cutting rename, already the board's red plum. A permanently red gate is the same family as Law 11 - a guard that looks like it is working the whole time. |
+| **Fresh-database schema still carries the old tier vocabulary.** `lyceum/db/study_db.py:800-801` creates `grid_cards` / `memory_cards` with `DEFAULT 'GREEN'` and `CHECK (zone IN ('GREEN','YELLOW','RED'))`. The QA-19 migration at lines 1285+ detects `'GREEN'` in the stored CREATE and rebuilds the table, so a brand-new database is created wrong and then immediately repaired. Self-healing, therefore latent - but every fresh database pays a table rebuild on first init, and the repair is the only thing standing between a new install and the old vocabulary. | 2026-12-10, found while scoping WO-001 | OPEN - **deliberately NOT bundled into WO-001.** Mixing a latent schema fix into the gate-unblocking change would double the review surface and make the contributor decide two things. Own work order when the gate is green. |
+
 ## December 10, 2026 rechecks
 
 | Record | Current evidence |

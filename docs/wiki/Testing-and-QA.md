@@ -19,7 +19,7 @@ isolated data. For new database probes, use
 
 On 2026-12-10 the suite ran against
 [`7f18de0`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/7f18de0)
-on Windows. It collected **1,219 tests**, with **1,204 passing and 15
+on Windows. It collected **1,224 tests**, with **1,223 passing and 1
 skipped**. The [engineering index](Engineering-Index.md#verified-changes)
 records the corresponding Windows walkthroughs.
 

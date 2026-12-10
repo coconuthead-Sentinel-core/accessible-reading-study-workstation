@@ -36,8 +36,37 @@ jobs:
           python -m py_compile sentinel_personal_development.py
           python -m py_compile ai_brain.py
 
-      # The "ceiling": the pure functional core (lyceum/) must stay green. These
-      # tests import no Tkinter and touch no real database, so they run headless.
+      # Test dependencies. WITHOUT THIS STEP THE GATE LIES.
+      #
+      # Found 2026-12-10 by an independent contributor who ran the suite on an
+      # interpreter without these installed. Several test classes are guarded
+      # by `skipIf(<package> is None, ...)`, which is correct for an optional
+      # app feature and catastrophic for a quality gate: on a bare runner the
+      # guarded tests SKIP, unittest reports OK, and a green check certifies a
+      # suite that never ran. Thirteen failing tests hid behind that for an
+      # unknown number of commits.
+      #
+      # Only the packages the TESTS skip without are installed -- fsrs,
+      # python-docx, openpyxl. The heavy optional runtime extras in
+      # requirements.txt (faster-whisper, vosk, numpy, pywin32) gate app
+      # features, not tests, and are deliberately left out to keep the gate
+      # fast and portable.
+      - name: Install test dependencies
+        run: python -m pip install --quiet fsrs python-docx openpyxl
+
+      # The gate on the gate. Installing is not the same as having: a future
+      # edit to the step above, or a wheel that fails to build on a new runner
+      # image, would silently return us to skip-and-pass. This asserts the
+      # imports resolve and FAILS LOUDLY if any does not, so the next time this
+      # breaks it breaks visibly.
+      - name: Verify test dependencies actually imported
+        run: |
+          python -c "import fsrs, docx, openpyxl; print('test deps OK')"
+          python -c "import lyceum.srs as s; assert s.SRS_AVAILABLE, 'SRS_AVAILABLE is False -- the SRS suite would silently skip'; print('SRS_AVAILABLE OK')"
+
+      # The "ceiling": the functional core must stay green. Skips are printed
+      # so a growing skip count is visible in the log rather than absorbed
+      # into a passing summary.
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
 

@@ -12,7 +12,7 @@ identifies all four stations.
   carries the subsequent development and fixes.
 - On December 10, 2026, the Windows run against
   [`7f18de0`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/7f18de0)
-  ran **1,219 tests**, with **1,204 passing and 15 skipped**. See
+  ran **1,224 tests**, with **1,223 passing and 1 skipped**. See
   [Testing and QA](Testing-and-QA.md#current-verification).
 
 ## Verified changes
