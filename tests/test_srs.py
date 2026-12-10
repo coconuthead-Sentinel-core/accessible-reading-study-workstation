@@ -24,16 +24,22 @@ NOW = datetime(2026, 7, 7, 12, 0, 0, tzinfo=timezone.utc)
 @unittest.skipIf(not srs.SRS_AVAILABLE, "py-fsrs not installed")
 class SRSBase(unittest.TestCase):
     def setUp(self):
-        # Three redirects, all before the database is created. STUDY_DB
-        # alone is not isolation: init_study_db() also knows the legacy
-        # OneDrive file and the app knows HANDOFF_STATE_PATH.
-        import sentinel_personal_development as app_mod
-        self._app_mod = app_mod
-        self._orig_handoff = app_mod.HANDOFF_STATE_PATH
+        # TWO redirects here, not three -- and the count is a decision,
+        # not an oversight.
+        #
+        # Law 11 says a guard that names one path must name every path to
+        # the same data. The paths that exist are the ones the code under
+        # test can actually reach. This module exercises lyceum/srs.py,
+        # which is a pure kernel: no Tk, no app module, and `grep -rn
+        # HANDOFF lyceum/` finds one comment and no code. So the reachable
+        # writes are the database itself and the legacy-migration copy.
+        #
+        # HANDOFF_STATE_PATH is reachable only when APP code runs, and
+        # redirecting it here would mean importing the ~31,700-line
+        # monolith into a kernel test -- coupling a fast test to the whole
+        # application to guard a file it cannot touch. A test that opens a
+        # room (see tests/test_rooms_smoke.py) genuinely needs all three.
         self._orig_db = study_db.STUDY_DB
-        fd, self._handoff_path = tempfile.mkstemp(suffix=".handoff.json")
-        os.close(fd)
-        app_mod.HANDOFF_STATE_PATH = self._handoff_path
         fd, self._path = tempfile.mkstemp(suffix=".db")
         os.close(fd)
         study_db.STUDY_DB = self._path
@@ -47,13 +53,11 @@ class SRSBase(unittest.TestCase):
         self.svc = srs.SRSService(study_db)
 
     def tearDown(self):
-        self._app_mod.HANDOFF_STATE_PATH = self._orig_handoff
         study_db.STUDY_DB = self._orig_db
-        for path in (self._path, self._handoff_path):
-            try:
-                os.remove(path)
-            except OSError:
-                pass
+        try:
+            os.remove(self._path)
+        except OSError:
+            pass
 
     def _deck(self):
         return self.svc.create_deck("Test Deck", now=NOW)
@@ -284,8 +288,6 @@ class ZoneDefaultTest(SRSBase):
         # has already run in setUp; the table that was actually created
         # must have been rebuilt, and a default-zone insert must land.
         self.assertFalse(db_location.is_live_db(study_db.STUDY_DB))
-        self.assertNotEqual(
-            self._app_mod.HANDOFF_STATE_PATH, self._orig_handoff)
         self.assertIn("'GREEN'", study_db.STUDY_SCHEMA)
         sql = study_db.db_query(
             "SELECT sql FROM sqlite_master WHERE type='table' "
