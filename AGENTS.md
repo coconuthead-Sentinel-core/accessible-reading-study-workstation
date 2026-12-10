@@ -26,3 +26,7 @@ Read this first; it is short on purpose.
 6. **New features** go through the `/sentinel-sprint` pipeline: pure
    kernel → headless tests green → UI wiring with visible feedback →
    real-screen verification → paperwork → mirror.
+7. **Delegated work.** Antigravity works in its own checkout on an
+   `antigravity/<assignment>` branch. Codex or Claude reviews the diff
+   and test evidence before the maintainer integrates it. Follow the
+   [assistant handoff workflow](docs/wiki/Assistant-Collaboration.md).

@@ -59,6 +59,10 @@ destroy; sync before you walk away.*
 
 ## 2. Branching policy
 
+Delegated changes follow the [assistant handoff workflow](Assistant-Collaboration.md).
+Antigravity's separate assignment checkout starts from the latest GitHub
+`main` and contributes through an assignment branch for review.
+
 | Change type | Policy |
 | --- | --- |
 | **Docs** (README, wiki, `docs/`) | May go **straight to `main`**. |

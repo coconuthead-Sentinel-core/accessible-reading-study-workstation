@@ -18,6 +18,7 @@ Start with [AGENTS.md](AGENTS.md) and the
 [engineering change and defect index](docs/wiki/Engineering-Index.md).
 The index links recent commits, rebuildable pseudocode, QA evidence, and
 recurrence counts for Codex, Claude, and other contributors.
+For delegated work, see the [assistant handoff workflow](docs/wiki/Assistant-Collaboration.md).
 Summary of the standing guardrails, set by the owner:
 
 1. **Strict Clinical Science 2026.** Nothing enters this repo without a

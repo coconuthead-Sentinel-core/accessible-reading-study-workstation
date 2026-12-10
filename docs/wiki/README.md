@@ -26,6 +26,7 @@ recent changes, rebuildable pseudocode, regressions, and verification.
 | Page | What it covers |
 | --- | --- |
 | [Engineering Change and Defect Index](Engineering-Index.md) | Recent commits, pseudocode, verification, and repeat-defect lookup |
+| [Assistant Collaboration](Assistant-Collaboration.md) | Assign a bounded task to Antigravity and review its branch with Codex or Claude |
 | [Architecture](Architecture.md) | Functional core / imperative shell; the God-Object reality; layering & threading model |
 | [Codebase Map](Codebase-Map.md) | File-by-file tour; the `BookReader` class anatomy; where each subsystem lives |
 | [Database Schema](Database-Schema.md) | SQLite schema reference and the atomic `transaction()` primitive |
