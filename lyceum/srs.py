@@ -84,8 +84,9 @@ class SRSStats:
 
 # QA-19: tiers renamed off colour words (see lyceum/zones.py).
 # Imported rather than retyped -- a second copy of a vocabulary is
-# the copy that drifts.
-from lyceum.zones import TIERS as _VALID_ZONES
+# the copy that drifts. The add_card default is the zones default for
+# the same reason: a tier literal here is how that rename missed one call.
+from lyceum.zones import DEFAULT as _DEFAULT_ZONE, TIERS as _VALID_ZONES
 _MIN_HISTORY_FOR_RETENTION = 20
 
 
@@ -172,7 +173,7 @@ class SRSService:
     def add_card(self, deck_id: int, front: str, back: str, *,
                  media_path: str | None = None,
                  source_kind: str = "manual", source_ref: str | None = None,
-                 zone: str = "GREEN", cognitive_load: int | None = None,
+                 zone: str = _DEFAULT_ZONE, cognitive_load: int | None = None,
                  tags: list[str] | None = None,
                  now: datetime | None = None) -> int:
         """Creates a new py-fsrs Card, serializes to fsrs_card_json,
