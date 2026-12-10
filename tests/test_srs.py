@@ -3,13 +3,19 @@
 
 Run from the repo root:   python -m unittest discover -s tests
 """
+import ast
+import inspect
 import json
 import os
+import re
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from lyceum import srs
+from lyceum import zones
+from lyceum.db import db_location
 from lyceum.db import study_db
 
 NOW = datetime(2026, 7, 7, 12, 0, 0, tzinfo=timezone.utc)
@@ -18,22 +24,36 @@ NOW = datetime(2026, 7, 7, 12, 0, 0, tzinfo=timezone.utc)
 @unittest.skipIf(not srs.SRS_AVAILABLE, "py-fsrs not installed")
 class SRSBase(unittest.TestCase):
     def setUp(self):
+        # Three redirects, all before the database is created. STUDY_DB
+        # alone is not isolation: init_study_db() also knows the legacy
+        # OneDrive file and the app knows HANDOFF_STATE_PATH.
+        import sentinel_personal_development as app_mod
+        self._app_mod = app_mod
+        self._orig_handoff = app_mod.HANDOFF_STATE_PATH
         self._orig_db = study_db.STUDY_DB
+        fd, self._handoff_path = tempfile.mkstemp(suffix=".handoff.json")
+        os.close(fd)
+        app_mod.HANDOFF_STATE_PATH = self._handoff_path
         fd, self._path = tempfile.mkstemp(suffix=".db")
         os.close(fd)
         study_db.STUDY_DB = self._path
-        con = study_db.connect()
-        con.executescript(study_db.STUDY_SCHEMA)
-        con.commit()
-        con.close()
+        # Not the live database, so the legacy-migration gate must not
+        # copy the OneDrive file into this temp path.
+        db_location.assert_not_live_db(study_db.STUDY_DB)
+        # Raw STUDY_SCHEMA still creates the pre-QA-19 check. The
+        # migration inside init_study_db() is what makes a fresh file
+        # accept a current tier. Applying the script alone does not.
+        study_db.init_study_db()
         self.svc = srs.SRSService(study_db)
 
     def tearDown(self):
+        self._app_mod.HANDOFF_STATE_PATH = self._orig_handoff
         study_db.STUDY_DB = self._orig_db
-        try:
-            os.remove(self._path)
-        except OSError:
-            pass
+        for path in (self._path, self._handoff_path):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
 
     def _deck(self):
         return self.svc.create_deck("Test Deck", now=NOW)
@@ -224,6 +244,75 @@ class ResyncTest(SRSBase):
         self.assertEqual(view.state, "new")
         self.assertEqual(view.due, NOW)
         self.assertEqual(self.svc.resync(), 0)   # second pass: nothing to fix
+
+
+class ZoneDefaultTest(SRSBase):
+    """QA-19 left add_card's default on the old vocabulary. The validator
+    already speaks the new one, so an omitted zone must follow zones.DEFAULT
+    and the module must not keep a tier literal of its own."""
+
+    def test_omitted_zone_is_a_member_of_tiers(self):
+        cid = self.svc.add_card(self._deck(), "front", "back", now=NOW)
+        self.assertIn(self.svc.get_card(cid).zone, zones.TIERS)
+
+    def test_default_is_the_zones_constant_not_a_literal(self):
+        default = inspect.signature(
+            srs.SRSService.add_card).parameters["zone"].default
+        self.assertEqual(default, zones.DEFAULT)
+        expr = _add_card_zone_default_expr()
+        self.assertNotIsInstance(expr, ast.Constant)
+        if isinstance(expr, ast.Name):
+            self.assertIn(expr.id, {"_DEFAULT_ZONE", "DEFAULT"})
+        elif isinstance(expr, ast.Attribute):
+            self.assertEqual(expr.attr, "DEFAULT")
+        else:
+            self.fail(f"zone default must reference zones.DEFAULT, got {ast.dump(expr)}")
+        cid = self.svc.add_card(self._deck(), "front", "back", now=NOW)
+        self.assertEqual(self.svc.get_card(cid).zone, zones.DEFAULT)
+
+    def test_explicit_tiers_still_validate(self):
+        deck = self._deck()
+        for tier in zones.TIERS:
+            with self.subTest(tier=tier):
+                cid = self.svc.add_card(deck, tier, "back", zone=tier, now=NOW)
+                self.assertEqual(self.svc.get_card(cid).zone, tier)
+        with self.assertRaises(ValueError):
+            self.svc.add_card(deck, "front", "back", zone="BLUE", now=NOW)
+
+    def test_fresh_database_accepts_the_default_zone(self):
+        # The schema text still declares the old check. init_study_db()
+        # has already run in setUp; the table that was actually created
+        # must have been rebuilt, and a default-zone insert must land.
+        self.assertFalse(db_location.is_live_db(study_db.STUDY_DB))
+        self.assertNotEqual(
+            self._app_mod.HANDOFF_STATE_PATH, self._orig_handoff)
+        self.assertIn("'GREEN'", study_db.STUDY_SCHEMA)
+        sql = study_db.db_query(
+            "SELECT sql FROM sqlite_master WHERE type='table' "
+            "AND name='memory_cards'")[0][0]
+        self.assertNotIn("'GREEN'", sql)
+        habits = study_db.db_query("SELECT COUNT(*) FROM habits")[0][0]
+        self.assertEqual(habits, 0)
+        cid = self.svc.add_card(self._deck(), "front", "back", now=NOW)
+        self.assertIn(self.svc.get_card(cid).zone, zones.TIERS)
+
+    def test_srs_module_has_no_tier_literals(self):
+        text = Path(srs.__file__).read_text(encoding="utf-8")
+        for word in ("GREEN", "YELLOW", "RED", "LIGHT", "MEDIUM", "HEAVY"):
+            with self.subTest(word=word):
+                self.assertIsNone(
+                    re.search(rf"\b{word}\b", text),
+                    f"{word} still appears in lyceum/srs.py")
+
+
+def _add_card_zone_default_expr():
+    tree = ast.parse(Path(srs.__file__).read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "add_card":
+            for arg, expr in zip(node.args.kwonlyargs, node.args.kw_defaults):
+                if arg.arg == "zone" and expr is not None:
+                    return expr
+    raise AssertionError("add_card has no zone default")
 
 
 class UnavailableTest(unittest.TestCase):
