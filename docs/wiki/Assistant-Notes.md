@@ -508,6 +508,9 @@ dashboards.
 - 2026-12-10 — The owner made the City Gates a ratings and snapshot
   screen. Colored gate labels identify each slider, and the rating summary
   describes the scores. See the [design amendment](Rebuild-Blueprint.md#12-the-front-door--guided-session-flow-proprietors-design-2026-07-26).
+- 2026-12-10 — The owner moved the purple **Goals** action into Session Start
+  navigation, immediately after **Wheel of Life**. Each Session Start view
+  opens its own all-areas worksheet.
 - (empty — Shannon or the assistant may append instructions here; the
   next README check executes them)
 

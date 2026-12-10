@@ -324,8 +324,9 @@ KNOWN TRAP (worked out here before code):
 
 **2026-12-10 design amendment.** The owner designated the City Gates as a
 ratings and snapshot screen. The July design below records the earlier flow.
-Each colored gate names a rating slider. The footer provides the separate
-Goals and session navigation.
+Each colored gate names a rating slider. The footer provides Save snapshot
+and Start session. The Session Start navigation puts Goals directly after
+Wheel of Life.
 
 ```text
 OPEN City Gates with the most recent ratings
@@ -336,10 +337,15 @@ WHEN a rating changes
 WHEN Save snapshot is pressed
     STORE the current ratings in a dated snapshot
     SHOW confirmation and refresh the trend on City Gates
+WHEN Goals is selected from another page
+    SHOW the Goals panel that belongs to this Session Start view
+    OPEN its blank worksheet with goals from every area
+WHEN Goals is selected while already open
+    KEEP the current worksheet and its draft
 ```
 
 Accept when all eight labels are passive, all eight scores round-trip through
-a saved snapshot, and the two footer navigation controls reach their rooms.
+a saved snapshot, and Goals opens from the navigation beside Wheel of Life.
 
 Universal-design guided flow: ONE entry, one job per screen, data walks
 forward, no re-entry. Anchored in W3C COGA guidance (one purpose per

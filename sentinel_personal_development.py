@@ -21,6 +21,7 @@ import re
 import shutil
 import sqlite3
 import sys
+from collections.abc import Callable
 
 from lyceum.db.study_db import (
     STUDY_DB,
@@ -14863,14 +14864,13 @@ class BookReader:
                          extent=180, style=tk.ARC, outline=V["hero"])
         ss_sky.bind("<Configure>", _draw_ss_sky)
 
-        # ---- Tabs: Start / Wheel of Life / Goals (the Ziglar Performance
-        # Planner pieces), each in its own panel. ------------------------
+        # ---- Session Start navigation and pages -----------------------
         tabbar = tk.Frame(parent, bg=BG_PANEL, padx=10)
         tabbar.pack(fill=tk.X, pady=(0, 8))
         content = tk.Frame(parent, bg=BG_DARK)
         content.pack(fill=tk.BOTH, expand=True)
-        ss_frames: dict = {}
-        ss_buttons: dict = {}
+        ss_frames = {key: tk.Frame(content, bg=BG_DARK)
+                     for key in ("start", "wheel", "goals")}
 
         # §12 Phase D: hooks the panels register after _show_ss exists —
         # the Start room refreshes its loaded-plan briefing every time
@@ -14894,30 +14894,24 @@ class BookReader:
                     ss_hooks["briefing"]()
                 except Exception:
                     pass
-            for k, b in ss_buttons.items():
-                if k == "wheel":
-                    b.configure(bg=self._WHEEL_TAB_COLOR, fg=_ink(self._WHEEL_TAB_COLOR))
-                else:
-                    b.configure(bg=ACCENT_SLATE if k == key else BG_INPUT,
-                                fg=_ink(ACCENT_SLATE) if k == key else FG_TEXT)
 
-        # The Wheel is the front door. Its footer provides the separate
-        # Goals and Start actions. Saving a new goal can open the Matrix.
-        for key, label in (("start", "🎯 Start"),
-                           ("wheel", "☸ Wheel of Life"),
-                           ("goals", "🎯 Goals")):
-            b = tk.Button(tabbar, text=label,
-                          command=lambda k=key: _show_ss(k),
-                          font=("Segoe UI", 10, "bold"), bg=BG_INPUT, fg=FG_TEXT,
-                          activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
-                          relief=tk.FLAT, padx=10, pady=6, cursor="hand2",
-                          borderwidth=0)
-            if key == "wheel":
-                b.configure(bg=self._WHEEL_TAB_COLOR, fg=_ink(self._WHEEL_TAB_COLOR),
-                            activebackground=self._WHEEL_TAB_COLOR)
-                b.pack(side=tk.LEFT, padx=(0, 3))
-            ss_buttons[key] = b
-            ss_frames[key] = tk.Frame(content, bg=BG_DARK)
+        def _show_goals():
+            if ss_frames["goals"].winfo_manager() == "pack":
+                return  # Re-selecting the open page keeps the current worksheet.
+            _show_ss("goals")
+            enter_goals_room()
+
+        wheel_color = self._WHEEL_TAB_COLOR
+        tk.Button(tabbar, text="☸ Wheel of Life", command=lambda: _show_ss("wheel"),
+                  font=("Segoe UI", 10, "bold"), bg=wheel_color, fg=_ink(wheel_color),
+                  activebackground=wheel_color, activeforeground=_ink(wheel_color),
+                  relief=tk.FLAT, padx=10, pady=6, cursor="hand2",
+                  borderwidth=0).pack(side=tk.LEFT, padx=(0, 3))
+        tk.Button(tabbar, text="🎯 Goals", command=_show_goals,
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_PURPLE, fg=_ink(ACCENT_PURPLE),
+                  activebackground=ACCENT_PURPLE, activeforeground=_ink(ACCENT_PURPLE),
+                  relief=tk.FLAT, padx=10, pady=6, cursor="hand2",
+                  borderwidth=0).pack(side=tk.LEFT, padx=(0, 3))
 
         # F4 (owner's design 2026-07-26): the house's other two doors sit
         # beside the front door — 📊 Track (garage) and 📓 Study (back),
@@ -15211,9 +15205,8 @@ class BookReader:
 
         # Open on the Wheel for ratings and snapshots.
         self._build_wheel_panel(ss_frames["wheel"],
-                                goto_goals=lambda: _show_ss("goals"),
                                 goto_start=lambda: _show_ss("start"))
-        self._build_goals_panel(ss_frames["goals"])
+        enter_goals_room = self._build_goals_panel(ss_frames["goals"])
         _show_ss("wheel")
 
         if not inline:
@@ -26646,8 +26639,7 @@ class BookReader:
                 return k
         return self._WHEEL_AREAS[0][0]
 
-    def _build_wheel_panel(self, parent: tk.Frame, goto_goals=None,
-                           goto_start=None) -> None:
+    def _build_wheel_panel(self, parent: tk.Frame, goto_start=None) -> None:
         """Rate eight areas and save dated snapshots in the Session Start panel."""
         # Prefill from the most recent snapshot, if any.
         cols = ",".join(k for k, _ in self._WHEEL_AREAS)
@@ -27329,27 +27321,7 @@ class BookReader:
                   font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=12, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(12, 0))
-        def _all_areas_goals():
-            # Enter through the Goals hook so a previous edit is cleared.
-            if goto_goals is not None:
-                goto_goals()
-            enter = getattr(self, "_zz_enter_goals_room", None)
-            if enter is None:
-                _qlog("goals-enter: DECLINED — room not built (weak-areas)")
-                self.set_status("The Goals room is not built yet — "
-                                "details in qa_debug.log.")
-                return
-            enter(None)
-        if goto_goals is not None:
-            tk.Button(foot, text="🎯 Set goals on weak areas",
-                      command=_all_areas_goals,
-                      font=("Segoe UI", 10, "bold"), bg=ACCENT_PURPLE,
-                      fg=_ink(ACCENT_PURPLE), activebackground=ACCENT_PURPLE,
-                      relief=tk.FLAT, padx=12, pady=4, cursor="hand2",
-                      borderwidth=0).pack(side=tk.RIGHT)
-        # F3 Phase A (Blueprint §12): the flow ENDS at Start — with the
-        # tab bar reduced to the front door, this is the Start room's
-        # doorway ("then you click start and begin your session").
+
         if goto_start is not None:
             tk.Button(foot, text="▶ Start session",
                       command=goto_start,
@@ -27359,7 +27331,7 @@ class BookReader:
                       borderwidth=0).pack(side=tk.RIGHT, padx=(0, 8))
 
 
-    def _build_goals_panel(self, parent: tk.Frame) -> None:
+    def _build_goals_panel(self, parent: tk.Frame) -> Callable[[], None]:
         """Ziglar's goal-setting worksheet, with a tie-in that drops a goal's
         next action step straight onto a day in the planner calendar. Builds
         into `parent` so it can live as its own panel in the Session window."""
@@ -28072,33 +28044,20 @@ class BookReader:
             lb.selection_clear(0, tk.END)
             title_e.focus_set()
 
-        # Registered on self because the Wheel footer is built before Goals.
-        def _enter_goals_room(area=None):
-            """ALGORITHM EnterGoalsRoom — the ONE door into this room.
-
-            Every button that shows the Goals panel comes through here, so
-            the room is always entered in a DEFINED state: no goal id in the
-            form, the badge naming `area`, and the list filtered to it.
-            `area` is a key from lyceum.goals.AREA_KEYS, or None for every
-            area. Before this existed, two doors reached the panel by
-            different routes and one handed over a stale form, so a new
-            goal typed after walking through it UPDATEd an old one.
-            """
+        def _enter_goals_room():
+            """Open this worksheet in create mode and list goals from every area."""
             try:
                 _clear_form()
-                state["view_area"] = area
-                if area is not None:
-                    area_var.set(self._zz_area_label(area))
+                state["view_area"] = None
                 _refresh_list()
                 title_e.focus_set()
-                _qlog(f"goals-enter: area={area!r} rows={len(records)} "
+                _qlog(f"goals-enter: area=None rows={len(records)} "
                       f"form=cleared badge={area_var.get()!r}")
             except tk.TclError as e:
                 # Law 3: a decline speaks. This used to be a bare `pass`.
                 _qlog(f"goals-enter: DECLINED — {e!r}")
                 self.set_status("The Goals room did not open — details in "
                                 "qa_debug.log. Say the word and I'll look.")
-        self._zz_enter_goals_room = _enter_goals_room
 
         def _save_goal():
             gtitle = _title_text()
@@ -28293,6 +28252,7 @@ class BookReader:
 
         _refresh_list()
         _clear_form()
+        return _enter_goals_room
 
     # ---- Idea Warehouse (Ziglar master list) ---------------------------
     # ABCDE priorities: A=must-do (serious consequences) … E=eliminate.

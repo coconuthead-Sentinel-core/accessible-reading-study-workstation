@@ -781,6 +781,7 @@ tests have been shown to fail on purpose.
 ## 2026-12-10 — City Gates ratings
 
 The City Gates screen now pairs each static area label with its rating
-slider and directs users to **Save snapshot**. The footer carries the
-separate Goals and session navigation.
+slider and directs users to **Save snapshot**. **Goals** sits beside **Wheel
+of Life** in the Session Start navigation and opens the worksheet for all
+areas.
 

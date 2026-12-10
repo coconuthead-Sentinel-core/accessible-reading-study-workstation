@@ -1,15 +1,5 @@
-"""Static gates for the ONE door into the Goals room.
+"""Checks for Goals navigation and the worksheet entry contract."""
 
-Baseline: docs/SCOPE_GOALS_AREA_FILTER.md (BASELINED 2026-11-28), §1 items
-2, 3 and 4. Blueprint: ALGORITHM EnterGoalsRoom / ALGORITHM WireTheDoors.
-
-These replace `test_wheel_buttons_wired_to_goals_prefill`, which matched the
-string `_zz_prefill_goal_area` in the source and never executed a line. It
-was green the whole time two doors reached the panel by different routes and
-one of them handed over a stale form (Law 5: the gate is the deliverable).
-
-Run from the repo root:   python -m unittest discover -s tests
-"""
 import ast
 import os
 import unittest
@@ -45,57 +35,36 @@ def _attrs(node):
 
 
 class OneDoorTest(unittest.TestCase):
-    def test_the_goals_panel_registers_the_one_door(self):
-        goals_panel = _func("_build_goals_panel")
-        registered = any(
-            isinstance(n, ast.Assign)
-            and any(isinstance(t, ast.Attribute)
-                    and t.attr == "_zz_enter_goals_room" for t in n.targets)
-            for n in ast.walk(goals_panel))
-        self.assertTrue(registered,
-                        "_build_goals_panel no longer registers the single "
-                        "entry point _zz_enter_goals_room")
+    def test_goals_follows_wheel_of_life_in_navigation(self):
+        session = _func("_build_session_start_panel")
+        texts = []
+        for call in sorted((n for n in ast.walk(session) if isinstance(n, ast.Call)),
+                           key=lambda node: (node.lineno, node.col_offset)):
+            if (isinstance(call.func, ast.Attribute) and call.func.attr == "Button"
+                    and call.args and isinstance(call.args[0], ast.Name)
+                    and call.args[0].id == "tabbar"):
+                texts.extend(kw.value.value for kw in call.keywords
+                             if kw.arg == "text" and isinstance(kw.value, ast.Constant))
+        self.assertEqual(texts[:2], ["☸ Wheel of Life", "🎯 Goals"])
 
-    def test_the_goals_footer_uses_the_registered_entrypoint(self):
-        footer = _func("_all_areas_goals")
-        self.assertIn("_zz_enter_goals_room", _strings(footer) | _attrs(footer),
-                      "the Goals footer must use the registered entry point")
+    def test_goals_navigation_uses_the_callback_from_its_own_worksheet(self):
+        panel = _func("_build_goals_panel")
+        self.assertTrue(any(isinstance(node, ast.Return)
+                            and isinstance(node.value, ast.Name)
+                            and node.value.id == "_enter_goals_room"
+                            for node in panel.body))
+        self.assertNotIn("_zz_enter_goals_room", _attrs(panel))
+        self.assertIn("enter_goals_room()", ast.unparse(_func("_show_goals")))
 
-    def test_the_old_prefill_hook_is_gone(self):
-        with open(_APP, encoding="utf-8") as f:
-            src = f.read()
-        self.assertNotIn("_zz_prefill_goal_area", src,
-                         "the replaced prefill hook is back — two names for "
-                         "one door is how the second door drifted")
-
-    def test_no_button_is_wired_straight_to_the_screen_switch(self):
-        """The weak-areas button used to be `command=goto_goals`, which
-        showed the panel without clearing it — you landed on the previous
-        goal, still carrying its row id, and Save then UPDATEd it."""
+    def test_snapshot_footer_does_not_offer_a_goals_button(self):
         wheel = _func("_build_wheel_panel")
-        for node in ast.walk(wheel):
-            if not isinstance(node, ast.Call):
-                continue
-            for kw in node.keywords:
-                if kw.arg == "command" and isinstance(kw.value, ast.Name) \
-                        and kw.value.id == "goto_goals":
-                    self.fail("a button is wired straight to goto_goals — "
-                              "every door must go through EnterGoalsRoom")
+        self.assertNotIn("goto_goals", {arg.arg for arg in wheel.args.args})
+        self.assertNotIn("🎯 Set goals on weak areas", _strings(wheel))
 
-
-class SpeaksWhenItDeclinesTest(unittest.TestCase):
-    """Law 3: a handler that declines to act must breadcrumb AND tell."""
-
-    def test_the_goals_path_breadcrumbs(self):
-        for fn in ("_build_wheel_panel", "_build_goals_panel"):
-            said = [s for s in _strings(_func(fn)) if "goals-enter" in s]
-            self.assertTrue(said, "%s writes no goals-enter breadcrumb" % fn)
-
-    def test_every_decline_says_so_on_screen(self):
-        for fn in ("_build_wheel_panel", "_build_goals_panel"):
-            node = _func(fn)
-            self.assertIn("set_status", _attrs(node),
-                          "%s declines without telling the owner" % fn)
+    def test_goals_entry_reports_declines(self):
+        entry = _func("_enter_goals_room")
+        self.assertTrue(any("goals-enter: DECLINED" in s for s in _strings(entry)))
+        self.assertIn("set_status", _attrs(entry))
 
 
 class ListboxSelectionTest(unittest.TestCase):

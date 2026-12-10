@@ -11,6 +11,8 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **Goals navigation.** The purple **Goals** button now follows **Wheel of
+  Life** in the Session Start navigation and opens the worksheet for all areas.
 - **City Gates ratings and snapshots.** The eight gate names are static,
   colored labels sized to fit their full text. Adjust the sliders, then
   select **Save snapshot** to record the ratings on the same screen.
