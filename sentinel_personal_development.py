@@ -28376,18 +28376,96 @@ class BookReader:
                 # GATE-32 P2 / Law 3: this cleared the form and returned
                 # without a word, so a red destructive button produced an
                 # ambiguous result and was reasonably reported as broken.
+                # D-03: this exit SPOKE to the owner (GATE-32 P2) but wrote
+                # nothing to the log, so the shop could not see it had
+                # happened. Exit 1 of five.
+                _qlog("goal-delete: refused, nothing selected")
                 _clear_form()
                 self.set_status(
                     "No saved goal was selected — cleared the form instead. "
                     "Pick a goal from the list to delete it.")
                 return
-            if not messagebox.askyesno("Delete goal", "Delete this goal?"):
-                return
+            # D-03 (2026-12-10): everything from here down used to be
+            # three lines -- a confirm that named nothing, the DELETE, and
+            # a clear. No breadcrumb anywhere. The foreman once measured
+            # `goals` at zero rows with 48 surviving `goal_checkins`, could
+            # not account for it, invoked the data-loss stop, and spent 40
+            # minutes on it. Law 1 cannot read instrumentation that was
+            # never written.
+            #
+            # The ordering below IS the fix: read the row and count its
+            # dependents BEFORE destroying it. You cannot breadcrumb what
+            # you have already deleted.
+            #
+            # Law 11 -- a guard that names one path must name every path to
+            # the same data -- applies to the DEPENDENTS, and an audit
+            # caught the first draft of this fix naming the wrong one:
+            #   goal_checkins  is ON DELETE CASCADE (study_db.py:755) with
+            #                  PRAGMA foreign_keys = ON (:1371), so these
+            #                  rows are DESTROYED with the goal. That
+            #                  cascade is GATE-07: without it a new goal
+            #                  inherited a dead goal's history.
+            #   planner_tasks  has goal_id with NO foreign key (:252), so
+            #                  these rows SURVIVE and still store the dead
+            #                  id. They are tasks he may still mean to do,
+            #                  they cannot re-attach to a later goal
+            #                  (goals.id is AUTOINCREMENT, :298), and
+            #                  nothing joins goals to draw them. So they
+            #                  are NAMED here, not deleted.
+            gid = state["id"]
             try:
-                self._db_exec("DELETE FROM goals WHERE id=?", (state["id"],))
+                _row = self._db_query(
+                    "SELECT title, life_area FROM goals WHERE id=?", (gid,))
+                if not _row:
+                    # Exit 2. Without this the handler reports a commit for
+                    # a goal that was already gone.
+                    _qlog(f"goal-delete: refused, id={gid} not in the table")
+                    self.set_status(
+                        "That goal is already gone — refreshing the list.")
+                    _clear_form()
+                    _refresh_list()
+                    return
+                _gtitle = _row[0][0] or "(untitled)"
+                _garea = _row[0][1] or "?"
+                _doomed = self._db_query(
+                    "SELECT COUNT(*) FROM goal_checkins WHERE goal_id=?",
+                    (gid,))[0][0]
+                _stranded = self._db_query(
+                    "SELECT COUNT(*) FROM planner_tasks WHERE goal_id=?",
+                    (gid,))[0][0]
             except Exception as e:
+                # The read and the counts live INSIDE this try on purpose:
+                # a raise here is the FAILED exit, not a sixth silent one.
+                _qlog(f"goal-delete: FAILED reading id={gid} — {e!r}")
                 messagebox.showerror("Could not delete", str(e))
                 return
+
+            # The confirm names the goal and states BOTH dependents in the
+            # same words the breadcrumb uses. An earlier draft said the
+            # planner rows would "no longer point at it" -- the soft form of
+            # a false reassurance. They remain AND they still store the id.
+            if not messagebox.askyesno(
+                    "Delete goal",
+                    f"Delete “{_gtitle}” ({_garea})?\n\n"
+                    f"{_doomed} check-in(s) will be deleted with it.\n"
+                    f"{_stranded} planner task(s) will remain and will "
+                    f"still store this goal's id."):
+                _qlog(f"goal-delete: declined by owner id={gid} "
+                      f"title={_gtitle!r}")
+                return
+            try:
+                self._db_exec("DELETE FROM goals WHERE id=?", (gid,))
+            except Exception as e:
+                _qlog(f"goal-delete: FAILED id={gid} title={_gtitle!r} — {e!r}")
+                messagebox.showerror("Could not delete", str(e))
+                return
+            _qlog(f"goal-delete: committed id={gid} title={_gtitle!r} "
+                  f"area={_garea!r} checkins_cascaded={_doomed} "
+                  f"planner_rows_stranded={_stranded}")
+            self.set_status(
+                f"🗑 Deleted “{_gtitle}” — {_doomed} check-in(s) went with "
+                f"it; {_stranded} planner task(s) remain and still store "
+                f"its id.")
             _clear_form()
             _refresh_list()
 

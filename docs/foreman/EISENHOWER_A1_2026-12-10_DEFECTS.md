@@ -137,3 +137,58 @@ here; **S-04 is the gate that would stop the next one.**
 **12 open defects** (D-01..D-12) · **8 scheduled items** (S-01..S-08) ·
 **7 non-defects.** Four of the twelve are data-loss or data-wrong class,
 and all four are in DO NOW.
+
+---
+
+## D-14 — NEW TICKET, filed 2026-12-10. The second delete door.
+
+**Found by the maintainer** while applying the reviewer's own rule —
+*re-read line numbers after your own commit.* Grepping the delete confirm
+at HEAD returned **two** hits, not one.
+
+| Door | Line | Table |
+| --- | --- | --- |
+| `_delete_goal` | `:28384` | `goals` — **D-03, fixed** |
+| `_delete` (V2MOM panel) | `:10455` | `v2mom_goals` — **this ticket** |
+
+Three defects on the second door, verified at `32aca55`:
+
+```python
+def _delete():                              # :10451
+    gid = self._v2mom_current_id
+    if gid is None:
+        return                              # bare silent return
+    if not messagebox.askyesno("Delete goal", "Delete this goal?"):
+        return                              # names nothing
+    self._v2mom_delete(gid)
+    _new(); _refresh_list()
+
+def _v2mom_delete(self, gid):               # :10280
+    try:
+        self._db_exec("DELETE FROM v2mom_goals WHERE id=?", (gid,))
+    except Exception:
+        pass                                # destructive failure SWALLOWED
+```
+
+1. **`if gid is None: return`** — a bare silent return. **The exact
+   pattern GATE-32 P2 fixed on the other delete door**, and the pattern
+   Law 3 exists for.
+2. **No breadcrumb on commit** — D-03's class, unfixed here.
+3. **`except Exception: pass` around a `DELETE`.** **A failed delete
+   reports as success.** The caller then runs `_new()` and
+   `_refresh_list()` regardless, so the form clears, the row **comes back
+   in the list**, and there is no error, no log line and no status
+   message. The owner sees a delete that did nothing and has no way to
+   find out why.
+
+**Ordered within the ticket:** the swallowed `DELETE` goes first, ahead of
+the missing breadcrumb, **because it reports success.**
+
+**Scope ruling (independent review, WO-008):** its own ticket, and it does
+**not** jump ahead of D-03. Different table, different panel, no cascade
+and no planner residue — folding it into D-03 would make one reviewable
+fix into two unreviewable ones.
+
+**Law 11, sixth instance on 2026-12-10.** The shop was one commit away
+from adding breadcrumbs to one destructive door while a second one
+swallowed its own failures.
