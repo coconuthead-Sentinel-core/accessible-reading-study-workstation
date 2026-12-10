@@ -1,222 +1,193 @@
-# Pseudocode BEFORE code — D-01 and D-02, SECOND DRAFT
+# Pseudocode BEFORE code — D-01, D-02, D-13 — THIRD DRAFT
 
 **Shop:** Sentinel's Forge · **Item:** Sentinel Personal Development
-**Register:** `docs/foreman/EISENHOWER_A1_2026-12-10_DEFECTS.md`
-**Supersedes:** the first draft of this file, commit `179a07a`
-**Status:** DESIGN. No code written. Awaiting a second independent audit.
+**Supersedes:** draft 1 (`179a07a`) and draft 2 (`7708381`)
+**Status:** DESIGN. No code written.
 
-> **Why there is a second draft.** The first draft was reviewed the same
-> day (WO-004) and did not survive. Its line numbers had been copied out
-> of punch #21 and never re-read; they pointed at a commentary save and a
-> notes title entry. Its D-02 fix targeted a `date.today()` hardcode that
-> `carry_day()` had already replaced. Its D-01 fix targeted a trigger
-> that is not the one that clears the form.
+> **Two drafts were audited and both were rejected.** Draft 1's line
+> numbers were copied from a stale note. Draft 2 was audited at
+> `7708381` (WO-005) and its two central mechanisms — the dirty-check
+> prompt and the shared date resolver — were both shown to make the app
+> **worse**. Every finding below was verified by the maintainer against
+> this checkout before being accepted.
 >
-> **This draft was written with the functions open.** Every line number
-> below was read in `sentinel_personal_development.py` at commit
-> `0db1c00`, not transcribed from a note. Where the reviewer's reading
-> and mine differ, both are stated.
+> **This draft is much shorter than draft 2.** That is the result, not a
+> compromise. The reviewer's answer to "is a prompt even the right
+> instrument?" was no, and he was right.
 
 ---
 
-## D-02 — RESHAPED. Two doors to one table, reading different fields.
+## Why draft 2 had to be thrown away
 
-The first draft called this "a date accepted then ignored" and blamed a
-hardcoded `today`. Both wrong. Here is what the code actually does.
+**1. It would have broken the Goals room on every entry.**
+`title_e` is a **`tk.Text`** (`:27594`, `height=3`, `wrap=WORD`), not an
+Entry. Draft 2's `CURRENT()` dispatched the title to its Entry branch,
+which calls `.get()` with no index — a **`TclError`** on a Text. And
+because draft 2 placed the prompt *inside* `_enter_goals_room`'s existing
+`except tk.TclError`, that error would have been swallowed and reported
+as **"The Goals room did not open"** — every single time the owner opened
+the page. A fix that bricks the room it protects.
 
-| Path | Reads | Honours the calendar field? |
-| --- | --- | --- |
-| **`_add_to_calendar`** — the ➕ button, `:27963` | `day_e`, then falls back to `target_e`, then to today **with a `_substituted` flag so the substitution speaks** | **YES.** This path is correct and already carries its GATE-09/10/32 fixes. |
-| **`_save_goal`** flow-carry, `:28267` | `target_e` **only**, via `carry_day()` | **NO. It never reads `day_e`.** Verified: zero references in the whole function. |
+**2. Its resolver would have regressed a working behaviour.**
+`day_e` is **prefilled with today** at `:27937`. Draft 2's resolver
+returned at step 2 as soon as `day_e` held a real date — so the prefill
+always won and step 4, `carry_day`'s future-target rule, became
+**unreachable**. A goal targeted for next June would have filed its step
+on today, and the status would have said *"the date you set"* about a
+date **the form** set. Draft 2 claimed to preserve `carry_day`'s rule
+"exactly" and in fact deleted it.
 
-**So the defect is not a wrong date. It is two handlers writing to
-`planner_tasks` from different inputs.** Type a date in the calendar
-field and press ➕ and it is honoured. Type the same date and press
-**Save** and it is discarded. The owner cannot see which door he used.
+The flag that distinguishes the two already exists: **`day_e._user_typed`**,
+set on `<KeyRelease>` at `:27957`. Draft 2 never consulted it.
 
-**This is Law 11, exactly** — *a guard that names one path must name every
-path to the same data.* The same law the study-DB isolation work earned.
-It did not occur to me to apply it here, and that is the actual lesson of
-this review.
+**3. Its own prose contradicted its own table** — "twelve controls" above
+a table listing thirteen.
 
-```text
-ALGORITHM Resolve-The-Planner-Day             // ONE function, BOTH doors
-INPUT:  day_field   (the calendar entry, may be empty)
-        target_date (the goal's target date, may be empty)
-        today
-OUTPUT: the day a planner row lands on, AND why
-1   typed <- normalise(day_field)
-2   IF typed is a real date
-2.1     RETURN (typed, reason = "the date you set")
-3   target <- normalise(target_date)
-4   IF target is a real date AND target is AFTER today
-4.1     RETURN (target, reason = "the goal's target date")
-4.2     // this is carry_day's existing rule, preserved exactly.
-5   IF day_field was non-empty but unparseable
-5.1     RETURN (nothing, reason = explain(day_field))   // caller refuses
-6   RETURN (today, reason = "no date given, so today", substituted = TRUE)
+**4. `Cancel` was impossible.** `_show_goals` calls `_show_ss("goals")`
+at `:14986` *before* `enter_goals_room()` at `:14987`. The page is
+already showing; there is nothing to cancel back to.
 
-ASSERT both _add_to_calendar AND the _save_goal flow-carry call THIS.
-ASSERT a fix that corrects only _save_goal leaves two doors that merely
-ASSERT agree today, and will drift again the next time one is edited.
-```
+---
 
-**The second half of the defect, which the reviewer found and I had
-missed entirely.** The status text at `:28320` and `:28326` says
-**"today's Planner"** unconditionally:
+## D-01 — THE FIX IS ONE DELETED LINE
+
+The reviewer's A3 answer, verified three ways:
+
+| Check | Result |
+| --- | --- |
+| Does any test require the clear? | **No.** `tests/test_goals_one_door.py` requires only the `goals-enter: DECLINED` breadcrumb and `set_status`. |
+| Do other callers keep their clear? | **Yes.** `_clear_form()` is called at `:28173` (this one), **`:28346`**, **`:28358`**, **`:28377`**. Removing `:28173` leaves New, Delete and the panel build untouched. |
+| Is re-selection already safe? | **Yes.** `_show_goals` (`:14983`) returns early when the page is packed — "Re-selecting the open page keeps the current worksheet." |
 
 ```text
-    "⚔ Carried → Do Now + today's Planner: ..."
+ALGORITHM Enter-The-Goals-Room                        // the whole fix
+1   REMOVE the _clear_form() call at :28173.
+2   LEAVE state["id"] exactly as it is.
+2.1     // CRITICAL. Nulling the id without clearing the widgets is how a
+2.2     // later Save INSERTs a second copy of what is on screen. Leaving
+2.3     // it alone keeps Save an UPDATE, which is what the owner means.
+3   KEEP state["view_area"] <- None and KEEP _refresh_list()
+3.1     // entry is specified to list goals from every area.
+4   KEEP the breadcrumb, but it must stop claiming form=cleared.
+5   KEEP the existing try/except TclError guard untouched.
+
+ASSERT no prompt. No dirty check. No snapshot protocol. No
+ASSERT Keep/Discard/Cancel. "New" remains the blank-form control, and it
+ASSERT already calls _clear_form itself.
 ```
 
-`carry_day` can legitimately return a future date — so **the app already
-files the row correctly and then tells the owner the wrong thing.** A
-Law 3 violation on the reporting side rather than the writing side.
+**Why this is better than draft 2 and not merely smaller.** The owner
+crosses this path constantly — **67** `goals-enter` events in the log. A
+prompt there is a dialog he did not earn on every entry; one false
+positive and he learns to dismiss it by reflex, at which point it is
+decoration that costs attention. Deleting the clear removes the harm
+without adding a decision.
+
+**Gates owed:**
+1. Populate the form, enter the room, assert **every one of the thirteen
+   controls still holds its value**. Thirteen assertions — one passing
+   does not mean thirteen are wired.
+2. Assert `state["id"]` survives entry, so Save stays an UPDATE.
+3. Assert New still produces a blank form.
+4. Verify by reintroducing: put `_clear_form()` back, confirm gate 1 reds.
+5. **The real-screen walk is still owed.** The owner's UAT is the result.
+
+---
+
+## D-02 — `_user_typed` FIRST. No shared resolver yet.
+
+The two-door reading was right. **The unification was wrong**, because
+unifying on "whatever `day_e` holds" treats the app's own prefill as the
+owner's choice.
+
+```text
+ALGORITHM Resolve-The-Planner-Day
+INPUT:  day_e (and its _user_typed flag), target_date, today
+1   IF _user_typed is set AND normalise(day_e) is a real date
+1.1     RETURN (that date, reason = "the date you set")
+1.2     // ONLY a typed date outranks the target. The prefill never does.
+2   RETURN (carry_day(normalise(target_date), today), reason = ...)
+2.1     // carry_day's rule, now genuinely preserved: the target when it
+2.2     // is after today, otherwise today.
+3   IF day_e was typed but unparseable -> refuse and explain (as :27985 does)
+
+ASSERT the prefill at :27937 must NOT be able to reach step 1.
+ASSERT that was draft 2's defect, and it is the one line to get right.
+```
+
+**The status strings lie about two things, not one.** Confirmed: the
+words *"today's Planner"* are at **`:28321`** and **`:28326`** (the
+`set_status(` calls are `:28320` / `:28325`), both inside `if was_new:`,
+neither reading the inserted date. And `quadrant_for`
+(`lyceum/flow_carry.py:155`) returns **`SCHEDULE`** for a future target
+while the same string says **"Do Now"**.
 
 ```text
 ALGORITHM Report-Where-It-Landed
-INPUT:  day, reason, substituted
-1   IF day is today
-1.1     say "today's Planner"
-2   ELSE
-2.1     say "the Planner for <day>"               // name the actual date
-3   IF substituted
-3.1     ALSO say that no date was given and today was used
-3.2     // the substitution already speaks in _add_to_calendar. The save
-3.3     // path must speak too, or the two doors differ in honesty as
-3.4     // well as in behaviour.
+1   name the DAY that was actually inserted, not "today"
+2   name the QUADRANT that was actually written, not "Do Now"
+3   if today was substituted, say so  // the button already does, :27982
 ```
 
-**Gates owed (two, not one):**
-1. Set the calendar field to a fixed non-today date, press **Save**,
-   assert the planner row's `day` equals it. *This gate fails today.*
-2. Assert the status string names the row's real date. Verify by
-   reintroducing: hardcode "today's" and confirm the gate goes red.
+**Do not share one resolver across all six insert sites.** Verified: the
+other four `_planner_insert_task` callers — bills `:9032`, planner add
+`:26584`, master-task `:28570`, appointments `:28791` — each carry their
+own date and have no business reading `day_e`.
 
-**A fixed literal date, never `today + 1`** — a relative date passes at
-midnight for the wrong reason.
+**Gates owed:** (a) typed non-today date + Save → planner row matches,
+using a **fixed literal**, never `today + 1`; (b) prefill left alone +
+future target → row lands on the **target**, proving `carry_day` survived;
+(c) status names the real day *and* the real quadrant.
 
 ---
 
-## D-01 — CONFIRMED, more frequent than filed, and my trigger was wrong.
+## D-13 — NEW. Found by the reviewer; neither of us had recorded it.
 
-The first draft designed around a gate-to-gate switch. That is not the
-path. Read `:14983`:
+**The duplicate guard the button earned does not protect Save.**
 
-```text
-    def _show_goals():
-        if ss_frames["goals"].winfo_manager() == "pack":
-            return  # Re-selecting the open page keeps the current worksheet.
-        _show_ss("goals")
-        enter_goals_room()
-```
+| Path | Passes `goal_id`? | Deduped by |
+| --- | --- | --- |
+| `_add_to_calendar` `:28004` | **Yes** — `goal_id=state["id"]`, the GATE-30 G3 fix: *"file it under the GOAL, not under the text."* | goal identity + day (`:26544`) |
+| `_save_goal` carry `:28307` | **No** | **title text** (`:26550`, the `elif`) |
 
-**Re-selecting the open page is already safe.** The loss happens on
-*re-entry*: `_enter_goals_room` (`:28170`) calls `_clear_form` (`:28153`)
-unconditionally, so leaving the Goals page for any other page and coming
-back wipes the worksheet.
-
-**The log settles it: 67 `goals-enter` events, every one `form=cleared`.**
-Not a gate-switch defect — **an every-entry defect.**
-
-`_clear_form` resets **twelve** controls, which is the other thing the
-first draft got wrong by writing "each field … current text":
-
-| Kind | Controls |
-| --- | --- |
-| Text widgets (5) | `why_t` `obstacles_t` `skills_t` `people_t` `action_t` |
-| Entry (2) | title (via `_set_title`) · `target_e` |
-| Menus (2) | `area_var` → first area · `status_var` → `"active"` |
-| Scales (4) | `progress_s`→0 · `baseline_s`→1 · `target_s`→10 · `now_s`→1 |
-
-A design that only compares the five Texts loses a changed date, a
-changed life area, a changed status and four changed scales **silently** —
-the same defect, narrowed. The reviewer is right to call that out.
+The composed title changes when the action field changes. So **pressing
+➕ and then Save can write two planner rows for one goal on one day** —
+and GATE-30 G3, which exists precisely to stop that, never fires on the
+Save path.
 
 ```text
-ALGORITHM Enter-The-Goals-Room               // replaces the bare _clear_form
-1   IF a worksheet is on screen AND IS-DIRTY(it)
-1.1     ASK: "Keep your unsaved worksheet, or start a fresh one?"
-1.2     CASE
-1.2.1       Keep    -> leave the form exactly as it is, refresh the list
-1.2.1.1                only, and RETURN
-1.2.2       Discard -> BREADCRUMB every field that had content, then clear
-1.2.3       Cancel  -> RETURN without entering
-2   _clear_form() as today
-3   BREADCRUMB "goals-enter: form=cleared" as today
-4   // note: state["view_area"] is None here, so there is NO destination
-5   // gate name to put in the prompt. The first draft's wording
-6   // ("open <Mental>?") cannot be produced on this path. Word the
-7   // question about the WORKSHEET, not about a destination.
-
-SUBROUTINE IS-DIRTY(worksheet)
-S1  FOR each of the TWELVE controls above
-S1.1    IF CURRENT(control) != BASELINE(control)
-S1.1.1      RETURN true
-S2  RETURN false
-
-SUBROUTINE CURRENT(control)                  // normalise ONCE, here
-C1  IF control is a Text   -> control.get("1.0", END).strip()
-C1.1    // .strip() is NOT cosmetic. Text.get always returns a trailing
-C1.2    // newline and _save_goal stores .strip()ed values. Comparing a
-C1.3    // raw widget read against a stored baseline reports a freshly
-C1.4    // LOADED form as dirty, and the prompt then fires on every exit.
-C1.5    // This is the failure the reviewer predicted; it is avoided by
-C1.6    // normalising in ONE place that both sides call.
-C2  IF control is an Entry -> control.get().strip()
-C3  IF control is a Var    -> control.get()
-C4  IF control is a Scale  -> control.get()
-
-PROCEDURE SNAPSHOT-BASELINE()
-P1  baseline <- { control: CURRENT(control) for all twelve }
-P2  CALL THIS at the END of _clear_form, at the END of _load, and at the
-P3  END of a successful _save_goal.
-P4  // miss the save and the second exit after saving prompts about
-P5  // nothing. Miss the clear and a blank form reads as dirty.
-P6  // Snapshot through CURRENT so both sides are normalised identically.
+ALGORITHM Close-The-Second-Door
+1   the save-path insert at :28307 passes goal_id=state["id"], as the
+2   button does at :28004.
+3   // one line. It makes the GATE-30 G3 guard apply to both doors.
+ASSERT gate: insert via the button, then save, assert ONE row.
 ```
 
-**One thing the reviewer flagged that changes the menu of choices.**
-`_save_goal` calls `open_study_workspace()` and `_show_study_tab("matrix")`
-at `:28272`. **Saving navigates the owner to the Matrix.** So the first
-draft's "Save, then switch" would take him somewhere he did not ask to
-go. The prompt above therefore offers **Keep / Discard / Cancel** and
-*not* Save — keeping the form intact is the non-destructive answer, and
-the owner can press Save himself when he means to.
-
-**Tk traps that apply** (Law 6, checked against the real code):
-- **Dialog parenting** — the prompt gets `parent=` the study window, or it
-  opens behind the workspace and reads as a frozen app. Already on the board.
-- **No `grab_set`** — a modal grab freezes the floating toolbar.
-- **`_enter_goals_room` already catches `TclError` and speaks its decline.**
-  The new prompt must sit INSIDE that guard or a Tk failure during the
-  prompt becomes a silent return — reintroducing Law 3 while fixing Law 3.
-
-**Gates owed:**
-1. Populate a field, enter the room, assert the clear was **intercepted**.
-2. Load a goal, change nothing, enter the room, assert **no prompt** —
-   the regression that makes the fix worse than the defect.
-3. Change only `target_e`, then only a scale, then only `area_var` —
-   assert each is detected. Three separate assertions, because one
-   passing does not mean twelve are wired.
-4. **The real-screen walk is still owed.** A headless probe passing here
-   has coexisted with real clicks failing. The owner's UAT is the result.
+**This is Law 11 again** — *a guard that names one path must name every
+path to the same data.* Third time this law has been the answer today.
 
 ---
 
-## Order — REVISED, the reviewer's correction accepted
+## Also recorded, not yet scoped
 
-The first draft put **D-03 first**, arguing it restored the
-instrumentation the others are verified with. **That argument is
-backwards and I accept the correction.** D-01 is verified by whether the
-clear is intercepted; D-02 by the planner row's `day`. Neither needs a
-goal-delete breadcrumb to be testable. I reasoned from a conclusion.
+- **`_clear_form` never resets `day_e` or `_user_typed`** (`:28153-28168`).
+  A "fresh" form still carries a typed calendar date, and `_sync_calendar_day`
+  (`:27949`) will not overwrite it. Real, and **out of scope** while D-01
+  is deliberately *not* clearing.
+- **`open_study_workspace()` + `_show_study_tab("matrix")`** (`:28271-28272`)
+  run inside `if was_new:` — so **every** new-goal save leaves the page,
+  even when no step was carried. A separate defect. Draft 2's claim
+  "saving navigates" is true for create, **false for edit**.
+- **`_load` never writes `now_s`**, so a loaded goal can display the
+  previous goal's slider. Not a false-dirty; a stale display.
 
-1. **D-01** — it throws away typed work on every entry to the page. 67
-   confirmed clears in the log. Largest harm, and nothing blocks it.
-2. **D-02** — unify both doors on one resolver, then make the status text
-   name the real date.
-3. **D-03** — still worth doing on its own merit: an unlogged destroy
-   already cost 40 minutes. Not a prerequisite for anything.
+---
 
-**Filed:** 2026-12-10, second draft, BEFORE implementation.
+## Order
+
+1. **D-01** — delete one line. Largest harm, smallest change, 67 confirmed.
+2. **D-13** — one argument. Closes a data-duplication door.
+3. **D-02** — `_user_typed` first, then the two status strings.
+4. **D-03** — the unlogged delete, on its own merit.
+
+**Filed:** 2026-12-10, third draft, after two rejected audits.
