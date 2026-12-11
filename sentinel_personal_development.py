@@ -27991,9 +27991,43 @@ class BookReader:
             if day_e.get().strip() != want:
                 day_e.delete(0, tk.END)
                 day_e.insert(0, want)
+            # D-08: the field just moved without a keystroke, so the echo
+            # must be recomputed or it would describe the OLD day. This is
+            # the same ordering fault D-02a fixed in _load.
+            try:
+                _echo_planner_day()
+            except NameError:
+                pass        # first call runs before the echo is defined
+
+        # D-08 (2026-12-10): the control "echoes nothing back until after
+        # the task is committed" -- the owner could not tell WHICH day the
+        # button would use until it had already used it. The echo-AFTER
+        # half was fixed by D-02b (the status now names the real day and
+        # the real quadrant); this is the echo BEFORE the press.
+        #
+        # It reads the SAME `_resolve_planner_day()` both doors use, so the
+        # preview cannot drift from the behaviour -- a preview computed
+        # separately would be a third opinion about one date, which is the
+        # defect D-02b just closed.
+        day_echo = tk.Label(tie, text="", bg=BG_PANEL, fg=FG_MUTED,
+                            font=("Segoe UI", 9))
+
+        def _echo_planner_day(*_a):
+            try:
+                _d, _r, _sub = _resolve_planner_day()
+            except Exception as e:
+                _qlog(f"day-echo: FAILED — {e!r}")
+                return
+            if not _d:
+                day_echo.configure(text=f"⚠ {_r}", fg=ACCENT_AMBER)
+            elif _sub:
+                day_echo.configure(text=f"→ {_d} ({_r})", fg=ACCENT_AMBER)
+            else:
+                day_echo.configure(text=f"→ {_d}", fg=FG_MUTED)
 
         def _mark_day_typed(_e=None):
             day_e._user_typed = True
+            _echo_planner_day()
         day_e.bind("<KeyRelease>", _mark_day_typed)
         day_e.bind("<FocusIn>", lambda _e: self._set_mic_target(day_e),
                    add="+")
@@ -28134,6 +28168,12 @@ class BookReader:
                   font=("Segoe UI", 10, "bold"), bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
                   activebackground=ACCENT_CYAN, relief=tk.FLAT, padx=10, pady=3,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
+        # D-08: packed AFTER the button and LAST in the row, so when `tie`
+        # runs out of width Tk starves THIS LABEL and never the control.
+        # An informational widget must starve before a button -- Law 6,
+        # and the reason the earlier clipped button row cost a ticket.
+        day_echo.pack(side=tk.LEFT, padx=(8, 0))
+        _echo_planner_day()
 
         # ---- list / load / save / new / delete ----
         def _set_text(widget, val):
@@ -28387,14 +28427,26 @@ class BookReader:
                 # with no date cannot go overdue, fall behind, or be on
                 # track, and until GATE-29 it was counted as healthy.
                 _verb = "Created" if was_new else "Updated"
+                # D-07 (2026-12-10): neither line named the LIFE AREA, and
+                # a live mis-save is on the record -- a rebuilt Financial
+                # worksheet stored as life_area='mental'. The app did
+                # exactly what it was told; nothing ever told the owner
+                # WHERE it had been filed. The area badge sits mid-form,
+                # above the fold of a long worksheet, so by the time he
+                # reaches Save it is off screen. This is a
+                # confirmation-at-commit fix, not a logic change: the row
+                # was always written correctly.
+                _said_area = area_var.get().strip() or "no area"
                 if not _dates.normalise(target_e.get()):
                     self.set_status(
-                        f"{_verb} goal #{state['id']}: {gtitle} — but it has "
+                        f"{_verb} goal #{state['id']} in {_said_area}: "
+                        f"{gtitle} — but it has "
                         "NO TARGET DATE, so it cannot be tracked as on-track "
                         "or overdue. Add one above and save again.")
                 else:
                     self.set_status(
-                        f"{_verb} goal #{state['id']}: {gtitle}")
+                        f"{_verb} goal #{state['id']} in {_said_area}: "
+                        f"{gtitle}")
                 if was_new:
                     # §12 Phase B (owner's order, 2026-07-27): the flow
                     # CARRIES, not just advances — the goal's next
@@ -29338,11 +29390,50 @@ class BookReader:
         win = tk.Toplevel(self.root)
         self._scoreboard_editor_win = win
         win.title("🏆 Scoreboard — lead measures")
+        # D-09 (2026-12-10, GATE-25 M4). This read moved ABOVE the
+        # geometry because the window must be SIZED from the row count.
+        # It used to sit below, as `except Exception: measures = []`, and
+        # that silent fallback was the worse half of this ticket: a failed
+        # read drew an EMPTY editor over existing measures, and saving an
+        # empty editor RETIRES EVERY ONE OF THEM -- "leave a box empty to
+        # retire that measure" is what the label promises. A read failure
+        # now refuses the room instead of offering a destructive blank.
+        try:
+            measures = self._db_query(
+                "SELECT id,text FROM lead_measures WHERE active=1 "
+                "ORDER BY sort_order, id")
+        except Exception as e:
+            _qlog(f"lead-editor: refused, could not read measures — {e!r}")
+            try:
+                win.destroy()
+            except tk.TclError:
+                pass
+            self._scoreboard_editor_win = None
+            messagebox.showerror(
+                "Scoreboard unavailable",
+                "Your lead measures could not be read, so the editor did "
+                "not open.\n\nIt was not opened empty on purpose: an "
+                "empty box here RETIRES a measure, so a blank editor "
+                "would have offered to delete the very measures it "
+                "failed to load.",
+                parent=self.root)
+            return
+        # The 2-3 cap is correct DOCTRINE and stays as guidance in the
+        # label below. It must not be enforced by making existing rows
+        # invisible: the room's _leads_today() selects every active
+        # measure with NO limit, so a fourth was rendered there and was
+        # unreachable here -- not editable, and not retirable, because
+        # retiring IS emptying a box and it had no box. Law 11 in another
+        # coat: the room reads every row, so the editor must reach every
+        # row.
+        _extra = max(0, len(measures) - 3)
         try:
             sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
         except tk.TclError:
             sw, sh = 1280, 800
-        dw, dh = 480, 340
+        # One row-height taller per extra measure. Without this the fixed
+        # 340 would clip the bottom of the form.
+        dw, dh = 480, 340 + 34 * _extra
         win.geometry(f"{dw}x{dh}+{max(0,(sw-dw)//2)}+{max(0,(sh-dh)//2-24)}")
         win.configure(bg=BG_DARK)
         # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
@@ -29363,14 +29454,40 @@ class BookReader:
                  wraplength=440, justify=tk.LEFT, font=("Segoe UI", 9)
                  ).pack(anchor="w", padx=14, pady=(2, 6))
 
-        try:
-            measures = self._db_query(
-                "SELECT id,text FROM lead_measures WHERE active=1 "
-                "ORDER BY sort_order, id")
-        except Exception:
-            measures = []
+        if _extra:
+            tk.Label(win, text=(
+                f"Doctrine is 2–3 leads; you have {len(measures)} active. "
+                f"All {len(measures)} are editable here — empty a box to "
+                "retire that measure."),
+                bg=BG_DARK, fg=ACCENT_AMBER, wraplength=440,
+                justify=tk.LEFT, font=("Segoe UI", 9)
+                ).pack(anchor="w", padx=14, pady=(0, 4))
+            _qlog(f"lead-editor: {len(measures)} active measures, "
+                  f"{_extra} beyond the 3-slot form — all rendered")
+
+        # PACKED BEFORE THE ROWS, side=BOTTOM. Tk starves the LAST-packed
+        # widget first, and this row used to pack last in a fixed-height
+        # window -- so every extra measure would have pushed 💾 Save off
+        # the bottom edge. That is not hypothetical here: this very dialog
+        # once shipped with a working _save() and no way to call it, and
+        # it is FB-015's shape -- the control exists, every assertion
+        # passes, and the owner cannot see it. `command` defers through a
+        # lambda because _save is defined below.
+        br_ = tk.Frame(win, bg=BG_DARK)
+        br_.pack(side=tk.BOTTOM, fill=tk.X, padx=14, pady=14)
+        tk.Button(br_, text="💾 Save", command=lambda: _save(),
+                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN,
+                  fg=_ink(ACCENT_GREEN), activebackground=ACCENT_GREEN,
+                  relief=tk.FLAT, padx=16, pady=5, cursor="hand2",
+                  borderwidth=0).pack(side=tk.RIGHT, padx=(8, 0))
+        tk.Button(br_, text="Cancel", command=_close,
+                  font=("Segoe UI", 10), bg=ACCENT_SLATE,
+                  fg=_ink(ACCENT_SLATE), activebackground=ACCENT_SLATE,
+                  relief=tk.FLAT, padx=14, pady=5, cursor="hand2",
+                  borderwidth=0).pack(side=tk.RIGHT)
+
         slots = []
-        for i in range(3):
+        for i in range(3 + _extra):
             mid = measures[i][0] if i < len(measures) else None
             txt = measures[i][1] if i < len(measures) else ""
             row = tk.Frame(win, bg=BG_DARK)
@@ -29411,19 +29528,7 @@ class BookReader:
             self.set_status("🏆 Scoreboard updated.")
             _close()
 
-        br_ = tk.Frame(win, bg=BG_DARK)
-        br_.pack(fill=tk.X, padx=14, pady=14)
-        # 💾 Save restored: the earlier "remove Save widgets" sweep left
-        # this dialog with a working _save() and NO way to call it — typed
-        # measures were silently lost. Enter in any box saves too.
-        tk.Button(br_, text="💾 Save", command=_save,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
-                  activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=16, pady=5,
-                  cursor="hand2", borderwidth=0).pack(side=tk.RIGHT, padx=(8, 0))
-        tk.Button(br_, text="Cancel", command=_close,
-                  font=("Segoe UI", 10), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
-                  activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=14, pady=5,
-                  cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
+        # The button row now packs ABOVE, bottom-first. Enter still saves.
         win.bind("<Return>", lambda _e: _save())
 
     # ---- "Not-To-Do" list + distraction (site) blocker ----------------
