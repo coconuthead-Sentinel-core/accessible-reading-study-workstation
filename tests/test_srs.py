@@ -284,11 +284,19 @@ class ZoneDefaultTest(SRSBase):
             self.svc.add_card(deck, "front", "back", zone="BLUE", now=NOW)
 
     def test_fresh_database_accepts_the_default_zone(self):
-        # The schema text still declares the old check. init_study_db()
-        # has already run in setUp; the table that was actually created
-        # must have been rebuilt, and a default-zone insert must land.
+        # D-06 (2026-12-10) INVERTED THIS TEST'S PRECONDITION, and that
+        # is the point rather than a problem. It used to assert
+        #     assertIn("'GREEN'", study_db.STUDY_SCHEMA)
+        # to record that the RAW schema still declared the pre-QA-19
+        # vocabulary, so a fresh table had to be rebuilt by the migration
+        # before it would accept a current tier. D-06 fixed the schema at
+        # source, so the old words are gone from it and there is nothing
+        # to rebuild on a fresh install. The test's actual subject -- that
+        # a brand-new database accepts zones.DEFAULT -- is unchanged and
+        # is still proved by the last two lines.
         self.assertFalse(db_location.is_live_db(study_db.STUDY_DB))
-        self.assertIn("'GREEN'", study_db.STUDY_SCHEMA)
+        self.assertNotIn("'GREEN'", study_db.STUDY_SCHEMA)
+        self.assertIn(f"'{zones.DEFAULT}'", study_db.STUDY_SCHEMA)
         sql = study_db.db_query(
             "SELECT sql FROM sqlite_master WHERE type='table' "
             "AND name='memory_cards'")[0][0]

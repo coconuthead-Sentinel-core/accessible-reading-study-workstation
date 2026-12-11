@@ -10278,10 +10278,30 @@ class BookReader:
             return 0
 
     def _v2mom_delete(self, gid):
+        """Delete a V2MOM goal, and SAY whether it worked.
+
+        D-14 (2026-12-10): this was `except Exception: pass` around a
+        DELETE, so a FAILED DELETE REPORTED AS SUCCESS. The caller then
+        ran `_new()` and `_refresh_list()` either way, so the form
+        cleared, the row came back in the list, and nothing was written
+        anywhere -- no error, no log line, no status. The owner saw a
+        delete that did nothing and had no way to find out why.
+
+        Found while re-reading line numbers after a commit: the Goals room
+        delete at `_delete_goal` and this one are two destructive doors
+        with the same confirm text, and D-03 fixed only the first. Law 11
+        -- a guard that names one path must name every path to the same
+        data -- for the sixth time on 2026-12-10.
+
+        Returns True when the row is gone, False when it is not.
+        """
         try:
             self._db_exec("DELETE FROM v2mom_goals WHERE id=?", (gid,))
-        except Exception:
-            pass
+        except Exception as e:
+            _qlog(f"v2mom-delete: FAILED id={gid} — {e!r}")
+            return False
+        _qlog(f"v2mom-delete: committed id={gid}")
+        return True
 
     def open_v2mom(self):
         """The 'Why' engine: a goal isn't real until you can say WHY it matters
@@ -10451,10 +10471,28 @@ class BookReader:
         def _delete():
             gid = self._v2mom_current_id
             if gid is None:
+                # D-14 / Law 3: a bare `return` on a red destructive
+                # button is the pattern GATE-32 P2 fixed on the OTHER
+                # delete door. Same defect, second door.
+                _qlog("v2mom-delete: refused, nothing selected")
+                self.set_status(
+                    "No V2MOM goal is selected — pick one from the list "
+                    "to delete it.")
                 return
-            if not messagebox.askyesno("Delete goal", "Delete this goal?"):
+            _vtitle = (_get("vision") or "").strip().splitlines()
+            _vtitle = _vtitle[0][:60] if _vtitle else "(untitled)"
+            if not messagebox.askyesno(
+                    "Delete goal",
+                    f"Delete “{_vtitle}”?\n\nThis cannot be undone."):
+                _qlog(f"v2mom-delete: declined by owner id={gid}")
                 return
-            self._v2mom_delete(gid)
+            if not self._v2mom_delete(gid):
+                messagebox.showerror(
+                    "Could not delete",
+                    "That V2MOM goal could not be deleted — details are in "
+                    "qa_debug.log. The list has not been changed.")
+                return
+            self.set_status(f"🗑 Deleted “{_vtitle}”.")
             _new(); _refresh_list()
         # 💾/🗑 restored: the "remove Save widgets" sweep orphaned _save
         # and _delete — goals could be typed here but never kept.
@@ -27960,11 +27998,80 @@ class BookReader:
         day_e.bind("<FocusIn>", lambda _e: self._set_mic_target(day_e),
                    add="+")
 
+        def _resolve_planner_day():
+            """The day a planner row lands on, and WHY — for BOTH doors.
+
+            D-02b (2026-12-10). Two handlers wrote to `planner_tasks` from
+            different inputs: `_add_to_calendar` read `day_e`, and
+            `_save_goal`'s carry read `target_e` only and never looked at
+            `day_e` at all. Type a date and press ＋ and it was honoured;
+            type the same date and press Save and it was discarded. The
+            owner could not see which door he had used. Law 11 -- a guard
+            that names one path must name every path to the same data.
+
+            `day_e` is PREFILLED with today at construction, so "whatever
+            the box holds" is NOT the owner's choice. An earlier draft of
+            this fix returned on the box's contents alone, which made
+            `carry_day`'s future-target rule unreachable and would have
+            filed a goal due next June on today -- while telling him it
+            was "the date you set". Only `_user_typed` separates a typed
+            date from the prefill, and D-02a is what makes that flag
+            trustworthy enough to gate on.
+
+            Returns (day, reason, substituted), or (None, explanation,
+            False) when a TYPED date cannot be read -- which the caller
+            must refuse rather than quietly re-date.
+            """
+            # Imported under the SAME alias the rest of this panel uses.
+            # An existing gate names `_carry_rules.carry_day` as an exact
+            # call site, and inventing a second alias for one module would
+            # blind it -- correctly, since two spellings for one dependency
+            # is how a guard stops matching the code it guards.
+            from lyceum import flow_carry as _carry_rules
+            _typed = day_e.get().strip()
+            if _typed and getattr(day_e, "_user_typed", False):
+                _d = _dates.normalise(_typed)
+                if _d:
+                    return _d, "the date you set", False
+                # REACHABLE, unlike the draft that put this after an
+                # unconditional return. The ＋ button already refuses a
+                # bad date; Save must refuse it too or the doors diverge
+                # on the one case one of them already handles.
+                return None, _dates.explain(_typed), False
+            _tgt = _dates.normalise(target_e.get())
+            _now = date.today().strftime("%Y-%m-%d")
+            _d = _carry_rules.carry_day(_tgt, _now)
+            if _d == _now and _tgt != _now:
+                # carry_day returns today for an empty, unreadable or past
+                # target. Without saying so, both doors would describe a
+                # fallback as the goal's own date.
+                return _d, "no usable target date, so today", True
+            return _d, "the goal's target date", False
+
         def _add_to_calendar():
             steps = [ln.strip() for ln in
                      action_t.get("1.0", tk.END).splitlines() if ln.strip()]
             if not steps:
                 self.set_status("Add a plan-of-action step first.")
+                return
+            # D-13b (2026-12-10): on a goal that has never been saved,
+            # state["id"] is None, so the goal_id passed below is None too.
+            # _planner_insert_task's identity guard skips a null id and
+            # falls to the title check, storing a row with no goal_id --
+            # which a later Save cannot see, so Save writes a SECOND row
+            # for the same goal on the same day. Save-then-＋ dedupes;
+            # ＋-then-Save did not.
+            #
+            # Refused rather than saved on his behalf: _save_goal opens the
+            # study workspace and the Matrix and files its own planner row,
+            # so "save quietly" from a calendar button is not quiet, and
+            # a function that only inserts the goal does not exist.
+            # Law 3 -- the decline speaks, in the log and on screen.
+            if state["id"] is None:
+                _qlog("ftb-calendar: refused, goal not saved yet")
+                self.set_status(
+                    "Save the goal first — then its calendar step can be "
+                    "filed under it.")
                 return
             # GATE-10: the owner set a target date of Thu 12-10 and his
             # step landed on Fri 12-04, because this field was prefilled
@@ -27972,6 +28079,9 @@ class BookReader:
             # date is in the same form, on screen, two rows up. Same
             # class as the back room's dominant finding: the app holds
             # the answer and does not use it.
+            # D-02b: the date decision now lives in
+            # _resolve_planner_day(), which both doors call. This read is
+            # kept only for the breadcrumb below.
             typed = day_e.get().strip()
             # GATE-32 P3 / Laws 3 and 5: when the goal had no readable date
             # this quietly fell through to TODAY and wrote a planner row that
@@ -27980,18 +28090,15 @@ class BookReader:
             # target date, read as a lost date until the fallback was found.
             # The substitution still happens (refusing would be worse), but
             # it no longer happens in silence.
-            _substituted = False
-            dstr = _dates.normalise(typed) if typed else _dates.normalise(
-                target_e.get())
-            if not dstr and not typed:
-                dstr = date.today().strftime("%Y-%m-%d")
-                _substituted = True
+            # D-02b: this logic moved into _resolve_planner_day so the
+            # Save path uses the same rule. The behaviour change here is
+            # that the PREFILL no longer counts as a date the owner set.
+            dstr, _why, _substituted = _resolve_planner_day()
             if not dstr:
                 # GATE-09: was `messagebox.showerror("Bad date", "Use the
                 # format YYYY-MM-DD.")`. Telling the user they are wrong
                 # without telling them how to be right is half a message.
-                messagebox.showerror(
-                    "Date not recognised", _dates.explain(typed))
+                messagebox.showerror("Date not recognised", _why)
                 return
             gt = _title_text() or "Goal"
             task = f"🎯 {gt}: {steps[0]}"
@@ -28134,6 +28241,15 @@ class BookReader:
             # never changed, so loading a goal dated the 10th still
             # filed its step on the 4th. It follows the goal now; the
             # user can still type over it.
+            #
+            # D-02a: the flag is cleared BEFORE the sync, not after.
+            # _sync_calendar_day returns early while the flag is set, so
+            # clearing afterwards would leave this goal showing the
+            # PREVIOUS goal's calendar date. An uncommitted date does not
+            # survive selecting a goal -- the same loss every other field
+            # on this form already has, and the loss that stops one goal's
+            # typed date from sticking to the next one.
+            day_e._user_typed = False
             _sync_calendar_day()
             status_var.set(status or "active")
             progress_s.set(int(prog or 0))
@@ -28163,6 +28279,19 @@ class BookReader:
             baseline_s.set(1); target_s.set(10); now_s.set(1)
             for t in (why_t, obstacles_t, skills_t, people_t, action_t):
                 t.delete("1.0", tk.END)
+            # D-02a (2026-12-10): this function replaced every other
+            # field and left day_e and its flag alone, so a "fresh" form
+            # kept the previous goal's calendar date AND the flag claiming
+            # the owner had typed it. `_user_typed` means "the date NOW in
+            # this box was typed here"; replacing the box without clearing
+            # the flag leaves that meaning false while the flag reads true.
+            #
+            # Law 11: the flag guarded ONE path (_sync_calendar_day) and
+            # every function that REPLACES the form -- New, Delete, the
+            # panel build, all of which come through here -- left it set.
+            day_e.delete(0, tk.END)
+            day_e.insert(0, date.today().strftime("%Y-%m-%d"))
+            day_e._user_typed = False
             _draw_goal_graph()
             lb.selection_clear(0, tk.END)
             title_e.focus_set()
@@ -28317,8 +28446,21 @@ class BookReader:
                         # same form, so a goal due on the 10th put its
                         # first step on the 4th and the 10th stayed
                         # empty -- both confirmed in his screenshots.
-                        today = _carry_rules.carry_day(_target_iso,
-                                                       _today_iso)
+                        # D-02b: was carry_day() on the target alone, so
+                        # the calendar field the owner filled in was
+                        # discarded on this door. Both doors now resolve
+                        # the day the same way.
+                        today, _why, _subst = _resolve_planner_day()
+                        if not today:
+                            # A typed date that cannot be read. The goal is
+                            # already saved; do NOT file a planner row on a
+                            # guessed day. Say why instead.
+                            _qlog(f"flow-carry: refused, unreadable date — {_why}")
+                            self.set_status(
+                                f"Goal saved. The calendar date was not "
+                                f"understood, so nothing was added to the "
+                                f"Planner — {_why}")
+                            carry = ""
                         try:
                             # QA-18: this was the ONLY guarded insert of
                             # six. Its check now lives in
@@ -28349,20 +28491,36 @@ class BookReader:
                                     pass
                         except Exception:
                             planned = False
+                    # D-02b: these three sentences named a hardcoded
+                    # "today's Planner" and a hardcoded "Do Now", and read
+                    # NEITHER the day that was inserted nor the quadrant
+                    # that was written. carry_day legitimately returns a
+                    # FUTURE date, and quadrant_for returns SCHEDULE for a
+                    # future target -- so the app filed the row correctly
+                    # and then told the owner something false. Both facts
+                    # are on hand; they are now used.
+                    _day_said = ("today's Planner" if today ==
+                                 _today_iso else f"the Planner for {today}")
+                    _box = {"do": "Do Now", "schedule": "Schedule",
+                            "delegate": "Delegate",
+                            "later": "Do Later"}.get(
+                                str(_quadrant).lower(), str(_quadrant))
+                    _fallback = (f" (no usable target date, so {today})"
+                                 if _subst else "")
                     if landed and planned:
                         self.set_status(
-                            f"⚔ Carried → Do Now + today's Planner: "
-                            f"“{carry}”. Sort the rest: schedule / "
-                            "delegate / do later.")
+                            f"⚔ Carried → {_box} + {_day_said}: "
+                            f"“{carry}”{_fallback}. Sort the rest: "
+                            "schedule / delegate / do later.")
                     elif landed and dup:
                         self.set_status(
-                            f"⚔ Carried into Do Now: “{carry}” — "
-                            "already on today's Planner, not doubled.")
+                            f"⚔ Carried into {_box}: “{carry}” — "
+                            f"already on {_day_said}, not doubled.")
                     elif landed:
                         self.set_status(
-                            f"⚔ Carried into Do Now: “{carry}” — the "
-                            "Planner leg didn't land; add it there by "
-                            "hand.")
+                            f"⚔ Carried into {_box}: “{carry}” — the "
+                            f"{_day_said} leg didn't land; add it there "
+                            "by hand.")
                     else:
                         # Decline speaks (shop law 3).
                         self.set_status(

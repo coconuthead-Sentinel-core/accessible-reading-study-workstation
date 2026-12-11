@@ -1,0 +1,228 @@
+"""Batch 2 — D-02a, D-02b, D-13b, D-14, D-06.
+
+Static gates over the app source for the monolith closures, plus a real
+schema assertion for D-06.
+
+The unifying law behind four of these five is Law 11: a guard that names
+one path must name every path to the same data. On 2026-12-10 that law was
+the right answer SIX times -- the study-DB redirects, the two planner
+doors, the missing goal_id, the `_user_typed` flag, and the two delete
+doors. These gates exist so the seventh is caught by a machine.
+"""
+
+import ast
+import os
+import sqlite3
+import tempfile
+import unittest
+
+_REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_APP = os.path.join(_REPO, "sentinel_personal_development.py")
+
+_TREE = None
+
+
+def _app_tree():
+    global _TREE
+    if _TREE is None:
+        with open(_APP, encoding="utf-8") as f:
+            _TREE = ast.parse(f.read())
+    return _TREE
+
+
+def _func(name):
+    """Find a UNIQUELY-named function, and refuse if the name is ambiguous.
+
+    This matters: `_load` and `_delete` are each defined SIX times in this
+    file. The first version of these gates looked up bare names, so two of
+    them silently tested a different panel's functions and passed on code
+    they were not written for. The gate algorithm on file says it plainly --
+    name the exact call site, not the function it lives in; a gate satisfied
+    by the WRONG call site is blind. Now the helper itself refuses.
+    """
+    hits = [n for n in ast.walk(_app_tree())
+            if isinstance(n, ast.FunctionDef) and n.name == name]
+    if len(hits) != 1:
+        raise AssertionError(
+            "%r is defined %d times -- use _nested(parent, name)"
+            % (name, len(hits)))
+    return hits[0]
+
+
+def _nested(parent, name):
+    """The `name` defined inside `parent`. For the ambiguous names."""
+    for n in ast.walk(_func(parent)):
+        if isinstance(n, ast.FunctionDef) and n.name == name:
+            return n
+    raise AssertionError("%s not found inside %s" % (name, parent))
+
+
+def _sql(node):
+    return " ".join(c.value for c in ast.walk(node)
+                    if isinstance(c, ast.Constant) and isinstance(c.value, str))
+
+
+def _qlog_text(node):
+    """Strings reaching a _qlog call. Reads CALLS, not surrounding prose --
+    these handlers quote the words they fixed, so a text scan would match
+    its own documentation. That trap has cost this board five tickets."""
+    out = []
+    for n in ast.walk(node):
+        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                and n.func.id == "_qlog"):
+            for a in n.args:
+                out += [c.value for c in ast.walk(a)
+                        if isinstance(c, ast.Constant) and isinstance(c.value, str)]
+    return out
+
+
+def _writes_flag(node):
+    """Line numbers where `_user_typed` is assigned inside `node`."""
+    return [n.lineno for n in ast.walk(node)
+            if isinstance(n, ast.Assign)
+            for t in n.targets
+            if isinstance(t, ast.Attribute) and t.attr == "_user_typed"]
+
+
+class StickyFlagTest(unittest.TestCase):
+    """D-02a — `_user_typed` means "the date NOW in the box was typed here"."""
+
+    def test_clear_form_resets_the_flag_and_the_field(self):
+        fn = _func("_clear_form")
+        self.assertTrue(_writes_flag(fn),
+                        "_clear_form leaves _user_typed set, so a fresh form "
+                        "claims the owner typed a date he did not")
+        self.assertIn("day_e", {n.id for n in ast.walk(fn)
+                                if isinstance(n, ast.Name)},
+                      "_clear_form no longer resets the calendar field")
+
+    def test_load_clears_the_flag_BEFORE_it_syncs(self):
+        # ORDER IS THE POINT. _sync_calendar_day returns early while the
+        # flag is set, so clearing afterwards leaves the loaded goal showing
+        # the PREVIOUS goal's date. Asserted by line position.
+        fn = _nested("_build_goals_panel", "_load")
+        writes = _writes_flag(fn)
+        syncs = [n.lineno for n in ast.walk(fn)
+                 if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                 and n.func.id == "_sync_calendar_day"]
+        self.assertTrue(writes, "_load does not reset _user_typed")
+        self.assertTrue(syncs, "_load no longer syncs the calendar field")
+        self.assertLess(min(writes), min(syncs),
+                        "_load clears the flag AFTER syncing -- the sync "
+                        "returns early and the previous goal's date stays")
+
+
+class OneResolverForBothDoorsTest(unittest.TestCase):
+    """D-02b — both planner doors must resolve the day the same way."""
+
+    def test_the_resolver_gates_on_the_typed_flag_not_the_box(self):
+        fn = _func("_resolve_planner_day")
+        # The flag is read through getattr(day_e, "_user_typed", False), so
+        # the name appears as a STRING, not an ast.Attribute. The first
+        # version of this gate looked only at attributes and could never
+        # have seen it -- it would have failed on correct code.
+        names = {n.attr for n in ast.walk(fn) if isinstance(n, ast.Attribute)}
+        names |= {c.value for c in ast.walk(fn)
+                  if isinstance(c, ast.Constant) and isinstance(c.value, str)}
+        self.assertIn("_user_typed", names,
+                      "the resolver does not consult _user_typed, so day_e's "
+                      "PREFILL counts as a date the owner chose -- which makes "
+                      "carry_day's future-target rule unreachable")
+        self.assertIn("carry_day", names,
+                      "the resolver no longer falls back to carry_day")
+
+    def test_the_refuse_branch_is_reachable(self):
+        # The fault that failed an earlier draft: the refuse sat AFTER an
+        # unconditional return. It must be inside the typed branch, before
+        # the fallback return.
+        fn = _func("_resolve_planner_day")
+        returns = [n.lineno for n in ast.walk(fn) if isinstance(n, ast.Return)]
+        self.assertGreaterEqual(
+            len(returns), 4,
+            "the resolver has too few exits to both refuse a bad typed date "
+            "and fall back to carry_day")
+
+    def test_both_doors_call_the_resolver(self):
+        for name in ("_add_to_calendar", "_save_goal"):
+            called = {n.func.id for n in ast.walk(_func(name))
+                      if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+            self.assertIn("_resolve_planner_day", called,
+                          f"{name} resolves the planner day on its own -- "
+                          "Law 11, two doors to one table")
+
+    def test_the_status_no_longer_hardcodes_today_or_do_now(self):
+        txt = _sql(_func("_save_goal"))
+        self.assertNotIn("today's Planner: ", txt,
+                         "the status still claims 'today' without reading the "
+                         "day that was inserted")
+        self.assertNotIn("already on today's Planner", txt)
+
+
+class UnsavedGoalCalendarTest(unittest.TestCase):
+    """D-13b — a calendar step cannot be filed under a goal with no id."""
+
+    def test_the_button_refuses_and_speaks(self):
+        fn = _func("_add_to_calendar")
+        self.assertTrue(
+            any("not saved yet" in s for s in _qlog_text(fn)),
+            "the button no longer refuses an unsaved goal, so its row is "
+            "written with a null goal_id that a later Save cannot see")
+
+
+class V2momDeleteTest(unittest.TestCase):
+    """D-14 — the second delete door swallowed its own failure."""
+
+    def test_the_delete_no_longer_swallows_its_failure(self):
+        fn = _func("_v2mom_delete")
+        for n in ast.walk(fn):
+            if isinstance(n, ast.ExceptHandler):
+                self.assertFalse(
+                    len(n.body) == 1 and isinstance(n.body[0], ast.Pass),
+                    "`except Exception: pass` around a DELETE -- a failed "
+                    "delete reports as SUCCESS")
+        self.assertTrue(any("FAILED" in s for s in _qlog_text(fn)))
+        self.assertTrue(any("committed" in s for s in _qlog_text(fn)))
+
+    def test_the_caller_reports_a_failed_delete(self):
+        fn = _nested("open_v2mom", "_delete")
+        text = " ".join(_qlog_text(fn))
+        self.assertIn("refused, nothing selected", text,
+                      "a bare silent return on a destructive button -- the "
+                      "pattern GATE-32 P2 fixed on the OTHER delete door")
+        self.assertIn("declined by owner", text)
+        self.assertNotIn("Delete this goal?", _sql(fn),
+                         "the confirm still names nothing it will destroy")
+
+
+class FreshSchemaVocabularyTest(unittest.TestCase):
+    """D-06 — a brand-new database must not be born in the old vocabulary."""
+
+    def test_a_fresh_memory_cards_table_uses_the_current_tiers(self):
+        import lyceum.db.study_db as sd
+        orig = sd.STUDY_DB
+        fd, path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        os.unlink(path)
+        try:
+            sd.STUDY_DB = path
+            sd.init_study_db()
+            con = sqlite3.connect(path)
+            ddl = con.execute(
+                "SELECT sql FROM sqlite_master WHERE name='memory_cards'"
+            ).fetchone()[0]
+            con.close()
+            self.assertIn("'HEAVY'", ddl)
+            self.assertNotIn("'GREEN'", ddl,
+                             "a fresh database is still born with the "
+                             "pre-QA-19 tier vocabulary")
+        finally:
+            sd.STUDY_DB = orig
+            if os.path.exists(path):
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+
+
+if __name__ == "__main__":
+    unittest.main()

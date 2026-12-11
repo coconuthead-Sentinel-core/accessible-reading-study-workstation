@@ -797,8 +797,13 @@ CREATE TABLE IF NOT EXISTS memory_cards (
     source_kind     TEXT NOT NULL DEFAULT 'manual'
                     CHECK (source_kind IN ('manual','glossary','excerpt','peg','palace','faces')),
     source_ref      TEXT,                      -- glossary term / excerpt doc_id / peg number
-    zone            TEXT NOT NULL DEFAULT 'GREEN'
-                    CHECK (zone IN ('GREEN','YELLOW','RED')),
+    -- D-06 (2026-12-10): a FRESH database was born with the pre-QA-19
+    -- tier vocabulary and the migration below then rebuilt the table --
+    -- self-healing, so it never bit, but a new install briefly held a
+    -- schema the app no longer believes in. grid_cards (lyceum/grid_cards.py)
+    -- already carried the current words; this table did not.
+    zone            TEXT NOT NULL DEFAULT 'HEAVY'
+                    CHECK (zone IN ('LIGHT','MEDIUM','HEAVY')),
     cognitive_load  INTEGER CHECK (cognitive_load BETWEEN 1 AND 10),
     tags            TEXT NOT NULL DEFAULT '[]',  -- JSON array, lowercase_underscore
     fsrs_card_json  TEXT NOT NULL,             -- authoritative: py-fsrs Card.to_dict() as JSON

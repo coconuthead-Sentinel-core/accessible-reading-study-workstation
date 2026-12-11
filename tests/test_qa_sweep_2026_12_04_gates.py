@@ -448,8 +448,43 @@ class GoalFormTest(unittest.TestCase):
             if "date" not in dumped.lower():
                 continue
             found = True
+            # D-02b (2026-12-10) MOVED THE EXPLANATION, and this gate had
+            # to follow it rather than be loosened. The date decision now
+            # lives in `_resolve_planner_day()`, which BOTH planner doors
+            # call -- it returns `_dates.explain(...)` as the reason, and
+            # the refusal below shows that reason. So the protection still
+            # exists; it just has two halves now, and the gate asserts
+            # both. Accepting `explain` OR a reason the resolver produced
+            # would have been the loose version: it would pass on a
+            # refusal that showed any variable at all.
+            panel = self._goal_panel()
+            resolver = None
+            for cand in ast.walk(panel):
+                if (isinstance(cand, ast.FunctionDef)
+                        and cand.name == "_resolve_planner_day"):
+                    resolver = cand
+            self.assertIsNotNone(
+                resolver,
+                "the shared date resolver is gone -- the two planner doors "
+                "have diverged again (Law 11)")
             self.assertIn(
-                "explain", dumped,
+                "explain", ast.dump(resolver),
+                "the resolver no longer builds an explanation, so whatever "
+                "the refusal shows cannot name what was expected")
+            # NOT `assertIn("Name", dumped)`. That was the first attempt
+            # and it was BLIND: ast.dump of this call contains
+            # Name(id='messagebox'), so the check was true no matter what
+            # the message was. Verified by reintroducing the literal --
+            # the gate passed. Inspect the ARGUMENT, not the dump.
+            self.assertGreaterEqual(len(node.args), 2,
+                                    "the date refusal lost its message")
+            self.assertNotIsInstance(
+                node.args[1], ast.Constant,
+                "the date refusal shows a hardcoded string instead of the "
+                "explanation the resolver produced -- 'Use the format "
+                "YYYY-MM-DD' is the message this gate exists to prevent")
+            self.assertIn(
+                "explain", ast.dump(resolver),
                 "the date refusal must name what was expected. "
                 "'Use the format YYYY-MM-DD' told him he was wrong "
                 "without telling him how to be right, and contradicted "
