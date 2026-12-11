@@ -192,3 +192,64 @@ fix into two unreviewable ones.
 **Law 11, sixth instance on 2026-12-10.** The shop was one commit away
 from adding breadcrumbs to one destructive door while a second one
 swallowed its own failures.
+
+---
+
+# CLOSE-OUT — 2026-12-10, end of shift
+
+| ID | Defect | State |
+| --- | --- | --- |
+| **D-01** | Worksheet destroyed on every re-entry (67 confirmed in the log) | ✅ **FIXED** `b980830` |
+| **D-02a** | `_user_typed` never reset | ✅ **FIXED** `7ceeecf` |
+| **D-02b** | Two planner doors reading different fields; status named the wrong day *and* quadrant | ✅ **FIXED** `7ceeecf` |
+| **D-03** | Goal delete left no trace | ✅ **FIXED** `c089052` |
+| **D-05** | Scroll affordance | ✅ already fixed 2026-12-05 (`_ftext`) |
+| **D-06** | Fresh `memory_cards` in old vocabulary | ✅ **FIXED** `7ceeecf`, both migration directions verified on real files |
+| **D-12** | Feature-Catalog entry | ✅ **MERGED** `eb20bcd`, every claim verified, branch deleted |
+| **D-13** | Save path filed planner rows without `goal_id` | ✅ **FIXED** `b980830` |
+| **D-13b** | ➕-then-Save on an unsaved goal wrote two rows | ✅ **FIXED** `7ceeecf` |
+| **D-14** | Second delete door: failed delete reported as success | ✅ **FIXED** `7ceeecf` |
+
+**Suite: 1247 / 0 failures / 0 errors / 0 skipped.** Gate exit 0.
+
+## What remains, and who owns it
+
+| ID | Item | Owner |
+| --- | --- | --- |
+| **D-04** | GATE-30 G1 — silent partial save, **unreproduced** | Needs a reproduction before any code. **See the note below.** |
+| **D-07** | Life area not restated at save | DEFER |
+| **D-08** | Calendar control's layout and echo | DEFER |
+| **D-09** | GATE-25 M4 — latent fourth lead measure | DEFER |
+| **D-10** | Review-Delete field observation | **The proprietor's answer**, not code |
+| **D-11** | `antigravity/reader-sash-lifecycle` | WIP, 4 revision items. **Branch kept** — deleting it destroys unmerged work, and a Tk lifecycle change needs a real click first |
+| — | **The real-screen walk on the Goals page** | **The proprietor's UAT.** A headless gate has passed here before while real clicks failed |
+
+## A lead on D-04, found while fixing D-03
+
+The record cites *"48 orphaned `goal_checkins`"* surviving a delete nobody
+could account for. **`goal_checkins` is `ON DELETE CASCADE`
+(`study_db.py:755`) with `PRAGMA foreign_keys = ON` (`:1371`), so a normal
+delete cannot leave any.** Those rows therefore came from a path where the
+pragma was off, or predate the cascade. **That may be the same incident as
+D-04.** Worth settling before anyone tries to reproduce G1 blind.
+
+## The law of the day
+
+**Law 11 — a guard that names one path must name every path to the same
+data — was the right answer SIX times**: the study-DB redirects, the two
+planner doors, the missing `goal_id`, the `_user_typed` flag, the two
+dependent tables in the delete, and the two delete doors. Our own law,
+earned on this floor, and the foreman failed to reach for it every time.
+
+## Three blind gates written today, all caught by reintroduction
+
+1. A breadcrumb gate that **matched its own docstring** (the prose quoted
+   the string it scanned for).
+2. A helper that looked up bare function names — **`_load` and `_delete`
+   are each defined SIX times**, so two gates silently tested a different
+   panel. The helper now **refuses an ambiguous name**.
+3. `assertIn("Name", dumped)`, **true no matter what**, because
+   `ast.dump` of that call contains `Name(id='messagebox')`. Found only by
+   reintroducing the defect and watching the gate **pass**.
+
+**Checking that a gate is green is not checking that it works.**
