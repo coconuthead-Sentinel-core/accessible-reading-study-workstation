@@ -41,7 +41,7 @@ after a gate click. Acceptance A3 settles it.
 
 **Station note — CORRECTED 2026-11-28, same day it was written.** The
 drafted version of this paragraph announced the live install at
-`C:\Users\sbrya\OneDrive\Sentinel personal development` as a *third
+`%USERPROFILE%\OneDrive\Sentinel personal development` as a *third
 station nobody had counted*. That was wrong, and the shop's own paperwork
 said so already: punch **#16** boarded exactly this on 2026-11-17, and
 `docs/wiki/Development-Workflow.md` §1 has drawn **all four stations** —

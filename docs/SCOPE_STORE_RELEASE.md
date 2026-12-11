@@ -43,14 +43,14 @@ of the sprint.
    first morning. Deliverables: `pip install pyinstaller`; Windows SDK
    installed for `makeappx` / `signtool` / `appcert`; the ≈$19 Microsoft
    individual developer registration completed by the owner; **and a clean
-   test machine or VM** — A3's "no Python, no OneDrive, no `sbrya` account"
+   test machine or VM** — A3's "no Python, no OneDrive, no `<user>` account"
    condition cannot be met on this laptop, which the draft also did not
    account for.
 1. **Build repair** — `Sentinel-Forge.spec` corrected to the real entry
    point (`sentinel_personal_development.py`), bundled-data list audited
    against what actually exists in the repo; a reproducible PyInstaller
    one-folder build.
-2. **Portability pass** — no literal `C:\Users\sbrya\...` path anywhere
+2. **Portability pass** — no literal `%USERPROFILE%\...` path anywhere
    in shipped source; every OneDrive-assumed location gains a fallback
    for machines without OneDrive (plain `Documents` / `%LOCALAPPDATA%`);
    a sane first-run on a computer that has never seen this app.
@@ -78,7 +78,7 @@ of the sprint.
    installable, uninstallable MSIX.
 5. **Certification testing** — Windows App Certification Kit run against
    the MSIX; clean-machine test (no Python installed, no OneDrive, no
-   `sbrya` account).
+   `<user>` account).
 6. **IP-clean pass** (added by logged decision, owner's audit order
    2026-08-06) — rename the user-facing "Pomodoro" feature (registered
    trademark, Cirillo, actively enforced against timer software) to a
@@ -143,7 +143,7 @@ of the sprint.
 - **A1** `pyinstaller Sentinel-Forge.spec` completes clean and the
   resulting exe launches on a machine with no Python installed.
 - **A2** Static gate added to the suite: shipped source contains no
-  literal user-specific path (`sbrya`, hardcoded `C:\Users`); full suite
+  literal user-specific path (`<user>`, hardcoded `C:\Users`); full suite
   green with the gate in it. **Amendment C:** done means the three literals
   at lines 107, 108, 118 are gone and `_onedrive_root()` has a real
   no-OneDrive fallback — the gate asserts those four, not a sentiment.

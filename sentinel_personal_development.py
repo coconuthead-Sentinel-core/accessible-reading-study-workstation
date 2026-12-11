@@ -10293,15 +10293,42 @@ class BookReader:
         -- a guard that names one path must name every path to the same
         data -- for the sixth time on 2026-12-10.
 
-        Returns True when the row is gone, False when it is not.
+        W-08 (2026-12-11): D-14's version returned a BOOLEAN and said
+        True whenever no exception was raised -- so a stale selection,
+        where the row was already gone, DELETED NOTHING and was reported
+        as a committed delete. "I asked" is not "it happened"; the
+        postcondition has to be verified (design by contract).
+
+        The row count must come from `cursor.rowcount` on the connection
+        that RAN the statement. Grok's correction in review: `_db_exec`
+        returns `lastrowid` and opens its own connection, and a
+        successful DELETE returns 0 there -- so reading its result as
+        "rows affected" would have reported EVERY delete, including a
+        real one, as a stale selection. That would have been a worse
+        defect than the one being fixed.
+
+        Returns one of three outcomes, because there are three:
+          "deleted" -- the row was there and is now gone
+          "missing" -- there was no such row (stale selection)
+          "failed"  -- the database refused; nothing changed
         """
         try:
-            self._db_exec("DELETE FROM v2mom_goals WHERE id=?", (gid,))
+            # The `except` sits OUTSIDE the `with` deliberately. sqlite3's
+            # connection context manager commits on a CLEAN exit, and an
+            # exception caught INSIDE the block is a clean exit -- so
+            # catching it there would commit the very write this is
+            # meant to abandon.
+            with _db_transaction() as con:
+                _affected = con.execute(
+                    "DELETE FROM v2mom_goals WHERE id=?", (gid,)).rowcount
         except Exception as e:
             _qlog(f"v2mom-delete: FAILED id={gid} — {e!r}")
-            return False
-        _qlog(f"v2mom-delete: committed id={gid}")
-        return True
+            return "failed"
+        if not _affected:
+            _qlog(f"v2mom-delete: no such row id={gid} (stale selection)")
+            return "missing"
+        _qlog(f"v2mom-delete: committed id={gid} rows={_affected}")
+        return "deleted"
 
     def open_v2mom(self):
         """The 'Why' engine: a goal isn't real until you can say WHY it matters
@@ -10479,18 +10506,52 @@ class BookReader:
                     "No V2MOM goal is selected — pick one from the list "
                     "to delete it.")
                 return
-            _vtitle = (_get("vision") or "").strip().splitlines()
+            # W-08 (2026-12-11): the confirm read `_get("vision")` -- the
+            # WIDGET's text. So renaming the vision without saving and
+            # then pressing Delete asked the owner to confirm destroying
+            # something by a name that is not what is in the database.
+            # A destructive confirm must name the STORED row.
+            try:
+                _srow = self._db_query(
+                    "SELECT vision FROM v2mom_goals WHERE id=?", (gid,))
+            except Exception as e:
+                _qlog(f"v2mom-delete: FAILED reading id={gid} — {e!r}")
+                messagebox.showerror(
+                    "Could not delete",
+                    "That V2MOM goal could not be read, so nothing was "
+                    "deleted — details are in qa_debug.log.")
+                return
+            if not _srow:
+                _qlog(f"v2mom-delete: refused, id={gid} not in the table")
+                self.set_status(
+                    "That V2MOM goal is already gone — refreshing the list.")
+                _refresh_list()
+                return
+            _vtitle = (_srow[0][0] or "").strip().splitlines()
             _vtitle = _vtitle[0][:60] if _vtitle else "(untitled)"
             if not messagebox.askyesno(
                     "Delete goal",
-                    f"Delete “{_vtitle}”?\n\nThis cannot be undone."):
+                    f"Delete “{_vtitle}”?\n\nThis cannot be undone.",
+                    default="no",
+                    parent=self.root):
                 _qlog(f"v2mom-delete: declined by owner id={gid}")
                 return
-            if not self._v2mom_delete(gid):
+            # THREE outcomes, switched explicitly. The old caller read a
+            # boolean, and `if not self._v2mom_delete(gid)` would NEVER
+            # fire against a string return -- "failed" is truthy. Changing
+            # the helper without changing this would have silently
+            # disabled the error path D-14 added.
+            _outcome = self._v2mom_delete(gid)
+            if _outcome == "failed":
                 messagebox.showerror(
                     "Could not delete",
                     "That V2MOM goal could not be deleted — details are in "
                     "qa_debug.log. The list has not been changed.")
+                return
+            if _outcome == "missing":
+                self.set_status(
+                    f"“{_vtitle}” was already gone — refreshing the list.")
+                _new(); _refresh_list()
                 return
             self.set_status(f"🗑 Deleted “{_vtitle}”.")
             _new(); _refresh_list()
@@ -26594,11 +26655,28 @@ class BookReader:
             "SELECT COALESCE(MAX(sort_order),-1)+1 FROM planner_tasks "
             "WHERE day=?", (dstr,))[0][0]
         now = datetime.now().isoformat()
-        rowid = self._db_exec(
-            "INSERT INTO planner_tasks "
-            "(day,title,minutes,done,sort_order,created_at,updated_at,goal_id) "
-            "VALUES (?,?,?,0,?,?,?,?)",
-            (dstr, clean, int(minutes or 0), nxt, now, now, goal_id))
+        # W-05 (2026-12-11). The check above is check-then-act: between
+        # its SELECT and this INSERT nothing holds the invariant, and
+        # Codex ran two connections through it where BOTH passed the
+        # check and BOTH inserted. The real guard is now a UNIQUE index
+        # in the schema (study_db.py, after the goal_id ALTER), so the
+        # database refuses the second row.
+        #
+        # Losing that race is the CORRECT outcome, not an error -- the
+        # invariant held and the row the owner wanted is already there.
+        # So it is reported exactly as the cheap check reports it.
+        try:
+            rowid = self._db_exec(
+                "INSERT INTO planner_tasks "
+                "(day,title,minutes,done,sort_order,created_at,updated_at,"
+                "goal_id) VALUES (?,?,?,0,?,?,?,?)",
+                (dstr, clean, int(minutes or 0), nxt, now, now, goal_id))
+        except sqlite3.IntegrityError as e:
+            if goal_id is not None and "ux_planner_goal_day" in str(e):
+                _qlog(f"planner-insert: lost the (goal_id={goal_id}, "
+                      f"day={dstr}) race — deduped by the index")
+                return 0, "duplicate"
+            raise
         return rowid, "added"
 
     def _planner_add_task(self, dstr: str, entry=None) -> None:
@@ -27970,10 +28048,59 @@ class BookReader:
         # Calendar tie-in (pinned bottom).
         tk.Label(tie, text="📅 Add next step to calendar on:", bg=BG_PANEL,
                  fg=FG_TEXT, font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
-        day_e = tk.Entry(tie, bg=BG_INPUT, fg=FG_TEXT, insertbackground=FG_TEXT,
+        # W-03 (2026-12-11). `_user_typed` was set by a <KeyRelease>
+        # binding, which observes ONE INPUT DEVICE rather than the value.
+        # So a paste by mouse or context menu, a programmatic prefill, and
+        # `＋ New` all left the flag stale -- Save then scheduled for
+        # today while the box showed another date, and New reset the value
+        # while the previous preview stayed on screen.
+        #
+        # The principle is event-driven invalidation: derived state must be
+        # invalidated by EVERY mutation path, not the one the author
+        # happened to think of. The mechanism for "tell me whenever this
+        # value changes, however it changed" is a trace on the variable,
+        # not a keyboard event.
+        #
+        # Proof that the device binding was fragile beyond theory: a test
+        # driving `event_generate("<KeyRelease>")` on this very widget did
+        # NOT set the flag, so a gate written against it exercised
+        # nothing and passed. A variable trace fires on that write.
+        day_var = tk.StringVar(value=date.today().strftime("%Y-%m-%d"))
+        day_e = tk.Entry(tie, textvariable=day_var, bg=BG_INPUT, fg=FG_TEXT,
+                         insertbackground=FG_TEXT,
                          relief=tk.FLAT, font=("Segoe UI", 10), width=12)
-        day_e.insert(0, date.today().strftime("%Y-%m-%d"))
         day_e.pack(side=tk.LEFT, padx=(6, 6))
+        day_e._user_typed = False
+        # Provenance. A machine write must not be mistaken for a choice;
+        # Grok's correction: if the trace were bound BEFORE the initial
+        # value, the prefilled today would read as "the date you set" on
+        # every new form -- which pins the box and makes carry_day's
+        # future-target rule unreachable. So the value is set above, and
+        # the trace is added below it.
+        _day_machine = {"writing": False}
+
+        def _set_day_programmatically(value):
+            """The ONLY way code may change this field. Every machine
+            writer goes through here: the sync, _load, and _clear_form."""
+            _day_machine["writing"] = True
+            try:
+                day_var.set(value)
+            finally:
+                _day_machine["writing"] = False
+            day_e._user_typed = False
+            try:
+                _echo_planner_day()
+            except NameError:
+                pass        # construction order; the echo syncs later
+
+        def _on_day_changed(*_a):
+            # Fires for ANY change: keystroke, paste, menu, programmatic.
+            day_e._user_typed = not _day_machine["writing"]
+            try:
+                _echo_planner_day()
+            except NameError:
+                pass
+        day_var.trace_add("write", _on_day_changed)
 
         def _sync_calendar_day(*_a):
             """Point the calendar field at the goal's target date.
@@ -27989,8 +28116,9 @@ class BookReader:
             want = (_dates.normalise(target_e.get())
                     or date.today().strftime("%Y-%m-%d"))
             if day_e.get().strip() != want:
-                day_e.delete(0, tk.END)
-                day_e.insert(0, want)
+                # W-03: through the one machine-writer, so the flag and
+                # the preview are both corrected by the same call.
+                _set_day_programmatically(want)
             # D-08: the field just moved without a keystroke, so the echo
             # must be recomputed or it would describe the OLD day. This is
             # the same ordering fault D-02a fixed in _load.
@@ -28025,10 +28153,10 @@ class BookReader:
             else:
                 day_echo.configure(text=f"→ {_d}", fg=FG_MUTED)
 
-        def _mark_day_typed(_e=None):
-            day_e._user_typed = True
-            _echo_planner_day()
-        day_e.bind("<KeyRelease>", _mark_day_typed)
+        # The <KeyRelease> binding is GONE. The trace above covers the
+        # keyboard and every other path, and keeping both would mean two
+        # writers for one flag -- which is the shape of the defect this
+        # fixes.
         day_e.bind("<FocusIn>", lambda _e: self._set_mic_target(day_e),
                    add="+")
 
@@ -28300,10 +28428,73 @@ class BookReader:
             _set_text(action_t, action)
             _draw_goal_graph()
 
+        def _draft_in_progress():
+            """True when the worksheet holds UNSAVED work of the owner's.
+
+            Counts only fields he fills himself. NOT the calendar box --
+            it is prefilled with today at construction -- and NOT the
+            area badge, which always carries a label. Including either
+            would make this always true, which is how the first version
+            of W-01's test became unfalsifiable.
+            """
+            if state["id"] is not None:
+                return False        # a saved goal is loaded, not a draft
+            try:
+                return bool(
+                    _title_text().strip()
+                    or target_e.get().strip()
+                    or any(t.get("1.0", tk.END).strip()
+                           for t in _goal_text_fields))
+            except Exception as e:
+                _qlog(f"goals-draft-check: failed — {e!r}")
+                return True         # never let the CHECK lose the draft
+
         def _on_select(_e=None):
             sel = lb.curselection()
-            if sel and 0 <= sel[0] < len(records):
-                _load(records[sel[0]])
+            if not (sel and 0 <= sel[0] < len(records)):
+                return
+            # W-11 (2026-12-11). THE EIGHTH LAW 11 PATH, found by Grok
+            # in review -- neither the maintainer nor the auditor had
+            # looked here.
+            #
+            # This called `_load` with NO dirty check, so clicking a
+            # saved goal while a half-typed worksheet was on screen
+            # OVERWROTE every field, silently. It is the same work-loss
+            # class as D-01 (the room entry) and W-01 (the delete
+            # button) -- the THIRD route to the same destruction.
+            #
+            # The contrast proves it was an oversight rather than a
+            # decision: the REVIEW room's own `_on_select` calls
+            # `_save(silent=True)` before `_load`. Same shape, two rooms,
+            # one guard.
+            #
+            # A silent save is NOT the right answer here, though. In the
+            # Review room the row already exists; here it would CREATE a
+            # goal the owner never asked to keep, and open the Matrix and
+            # file a planner row while doing it. So this asks -- which is
+            # the correct affordance for an explicit navigation the owner
+            # initiated, and is why W-01's declined delete asks nothing
+            # while this does.
+            if _draft_in_progress():
+                _qlog("goals-select: unsaved draft, asking before load")
+                if not messagebox.askyesno(
+                        "Unsaved worksheet",
+                        "This worksheet has not been saved yet.\n\n"
+                        "Open the goal you clicked and lose what you have "
+                        "typed?",
+                        default="no",
+                        parent=self.root):
+                    _qlog("goals-select: load declined, draft kept")
+                    self.set_status(
+                        "Kept your unsaved worksheet — press Save to keep "
+                        "it, or ＋ New to start over.")
+                    try:        # un-highlight the row he did not open
+                        lb.selection_clear(0, tk.END)
+                    except tk.TclError:
+                        pass
+                    return
+                _qlog("goals-select: owner chose to discard the draft")
+            _load(records[sel[0]])
         lb.bind("<<ListboxSelect>>", _on_select)
 
         def _clear_form():
@@ -28329,9 +28520,9 @@ class BookReader:
             # Law 11: the flag guarded ONE path (_sync_calendar_day) and
             # every function that REPLACES the form -- New, Delete, the
             # panel build, all of which come through here -- left it set.
-            day_e.delete(0, tk.END)
-            day_e.insert(0, date.today().strftime("%Y-%m-%d"))
-            day_e._user_typed = False
+            # W-03: one machine-writer. This also resets the PREVIEW,
+            # which `＋ New` previously left showing the old goal's day.
+            _set_day_programmatically(date.today().strftime("%Y-%m-%d"))
             _draw_goal_graph()
             lb.selection_clear(0, tk.END)
             title_e.focus_set()
@@ -28437,16 +28628,26 @@ class BookReader:
                 # confirmation-at-commit fix, not a logic change: the row
                 # was always written correctly.
                 _said_area = area_var.get().strip() or "no area"
-                if not _dates.normalise(target_e.get()):
-                    self.set_status(
-                        f"{_verb} goal #{state['id']} in {_said_area}: "
-                        f"{gtitle} — but it has "
-                        "NO TARGET DATE, so it cannot be tracked as on-track "
-                        "or overdue. Add one above and save again.")
-                else:
-                    self.set_status(
-                        f"{_verb} goal #{state['id']} in {_said_area}: "
-                        f"{gtitle}")
+                # W-06 (2026-12-11): this USED to write the status here,
+                # and on a new goal the carry block below then
+                # OVERWROTE the whole sentence -- so D-07's life area was
+                # correct for about one instant, and the missing-target-
+                # date warning vanished with it. My D-07 gate asserted
+                # the string was BUILT and never asserted what remained
+                # VISIBLE after the full callback, which is a gate
+                # testing the author's intention instead of the owner's
+                # experience.
+                #
+                # So the status is now COMPOSED, not written twice. One
+                # head, an optional warning, an optional carry clause,
+                # and exactly ONE set_status at the end of the callback.
+                _head = (f"{_verb} goal #{state['id']} in {_said_area}: "
+                         f"{gtitle}")
+                _warn = ("" if _dates.normalise(target_e.get()) else
+                         " — but it has NO TARGET DATE, so it cannot be "
+                         "tracked as on-track or overdue. Add one above "
+                         "and save again.")
+                _tail = ""          # the carry clause, filled in below
                 if was_new:
                     # §12 Phase B (owner's order, 2026-07-27): the flow
                     # CARRIES, not just advances — the goal's next
@@ -28504,15 +28705,37 @@ class BookReader:
                         # the day the same way.
                         today, _why, _subst = _resolve_planner_day()
                         if not today:
-                            # A typed date that cannot be read. The goal is
-                            # already saved; do NOT file a planner row on a
-                            # guessed day. Say why instead.
+                            # W-02 (2026-12-11). A typed date that cannot
+                            # be read. The goal is ALREADY SAVED; do not
+                            # file a planner row on a guessed day.
+                            #
+                            # THIS BRANCH HAD NO RETURN. I wrote it on
+                            # 2026-12-10 and it announced a refusal and
+                            # then fell straight through to the insert
+                            # below, passing None as the day -- and the
+                            # status was overwritten further down by a
+                            # sentence reading "the Planner for None".
+                            # I treated a message as control flow. It is
+                            # the mirror of a fault an audit caught in my
+                            # draft the same day, where a refuse branch
+                            # sat AFTER an unconditional return and could
+                            # never run. Both are the same error.
+                            #
+                            # Note what the row count does NOT prove:
+                            # planner_tasks.day is TEXT NOT NULL
+                            # (study_db.py:242), so None RAISES, the
+                            # except below swallows it, and no row is
+                            # stored EITHER WAY. My own acceptance check
+                            # for this fix asserted zero rows and could
+                            # not have failed. The observable difference
+                            # is the STATUS, so that is what the gate
+                            # reads.
                             _qlog(f"flow-carry: refused, unreadable date — {_why}")
                             self.set_status(
-                                f"Goal saved. The calendar date was not "
-                                f"understood, so nothing was added to the "
-                                f"Planner — {_why}")
-                            carry = ""
+                                _head + _warn +
+                                " The calendar date was not understood, so "
+                                f"nothing was added to the Planner — {_why}")
+                            return          # ← the fix
                         try:
                             # QA-18: this was the ONLY guarded insert of
                             # six. Its check now lives in
@@ -28564,32 +28787,39 @@ class BookReader:
                             "delegate": "Delegate",
                             "later": "Do Later"}.get(
                                 str(_quadrant).lower(), str(_quadrant))
+                    # W-06: these COMPOSE the carry clause now instead of
+                    # writing the status. #54's `if landed` structure is
+                    # kept exactly -- it is what makes `today` and
+                    # `_subst` safe to format -- only the set_status calls
+                    # become assignments, so the area and the
+                    # missing-date warning survive into the final line.
                     if landed:
                         _day_said = ("today's Planner" if today ==
                                      _today_iso else f"the Planner for {today}")
                         _fallback = (f" (no usable target date, so {today})"
                                      if _subst else "")
                         if planned:
-                            self.set_status(
-                                f"⚔ Carried → {_box} + {_day_said}: "
-                                f"“{carry}”{_fallback}. Sort the rest: "
-                                "schedule / delegate / do later.")
+                            _tail = (f" ⚔ Carried → {_box} + {_day_said}: "
+                                     f"“{carry}”{_fallback}. Sort the rest: "
+                                     "schedule / delegate / do later.")
                         elif dup:
-                            self.set_status(
-                                f"⚔ Carried into {_box}: “{carry}” — "
-                                f"already on {_day_said}, not doubled.")
+                            _tail = (f" ⚔ Carried into {_box}: “{carry}” — "
+                                     f"already on {_day_said}, not doubled.")
                         else:
-                            self.set_status(
-                                f"⚔ Carried into {_box}: “{carry}” — the "
-                                f"{_day_said} leg didn't land; add it there "
-                                "by hand.")
+                            _tail = (f" ⚔ Carried into {_box}: “{carry}” — "
+                                     f"the {_day_said} leg didn't land; add "
+                                     "it there by hand.")
                     else:
                         _qlog(
                             f"flow-carry: declined — goal #{state['id']} "
                             "kept, planner skipped")
-                        self.set_status(
-                            f"💾 Goal #{state['id']} saved — the carry didn't "
-                            f"land; sort “{gtitle}” in the Matrix by hand.")
+                        _tail = (" ⚔ The carry didn't land; sort "
+                                 f"“{gtitle}” in the Matrix by hand.")
+                # W-06: THE ONE STATUS WRITE, after the whole callback.
+                # Everything above composes; nothing above writes. This is
+                # the line the gate reads, because it is the only line the
+                # owner ever sees.
+                self.set_status(_head + _warn + _tail)
             except Exception as e:
                 messagebox.showerror("Could not save goal", str(e))
 
@@ -28631,17 +28861,12 @@ class BookReader:
                 # worksheet would have reported a draft. `target_e` is
                 # NOT prefilled (written only by _load, :28271), so text
                 # there is a genuine signal.
-                try:
-                    _draft = bool(
-                        _title_text().strip()
-                        or target_e.get().strip()
-                        or any(t.get("1.0", tk.END).strip()
-                               for t in _goal_text_fields))
-                except Exception as e:
-                    # Never let the draft CHECK be the thing that loses
-                    # the draft. If we cannot tell, assume there is one.
-                    _qlog(f"goal-delete: draft check failed — {e!r}")
-                    _draft = True
+                # W-11 refactor: ONE definition of "a draft", shared with
+                # the list-click guard. Two copies of this predicate would
+                # be Law 11 applied to the draft check itself -- and that
+                # law is at eight because its sibling paths keep drifting
+                # apart.
+                _draft = _draft_in_progress()
                 _qlog("goal-delete: refused, nothing selected, "
                       f"draft_kept={_draft}")
                 if _draft:
@@ -28689,10 +28914,28 @@ class BookReader:
                 if not _row:
                     # Exit 2. Without this the handler reports a commit for
                     # a goal that was already gone.
-                    _qlog(f"goal-delete: refused, id={gid} not in the table")
+                    #
+                    # W-12 (2026-12-11): this called `_clear_form()`, so
+                    # discovering a stale selection ALSO threw away
+                    # whatever was on screen -- including edits the owner
+                    # had made to the loaded goal. Same family as D-01,
+                    # W-01 and W-11; the FOURTH route to the same loss,
+                    # and the mildest, because the goal itself is already
+                    # gone from the table.
+                    #
+                    # The form is now left alone. The id is dropped so
+                    # the next Save is an INSERT rather than an UPDATE of
+                    # a row that no longer exists, and the status says
+                    # exactly that -- his words are still on screen and
+                    # he can keep them with one press.
+                    _qlog(f"goal-delete: refused, id={gid} not in the table, "
+                          "form kept")
+                    state["id"] = None
+                    _set_mode()
                     self.set_status(
-                        "That goal is already gone — refreshing the list.")
-                    _clear_form()
+                        "That goal is already gone — the list has been "
+                        "refreshed. What is on screen has been kept; press "
+                        "Save to file it as a new goal.")
                     _refresh_list()
                     return
                 _gtitle = _row[0][0] or "(untitled)"
@@ -29491,9 +29734,24 @@ class BookReader:
             sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
         except tk.TclError:
             sw, sh = 1280, 800
-        # One row-height taller per extra measure. Without this the fixed
-        # 340 would clip the bottom of the form.
-        dw, dh = 480, 340 + 34 * _extra
+        # W-07 (2026-12-11). The 2026-12-10 fix grew the window by one
+        # row-height per extra measure, which is UNBOUNDED -- it just
+        # moved the problem to the display. Codex measured it: 30
+        # synthetic measures on a 617 px screen produced 30 entries of
+        # which Tk mapped 12, and left the final entry ONE PIXEL tall.
+        #
+        # My real-render test used five measures, so it proved the easy
+        # case. "Five rows work" was never the claim worth making.
+        #
+        # Bounded viewport: a container rendering an unbounded collection
+        # must SCROLL. Clamp to the screen, and scroll the slot list when
+        # the content needs more than that. The button row stays OUTSIDE
+        # the scrolled area, packed side=BOTTOM first, so the 7-pixel
+        # Save starvation cannot come back through this door.
+        _needed = 340 + 34 * _extra
+        _avail = max(280, sh - 90)
+        dw, dh = 480, min(_needed, _avail)
+        _scrolls = _needed > _avail
         win.geometry(f"{dw}x{dh}+{max(0,(sw-dw)//2)}+{max(0,(sh-dh)//2-24)}")
         win.configure(bg=BG_DARK)
         # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
@@ -29546,11 +29804,65 @@ class BookReader:
                   relief=tk.FLAT, padx=14, pady=5, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
+        # W-07: the rows' parent. Either the window itself, or an inner
+        # frame inside a scrolling canvas -- decided ABOVE from the
+        # screen, so the common 2-3 measure case looks exactly as before
+        # and no scrollbar appears.
+        if _scrolls:
+            _vp = tk.Frame(win, bg=BG_DARK)
+            _vp.pack(fill=tk.BOTH, expand=True)
+            _cv = tk.Canvas(_vp, bg=BG_DARK, highlightthickness=0,
+                            borderwidth=0)
+            _vsb = tk.Scrollbar(_vp, orient=tk.VERTICAL, command=_cv.yview)
+            _cv.configure(yscrollcommand=_vsb.set)
+            _vsb.pack(side=tk.RIGHT, fill=tk.Y)
+            _cv.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+            _rows_parent = tk.Frame(_cv, bg=BG_DARK)
+            _cv_window = _cv.create_window((0, 0), window=_rows_parent,
+                                           anchor="nw")
+
+            def _fit_scroll(_e=None):
+                try:
+                    _cv.configure(scrollregion=_cv.bbox("all"))
+                    _cv.itemconfig(_cv_window, width=_cv.winfo_width())
+                except tk.TclError:
+                    pass
+            _rows_parent.bind("<Configure>", _fit_scroll)
+            _cv.bind("<Configure>", _fit_scroll)
+
+            def _wheel(e):
+                try:
+                    _cv.yview_scroll(int(-1 * (e.delta / 120)), "units")
+                except tk.TclError:
+                    pass
+            _cv.bind("<MouseWheel>", _wheel)
+            _rows_parent.bind("<MouseWheel>", _wheel)
+
+            def _show_focused(e):
+                """Tab DOES NOT scroll a canvas. Grok's correction: without
+                this, a focus can land on a row that is scrolled out of
+                sight, and a test measuring the widget would still read a
+                plausible height. Move the view to the focused row."""
+                try:
+                    _fit_scroll()
+                    _top = e.widget.winfo_rooty() - _cv.winfo_rooty()
+                    _h = max(1, _cv.winfo_height())
+                    if _top < 0 or _top + e.widget.winfo_height() > _h:
+                        _region = _cv.bbox("all")
+                        if _region and _region[3]:
+                            _cv.yview_moveto(
+                                max(0.0, (_cv.canvasy(0) + _top) / _region[3]))
+                except tk.TclError:
+                    pass
+        else:
+            _rows_parent = win
+            _show_focused = None
+
         slots = []
         for i in range(3 + _extra):
             mid = measures[i][0] if i < len(measures) else None
             txt = measures[i][1] if i < len(measures) else ""
-            row = tk.Frame(win, bg=BG_DARK)
+            row = tk.Frame(_rows_parent, bg=BG_DARK)
             row.pack(fill=tk.X, padx=14, pady=3)
             tk.Label(row, text=f"{i+1}.", bg=BG_DARK, fg=FG_MUTED,
                      font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
@@ -29563,27 +29875,64 @@ class BookReader:
 
         def _save():
             now = datetime.now().isoformat()
+            # W-04 (2026-12-11). This loop issued each statement through
+            # `_db_exec`, which opens its OWN connection and commits
+            # before it returns -- so one logical save was N independent
+            # commits. Codex forced the second write of a two-edit save
+            # to fail: the error dialog appeared and SQLite KEPT the
+            # first edit. The owner was told the save failed while half
+            # of it was on disk.
+            #
+            # ACID atomicity: one logical save is one transaction. The
+            # helper for this already existed and I nearly invented a
+            # second one -- `study_db.transaction`, imported here as
+            # `_db_transaction` since line 33 and already used for four
+            # paired writes. Grok's review caught that; one grep would
+            # have.
+            #
+            # Two details that are the whole fix:
+            #   1. The statements run on the YIELDED connection. A BEGIN
+            #      wrapped around `_db_exec` calls would cover nothing,
+            #      because each opens and commits its own.
+            #   2. The `except` sits OUTSIDE the `with`. sqlite3's
+            #      connection context manager commits on a CLEAN exit,
+            #      and an exception caught INSIDE the block is a clean
+            #      exit -- so catching it there would commit the partial
+            #      write this exists to prevent.
+            _writes = 0
             try:
-                for i, (mid, var) in enumerate(slots):
-                    t = var.get().strip()
-                    if mid is not None:
-                        if t:
-                            self._db_exec(
-                                "UPDATE lead_measures SET text=?,active=1,"
-                                "sort_order=?,updated_at=? WHERE id=?",
-                                (t, i, now, mid))
-                        else:
-                            self._db_exec(
-                                "UPDATE lead_measures SET active=0,updated_at=? "
-                                "WHERE id=?", (now, mid))
-                    elif t:
-                        self._db_exec(
-                            "INSERT INTO lead_measures (text,sort_order,active,"
-                            "created_at,updated_at) VALUES (?,?,1,?,?)",
-                            (t, i, now, now))
+                with _db_transaction() as con:
+                    for i, (mid, var) in enumerate(slots):
+                        t = var.get().strip()
+                        if mid is not None:
+                            if t:
+                                con.execute(
+                                    "UPDATE lead_measures SET text=?,active=1,"
+                                    "sort_order=?,updated_at=? WHERE id=?",
+                                    (t, i, now, mid))
+                            else:
+                                con.execute(
+                                    "UPDATE lead_measures SET active=0,"
+                                    "updated_at=? WHERE id=?", (now, mid))
+                            _writes += 1
+                        elif t:
+                            con.execute(
+                                "INSERT INTO lead_measures (text,sort_order,"
+                                "active,created_at,updated_at) "
+                                "VALUES (?,?,1,?,?)", (t, i, now, now))
+                            _writes += 1
             except Exception as e:
-                messagebox.showerror("Could not save", str(e))
+                _qlog(f"scoreboard-save: ROLLED BACK after {_writes} "
+                      f"statement(s) — {e!r}")
+                messagebox.showerror(
+                    "Could not save",
+                    "Nothing was changed — your measures are exactly as "
+                    f"they were.\n\n{e}",
+                    parent=win)
+                # The dialog STAYS OPEN, so what he typed survives the
+                # failure and he can try again without retyping it.
                 return
+            _qlog(f"scoreboard-save: committed {_writes} statement(s)")
             self._refresh_scoreboard()
             self.set_status("🏆 Scoreboard updated.")
             _close()

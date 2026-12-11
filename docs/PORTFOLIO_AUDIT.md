@@ -102,7 +102,7 @@ contractor would additionally bill to reproduce.
 |---|---|
 | 7 unmerged branches | `local-ai-workstation-scaffold:claude/wizardly-…` (9 commits ahead), `tiered-memory-orchestration-service:claude/setup-quantum-nexus` (2), `Neural-Lattice:claude/neural-lattice-docs` + 3 `copilot/*` (1 each), `multi-provider-llm-platform:claude/setup-sentinel-forge` (1). Deleting these destroys commits — review or merge first. |
 | C: drive critical | **2.0 GB free.** Recycle Bin holds 539 items / ~0.8 GB — sampled contents are all book `.docx` + `.meta.json` sidecars from old Library removals, no code. Verdict: safe to empty after a 60-second visual scan (owner action). |
-| Stale third clone | `C:\Users\sbrya\Desktop\Sentinel personal Development` (local Desktop, capital-D naming) — clean but 1 commit behind; not part of the two-clone protocol. Recommend removing or repurposing. |
+| Stale third clone | `%USERPROFILE%\Desktop\Sentinel personal Development` (local Desktop, capital-D naming) — clean but 1 commit behind; not part of the two-clone protocol. Recommend removing or repurposing. |
 | Old backup folder | `OneDrive\Sentinel personal development backup 20260621-015858` — June snapshot, superseded by GitHub + two live clones. Candidate for the E: drive. |
 | Uncommitted work | `Desktop\multi-agent-orchestration-prototype-GitHub` (8 dirty files, April), `OneDrive\Desktop\sdlc-document-automation` (1 dirty file), `OneDrive\Desktop\Claude AI` (9 dirty files, last commit April). Commit or discard deliberately. |
 | E: backup drive | **Not connected during this audit** — its backup state could not be verified. Reconnect and re-verify. |

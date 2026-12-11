@@ -77,11 +77,36 @@ Read this first; it is short on purpose.
     under pytest, `tests/test_rooms_smoke.py` reports **22 skipped**;
     run under unittest — which is what the gate uses — the same file
     reports `Ran 22 tests ... OK`. The 22 real-Tk room tests DO run.
-    This is a pytest-collection artifact and it predates batch 3. It
-    matters because those 22 are the most valuable tests in the suite
-    for any Tk change, and a skip count is exactly the signal this
-    shop built a gate to stop trusting. **Verified 2026-12-10 by
-    running the file under both runners.**
+    This is a collection artifact **on this machine, under this
+    pytest and this Tk build** -- it was verified here on 2026-12-10 by
+    running the file under both runners, and that is the whole of the
+    evidence. It is not a general claim about pytest, and nobody should
+    repeat it as one. It matters because those 22 are the most valuable
+    tests in the suite for any Tk change, and a skip count is exactly
+    the signal this shop built a gate to stop trusting.
+
+12. **A test that passes in isolation has proved something about
+    isolation.** Run the gate before you believe a new GUI test.
+    Thirteen tests written on 2026-12-11 passed under `pytest <file>`
+    AND under `unittest` on that same file -- and **three of them
+    failed in the full suite**, because they each built their own
+    `tk.Tk()` and were second Tcl interpreters by the time they ran.
+    `tests/gui_base.py` warns about exactly this in its header; the
+    author of those tests had copied a one-class file instead of
+    reading it. Take the root from `gui_base._shared_root()` and do not
+    destroy it.
+
+13. **An event you cannot deliver is not a test.** Tk does not
+    dispatch to an unmapped widget, and `.invoke()` does not care.
+    `event_generate("<KeyRelease>")` on the Goals calendar box left the
+    flag FALSE; `event_generate("<<ListboxSelect>>")` on the Goals list
+    never reached the handler, in six configurations including the real
+    study workspace. A gate built on either would have been green
+    against unfixed code. Drive a **button** where you can; where you
+    cannot, say in the test that the gate is structural and prove it
+    fails when the guard is removed. This is also why `_user_typed` is
+    now a variable trace and not a key binding (W-03): a flag that only
+    one input device can set is a flag no test and no paste can set.
 
 11. **A real-Tk test must measure, not look.** `winfo_y()` is relative
     to a widget's own parent, so it is 0 for anything in a packed

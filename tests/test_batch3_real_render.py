@@ -28,6 +28,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from datetime import date
 
 try:
     import tkinter as tk
@@ -222,48 +223,90 @@ class Batch3RenderTest(unittest.TestCase):
             self.root.update()
 
 
-class SaveNamesTheAreaTest(unittest.TestCase):
-    """D-07 — a static gate, because this one IS a string question.
+class SaveNamesTheAreaTest(Batch3RenderTest):
+    """D-07 / W-06 — the area must survive into the line he actually sees.
 
-    A live mis-save is on the record: a rebuilt Financial worksheet
-    stored as life_area='mental'. The app filed it exactly as told; what
-    was missing was any sentence telling the owner WHERE it had landed.
-    The area badge sits mid-form, above the fold of a long worksheet, so
-    by the time he reaches Save it is off screen.
+    THIS TEST WAS REPLACED on 2026-12-11 and the reason matters.
+
+    The first version parsed the source for two `set_status` calls
+    containing "goal #" and asserted an f-string part named the area.
+    Codex's WO-009 audit defeated it by substituting a fixed wrong area:
+    the gate stayed green, because a literal in the right position
+    satisfied it. Worse, it asserted the string was BUILT and never
+    asserted what remained VISIBLE -- and on a new goal the carry block
+    then overwrote the whole sentence, so D-07's area was correct for
+    about one instant and the missing-target-date warning vanished with
+    it.
+
+    So this version saves a real goal through the real button and reads
+    the status bar afterwards. The owner's experience, not the author's
+    intention.
     """
 
-    def test_both_save_confirmations_name_the_life_area(self):
-        import ast
-        here = os.path.dirname(os.path.abspath(__file__))
-        src = os.path.join(os.path.dirname(here),
-                           "sentinel_personal_development.py")
-        with open(src, encoding="utf-8") as f:
-            tree = ast.parse(f.read())
-        fn = [n for n in ast.walk(tree)
-              if isinstance(n, ast.FunctionDef) and n.name == "_save_goal"]
-        self.assertEqual(len(fn), 1, "_save_goal is no longer unique")
+    def _fill_and_save(self, frame, with_target_date):
+        boxes = self._walk(frame, "Text")
+        boxes[0].delete("1.0", tk.END)
+        boxes[0].insert("1.0", "W06 area survival probe")
+        if with_target_date:
+            # The target-date entry is the one the app leaves blank; the
+            # calendar box is prefilled with today (:27975). Pick the
+            # blank one so this does not depend on field order.
+            blanks = [e for e in self._walk(frame, "Entry")
+                      if not e.get().strip()]
+            self.assertTrue(blanks, "no blank entry to use as the target")
+            blanks[0].insert(0, date.today().strftime("%Y-%m-%d"))
+        self.root.update()
+        saves = [b for b in self._walk(frame, "Button")
+                 if "Save" in b.cget("text")]
+        self.assertEqual(len(saves), 1, "expected one Save button")
+        saves[0].invoke()
+        self.root.update()
+        return self.app.status_var.get()
 
-        # Only the two CONFIRMATION lines -- the ones naming the goal id.
-        # Checked as f-string parts so a comment mentioning the area
-        # cannot satisfy this: the docstring-matching trap has cost this
-        # board five tickets.
-        confirmations = []
-        for node in ast.walk(fn[0]):
-            if (isinstance(node, ast.Call)
-                    and getattr(node.func, "attr", "") == "set_status"):
-                dumped = ast.dump(node)
-                if "goal #" in dumped:
-                    confirmations.append(dumped)
-        self.assertEqual(
-            len(confirmations), 2,
-            "expected the two save confirmations (dated and undated); "
-            "found %d" % len(confirmations))
-        for dumped in confirmations:
+    def test_the_final_visible_status_names_the_area(self):
+        frame = tk.Frame(self.root)
+        try:
+            self.app._build_goals_panel(frame)
+            self.root.update()
+            said = self._fill_and_save(frame, with_target_date=True)
+            # NOT a regex for "something after 'in'". That was the first
+            # attempt and it was BLIND: substituting an EMPTY area makes
+            # the line read "goal #1 in : title", and the colon satisfies
+            # \S. Verified by inserting Codex's own fault -- the gate
+            # passed. Compare against the REAL area instead, the one the
+            # app itself is holding.
+            expected = self.app._WHEEL_AREAS[0][1]
             self.assertIn(
-                "_said_area", dumped,
-                "a save confirmation names the goal and its id but NOT "
-                "the life area it was filed under -- the owner cannot "
-                "tell from the message that it went to the wrong wheel")
+                expected, said,
+                "the FINAL status the owner sees does not name the life "
+                "area %r. A rebuilt Financial worksheet was once stored "
+                "as 'mental' and nothing on screen said so. It said: %r"
+                % (expected, said))
+            self.assertNotIn(
+                "None", said,
+                "the status contains the word None: %r" % said)
+        finally:
+            frame.destroy()
+            self.root.update()
+
+    def test_the_missing_date_warning_survives_the_carry(self):
+        frame = tk.Frame(self.root)
+        try:
+            self.app._build_goals_panel(frame)
+            self.root.update()
+            said = self._fill_and_save(frame, with_target_date=False)
+            self.assertIn(
+                "NO TARGET DATE", said,
+                "a goal saved with no target date cannot be tracked as "
+                "on-track or overdue, and the warning that says so is "
+                "GONE from the line he sees -- the carry overwrote it. "
+                "It said: %r" % said)
+            self.assertIn(
+                self.app._WHEEL_AREAS[0][1], said,
+                "the area is missing from the same line: %r" % said)
+        finally:
+            frame.destroy()
+            self.root.update()
 
 
 if __name__ == "__main__":

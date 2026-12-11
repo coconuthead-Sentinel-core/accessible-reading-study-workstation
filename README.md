@@ -425,7 +425,7 @@ Every excerpt is a plain Markdown file with YAML front-matter:
 doc_id:         BOOKREADER-EXCERPT-bushido_2026-05-22T13-04-11_v001
 zone:           GREEN
 cognitive_load: 8
-source_book:    "C:/Users/sbrya/OneDrive/Documents/Bushido 1.docx"
+source_book:    "%USERPROFILE%/OneDrive/Documents/Bushido 1.docx"
 timestamp:      2026-05-22T13:04:11
 selection:      true
 word_count:     412
@@ -435,7 +435,7 @@ tags:           []
 # Saved 2026-05-22 13-04 — copy from Bushido 1
 
 - Saved: 2026-05-22T13:04:11
-- Source: C:/Users/sbrya/OneDrive/Documents/Bushido 1.docx
+- Source: %USERPROFILE%/OneDrive/Documents/Bushido 1.docx
 - Word count: 412
 
 ---

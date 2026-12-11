@@ -12,7 +12,7 @@ out of compliance.*
 
 ```
    ┌───────────────────────────────┐
-   │  LIVE INSTALL (OneDrive)      │   C:\Users\sbrya\OneDrive\Sentinel personal development
+   │  LIVE INSTALL (OneDrive)      │   %USERPROFILE%\OneDrive\Sentinel personal development
    │  what run_sentinel.bat starts │   (the desktop shortcut points here)
    └───────────────┬───────────────┘
                    │ commit + push
@@ -24,10 +24,10 @@ out of compliance.*
                    │ pull
                    ▼
    ┌───────────────────────────────┐
-   │  LAPTOP station (NOT OneDrive)│   C:\Users\sbrya\Desktop\Sentinel personal Development
+   │  LAPTOP station (NOT OneDrive)│   %USERPROFILE%\Desktop\Sentinel personal Development
    └───────────────────────────────┘
    ┌───────────────────────────────┐
-   │  ONEDRIVE DESKTOP MIRROR      │   C:\Users\sbrya\OneDrive\Desktop\Sentinel-Forge
+   │  ONEDRIVE DESKTOP MIRROR      │   %USERPROFILE%\OneDrive\Desktop\Sentinel-Forge
    └───────────────────────────────┘
 ```
 
@@ -36,8 +36,8 @@ older links in the history sections below still carry the former
 `sentinel-forge-personal-development` slug and are left as written — the
 archive law applies to the record, not to the instructions).
 
-**The laptop Desktop is NOT the OneDrive Desktop.** `C:\Users\sbrya\Desktop`
-and `C:\Users\sbrya\OneDrive\Desktop` are different folders on this machine,
+**The laptop Desktop is NOT the OneDrive Desktop.** `%USERPROFILE%\Desktop`
+and `%USERPROFILE%\OneDrive\Desktop` are different folders on this machine,
 and the project has a checkout in each. The old "laptop and OneDrive are the
 same files" shortcut is what let one station drift 109 commits behind
 unnoticed. Mirror agreement is an acceptance criterion (`docs/SCOPE.md` §3):
@@ -57,7 +57,65 @@ single source of truth. Never let a feature exist only in an unpushed local copy
 file, with the GitHub copy *older* than the running one. *Compare before you
 destroy; sync before you walk away.*
 
-## 2. Branching policy
+## 2. The review workflow — three assistants, one author
+
+*Added 2026-12-11 on the proprietor's standing order. This section is the
+process itself, not a description of a past session.*
+
+```
+   ┌──────────────────────────────────────────────────────────┐
+   │  1. PSEUDOCODE                       Claude               │
+   │     Written to the textbook, before any code exists.      │
+   │     Named principles, acceptance checks, open questions.  │
+   └──────────────────────┬───────────────────────────────────┘
+                          │  memo
+                          ▼
+   ┌──────────────────────────────────────────────────────────┐
+   │  2. DESIGN REVIEW                    Grok                 │
+   │     Reviews the PSEUDOCODE. Catches design faults while   │
+   │     they are still free to fix.                           │
+   └──────────────────────┬───────────────────────────────────┘
+                          │  corrections resolved on the record
+                          ▼
+   ┌──────────────────────────────────────────────────────────┐
+   │  3. IMPLEMENTATION                   Claude  (ONLY)       │
+   │     One sprint. Gate green, then commit and push.         │
+   └──────────────────────┬───────────────────────────────────┘
+                          │  the complete diff
+                          ▼
+   ┌──────────────────────────────────────────────────────────┐
+   │  4. CODE AUDIT                       ChatGPT / Codex      │
+   │     Reviews what was WRITTEN. Hunts bugs introduced by    │
+   │     the fix and checks the fix was appropriate.           │
+   └──────────────────────────────────────────────────────────┘
+```
+
+**Claude is the only assistant that edits files.** Grok reviews before,
+ChatGPT reviews after. Neither writes code, and a review is advice, not
+an instruction to be applied unread — each correction is verified against
+the source before it is accepted, and a correction that is wrong is
+answered with evidence.
+
+**Why the order is not negotiable.** The first run of this process
+(WO-010, 2026-12-11) put the design in front of Grok before any code was
+written, and the review found **six** design faults. Three of them would
+have been merged:
+
+| Fault caught in pseudocode | What it would have cost |
+| --- | --- |
+| A draft check that read "any field" | Unfalsifiable — the calendar box is prefilled and the area badge always carries a label, so it was always true |
+| An acceptance check asserting "zero planner rows" | `planner_tasks.day` is `TEXT NOT NULL`, so no row is written either way — the check could not fail |
+| A migration keeping the LOWEST rowid | Would have kept the stale row and detached the one the owner actually edited |
+
+The audit side has earned its place the same way: the WO-009 code audit
+inserted one fault per test into 28 gates and **nine stayed green**.
+
+**This is IV&V** — Independent Verification and Validation, as
+ISO/IEC/IEEE 12207 and IEEE 1012 describe it. The operative property is
+not that a reviewer is cleverer. It is that a reviewer is **somewhere
+else**, and so does not share the blind spot that produced the work.
+
+## 3. Branching policy
 
 Delegated changes follow the [assistant handoff workflow](Assistant-Collaboration.md).
 Antigravity's separate assignment checkout starts from the latest GitHub
@@ -74,7 +132,7 @@ branch). Temporary worktrees (`dashboard-work`) are merged and **removed** when
 done — don't leave dangling worktrees (a stale `sentinel-dashboard` worktree
 pointer was a known fetch nuisance; prune with `git worktree prune`).
 
-## 3. Commit message style
+## 4. Commit message style
 
 Observed convention in the log — keep it:
 
@@ -85,7 +143,7 @@ Observed convention in the log — keep it:
   as the model: symptom → fix → tests → "py_compile clean").
 - Co-authored commits append the `Co-Authored-By:` trailer.
 
-## 4. Pre-commit smoke checks (do these every time)
+## 5. Pre-commit smoke checks (do these every time)
 
 ```powershell
 # 1. It must at least parse
@@ -106,7 +164,7 @@ a green `unittest` run is required before merging. For UI changes, run the
 Windows walkthrough too. File the result using the
 [Sentinel Change Record skill](../../.claude/skills/sentinel-change-record/SKILL.md).
 
-## 5. Running the app
+## 6. Running the app
 
 ```powershell
 py -3 -m pip install -r requirements.txt      # optional deps
@@ -117,7 +175,7 @@ py -3 sentinel_personal_development.py          # or double-click run_sentinel.b
 keeps a console for tracebacks. The app also writes `voice_debug.log` for the
 TTS/STT path.
 
-## 6. Building a standalone `.exe`
+## 7. Building a standalone `.exe`
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1        # full
@@ -130,7 +188,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1 -NoTTS # smaller,
   `dist\Sentinel-Forge\` folder.
 - Spec file: `Sentinel-Forge.spec`.
 
-## 7. GitHub repository hygiene (2026 classroom expectations)
+## 8. GitHub repository hygiene (2026 classroom expectations)
 
 A reviewer in 2026 expects a public repo to have these. Current status:
 

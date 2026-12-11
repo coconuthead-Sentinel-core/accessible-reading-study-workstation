@@ -87,9 +87,9 @@ Outside the seam there are exactly **three** hardcoded user paths:
 
 | Line | Literal |
 |---:|---|
-| 107 | `C:\Users\sbrya\OneDrive\Desktop\Claude AI\AI_Memory_Core\excerpts` |
-| 108 | `C:\Users\sbrya\OneDrive\Desktop\Claude AI\Completed projects\AI_Memory_Core\excerpts` |
-| 118 | `DEFAULT_BOOKS_DIR = C:\Users\sbrya\OneDrive\Desktop\Books` |
+| 107 | `%USERPROFILE%\OneDrive\Desktop\Claude AI\AI_Memory_Core\excerpts` |
+| 108 | `%USERPROFILE%\OneDrive\Desktop\Claude AI\Completed projects\AI_Memory_Core\excerpts` |
+| 118 | `DEFAULT_BOOKS_DIR = %USERPROFILE%\OneDrive\Desktop\Books` |
 
 > **PROPOSED AMENDMENT C — give A2 a definition of done.** Name the four
 > targets in §1.2: the three literals above plus `_onedrive_root()`'s
@@ -128,7 +128,7 @@ Outside the seam there are exactly **three** hardcoded user paths:
   2026-08-23). Still documented, still not demonstrated — triage N8, and it
   is the gate ahead of the first code change in this sprint.
 - **No clean-machine test was performed.** A3's "no Python, no OneDrive, no
-  `sbrya` account" condition cannot be met on this laptop. It needs a second
+  `<user>` account" condition cannot be met on this laptop. It needs a second
   machine or a VM, which is itself unprovisioned — a sizing fact the scope
   does not mention.
 - **Market and legal facts were re-read from the scope, not re-researched.**

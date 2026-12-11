@@ -88,13 +88,38 @@ class StickyFlagTest(unittest.TestCase):
     """D-02a — `_user_typed` means "the date NOW in the box was typed here"."""
 
     def test_clear_form_resets_the_flag_and_the_field(self):
+        """D-02a, updated for W-03 on 2026-12-11.
+
+        This asserted that `_clear_form` contained an assignment to
+        `_user_typed`. W-03 removed that assignment -- not the
+        behaviour. Every machine write to the calendar box now goes
+        through ONE writer, `_set_day_programmatically`, which sets the
+        value, clears the flag, and refreshes the preview together;
+        `_clear_form` calls it. Keeping two writers for one flag would
+        be the very shape D-02a was filed for.
+
+        So the subject is preserved and the precondition follows the
+        code: the flag must be cleared, by a direct assignment OR by the
+        one writer whose contract is to clear it. The BEHAVIOUR is now
+        pinned by a result gate --
+        `test_wo010_sprint.CalendarBoxProvenanceTest
+        .test_new_resets_both_the_box_and_the_preview` -- which presses
+        `＋ New` on a real panel and reads the flag and the preview
+        afterwards. That gate is the one that can fail for the right
+        reason; this one only guards the structure.
+        """
         fn = _func("_clear_form")
-        self.assertTrue(_writes_flag(fn),
-                        "_clear_form leaves _user_typed set, so a fresh form "
-                        "claims the owner typed a date he did not")
-        self.assertIn("day_e", {n.id for n in ast.walk(fn)
-                                if isinstance(n, ast.Name)},
-                      "_clear_form no longer resets the calendar field")
+        calls = {getattr(n.func, "id", "") for n in ast.walk(fn)
+                 if isinstance(n, ast.Call)}
+        self.assertTrue(
+            _writes_flag(fn) or "_set_day_programmatically" in calls,
+            "_clear_form neither resets _user_typed itself nor calls the "
+            "one machine-writer that does, so a fresh form claims the "
+            "owner typed a date he did not")
+        names = {n.id for n in ast.walk(fn) if isinstance(n, ast.Name)}
+        self.assertTrue(
+            "day_e" in names or "_set_day_programmatically" in calls,
+            "_clear_form no longer resets the calendar field")
 
     def test_load_clears_the_flag_BEFORE_it_syncs(self):
         # ORDER IS THE POINT. _sync_calendar_day returns early while the

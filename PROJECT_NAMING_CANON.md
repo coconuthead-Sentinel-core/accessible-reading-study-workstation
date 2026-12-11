@@ -127,8 +127,8 @@ Every active build must declare:
 - `forbidden_aliases`: `Memory Core` (alone), `Cognitive Orchestration Kernel` (that is the marketing label; canonical name is `AI_Memory_Core`)
 - `parent_network`: none
 - `publication_status`: local-only by design (HIPAA-style privacy posture)
-- `live_path`: `C:/Users/sbrya/OneDrive/Desktop/Claude AI/AI_Memory_Core/` (active library; written to during sessions)
-- `archive_path`: `C:/Users/sbrya/OneDrive/Desktop/Completed projects/AI_Memory_Core/` (snapshot copy archived 2026-05-01 for portfolio parity)
+- `live_path`: `%USERPROFILE%/OneDrive/Desktop/Claude AI/AI_Memory_Core/` (active library; written to during sessions)
+- `archive_path`: `%USERPROFILE%/OneDrive/Desktop/Completed projects/AI_Memory_Core/` (snapshot copy archived 2026-05-01 for portfolio parity)
 - `archive_date`: 2026-05-01
 - `stack_tier`: local-only (Python kernel; no HTTP server, no web UI by design — accessed via Python API and file system)
 - `identity_statement`: A local-only Cognitive Orchestration Kernel running a three-tier persistent-memory architecture (Word/Excel/Access), an EBNF Symbolic Workflow DSL parser, a Knowledge Object Repository (39 KOs and growing), a three-tracker observability stack, and a binary steganography codec. Single source of truth for this project's library, archived snapshots, memory rules, and protocol files.

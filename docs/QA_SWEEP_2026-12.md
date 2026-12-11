@@ -1917,7 +1917,7 @@ concluded Open was a dead end and proposed removing it.
 
 **What the code does.**
 
-    DEFAULT_BOOKS_DIR = r"C:\Users\sbrya\OneDrive\Desktop\Books"
+    DEFAULT_BOOKS_DIR = r"%USERPROFILE%\OneDrive\Desktop\Books"
     LIBRARY_DIR       = DEFAULT_BOOKS_DIR      # the SAME directory
 
     # _ensure_book_in_library, line 2957:

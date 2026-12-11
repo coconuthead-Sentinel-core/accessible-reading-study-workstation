@@ -11,7 +11,7 @@ no file edits. If you find yourself editing a file, you have left the order.
 Work in exactly this folder:
 
 ```
-C:\Users\sbrya\Desktop\Sentinel personal Development
+%USERPROFILE%\Desktop\Sentinel personal Development
 ```
 
 It is a clean checkout on `main` at `d91afcb`. Confirm that before you

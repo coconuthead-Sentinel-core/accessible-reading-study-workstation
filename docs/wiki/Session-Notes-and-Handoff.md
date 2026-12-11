@@ -26,9 +26,9 @@ what's next. Reviewed 2026-06-27 against `aea48c8`.*
 - **Suite:** **536 tests, OK, 14 skipped, 97.8 s**, measured this session
   across 53 test modules — demonstrated, not quoted.
 - **Stations:** four, all at one commit, all clean, app file byte-identical.
-  The live install is `C:\Users\sbrya\OneDrive\Sentinel personal development`.
+  The live install is `%USERPROFILE%\OneDrive\Sentinel personal development`.
   See [Development Workflow](Development-Workflow.md) §1 — and note that
-  `C:\Users\sbrya\Desktop` is **not** `C:\Users\sbrya\OneDrive\Desktop`.
+  `%USERPROFILE%\Desktop` is **not** `%USERPROFILE%\OneDrive\Desktop`.
 - **Entry point:** `sentinel_personal_development.py` (run `run_sentinel.bat`).
   28,537 lines · 2 classes · 1,104 functions · `BookReader` at 667 methods.
 - **Open work:** the board is `docs/wiki/Shop-Punch-List.md`; the triage of
@@ -64,7 +64,7 @@ what's next. Reviewed 2026-06-27 against `aea48c8`.*
 ## How to work on this project (orientation for a new assistant)
 
 1. **Sync rule is sacred:** edit the live install at
-   `C:\Users\sbrya\OneDrive\Sentinel personal development`, then **commit and
+   `%USERPROFILE%\OneDrive\Sentinel personal development`, then **commit and
    push to `main`**. See [Development Workflow](Development-Workflow.md).
    *Corrected 2026-11-17 (punch #16):* this line used to name
    `OneDrive\Desktop\Sentinel-Forge`. That is no longer the live install —

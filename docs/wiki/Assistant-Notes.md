@@ -555,7 +555,7 @@ for work that still needs attention.
   **That is no longer true and following it would do harm.** All three
   desktop shortcuts, the one he actually uses included, resolve to:
 
-      C:\Users\sbrya\OneDrive\Sentinel personal development\run_sentinel.bat
+      %USERPROFILE%\OneDrive\Sentinel personal development\run_sentinel.bat
 
   So **the live install IS this repo** — edit here, commit here, and
   the work is delivered. No second pull is needed, and none should be

@@ -356,3 +356,76 @@ data, and both were found by someone standing somewhere else.
 - **"67 cleared worksheets"** → 67 `form=cleared` events. **Nobody
   counted how many held typed text.** The defect is real; the number
   proves clears, not losses.
+
+## WO-010 CLOSE-OUT — one sprint, 2026-12-11
+
+The proprietor's order was explicit: *"After the code is been reviewed.
+And you're sure that all bugs are identified? Please code it. The bug
+fixes all of them. In one. At one time. In one sprint."* So all twelve
+went in one pass rather than one ticket at a time.
+
+Every row below was verified by **inserting the fault back and watching
+the gate go red**, then restoring the file and byte-comparing it. A fix
+with no falsifiable gate is listed as such, with the reason.
+
+| Item | Fix | Evidence |
+| --- | --- | --- |
+| **W-01** | Declined delete keeps the draft and says so | Real-widget test types a marker, invokes Delete, reads it back. Restoring `_clear_form()` → RED |
+| **W-02** | The `return` inside the unreadable-date branch | Status asserted, not the row count — `planner_tasks.day` is `TEXT NOT NULL`, so the count is 0 either way. Removing the `return` → RED |
+| **W-03** | `_user_typed` is a **variable trace**, not a key binding | A paste with no keystroke now registers. Proof the old mechanism was unobservable: `event_generate("<KeyRelease>")` on that widget left the flag **False** |
+| **W-04** | Scoreboard save on the existing `_db_transaction` | Second statement forced to fail → **0 edits on disk**, dialog still open. `except` sits **outside** the `with`, because a caught exception is a clean exit and a clean exit commits |
+| **W-05** | `ux_planner_goal_day` UNIQUE index + detach-not-delete migration | Two connections raced: one inserted, one **refused by the index**, 1 row. Migration on a pre-index DB: **0 rows deleted**, the **newer** plan kept, the older **detached and still on the day** |
+| **W-06** | ONE status write, composed | Final visible status asserted. First version of the gate passed with an EMPTY area (`"goal #1 in :"` satisfied `\S`) — replaced with a comparison to the real area |
+| **W-07** | Bounded viewport; button row outside it | 30 measures: **527 px on a 617 px screen**, 30/30 packed, shortest entry **30 px** (Codex measured **1**), Save **34 px** |
+| **W-08** | `cursor.rowcount`, three outcomes, confirm names the **stored** vision | `"missing"` on a row that is not there, `"deleted"` on one that is. Caller rewritten too — `if not ...` could never fire against a string |
+| **W-09** | Blind gates replaced | D-03 now reads what `askyesno` is **handed**; D-06 now migrates a database built with the **real** old vocabulary; W-03 has a result gate |
+| **W-10** | Overstated claims corrected; **49 leaked paths** redacted | See below — this one grew |
+| **W-11** | Goals list click asks before discarding a draft | **Structural gate, declared as such.** The listbox never becomes mapped outside the real workspace, in six configurations, so the event cannot be delivered. Verified to fail when the guard is removed. **Owner's click is on the UAT list** |
+| **W-12** | Stale-id delete keeps the form, drops the id | Real-widget test. Restoring `_clear_form()` → RED |
+
+### W-10 was filed as one path. There were forty-nine.
+
+The ticket said "fix the WO-002 absolute path", singular. A sweep found
+the owner's Windows account name in **49 places across 15 files** of a
+**public** repository. Fixing one and leaving forty-eight is the exact
+shape of Law 11, so all of them went, and a gate now fails the build if
+another appears.
+
+Two honest limits on that:
+
+* **The name is already public.** It is gone from the working tree, not
+  from git history, and this repository has been public throughout.
+  Nothing here undoes that.
+* **Three were left on purpose.** `sentinel_personal_development.py`
+  carries three functional path defaults. Changing them changes where
+  the app looks for the owner's books and excerpts — a behaviour change,
+  not on this defect list. They are allowed by name in the gate and
+  filed as a portability item: **the app as written cannot run for
+  anybody else.**
+
+### A no-op on his data, confirmed before shipping
+
+W-05's migration rewrites `planner_tasks`. His live database was read
+**read-only** first: **120 planner rows, 0 linked to a goal, 0 duplicate
+(goal, day) pairs.** The migration detaches nothing on his machine; only
+the index is created. His records are untouched.
+
+### What this sprint taught, at my own expense
+
+Three gates written **today** could not fail, and each was caught the
+same way — by inserting the fault and watching the gate pass:
+
+1. An area-check satisfied by a colon.
+2. A W-02 check asserting a row count that is zero either way.
+3. A fixture using `AMBER`, a tier that **never existed**, which made
+   the migration's replace find nothing and reported an app defect that
+   was my own invention.
+
+And a fourth lesson that is not about a gate at all: thirteen tests
+passed under `pytest` on their file, passed under `unittest` on their
+file, and **three failed in the full suite** — they each built their own
+`tk.Tk()` and were second Tcl interpreters by the time they ran.
+`tests/gui_base.py` warns about precisely that in its header. **A test
+that passes in isolation has proved something about isolation.** Filed
+as AGENTS.md points 12 and 13.
+

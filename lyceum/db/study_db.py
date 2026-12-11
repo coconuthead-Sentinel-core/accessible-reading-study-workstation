@@ -1011,8 +1011,71 @@ def init_study_db() -> None:
             # second call free.
             con.execute("CREATE INDEX IF NOT EXISTS idx_planner_goal_day "
                         "ON planner_tasks(goal_id, day)")
-        except sqlite3.Error:
-            pass
+
+            # ---- W-05 (2026-12-11): make the (goal_id, day) invariant
+            # REAL rather than advisory.
+            #
+            # `_planner_insert_task` enforced "one row per goal per day"
+            # with a SELECT followed by an INSERT. That is check-then-act
+            # (time-of-check to time-of-use), and Codex ran two
+            # connections through it: BOTH passed the check and BOTH
+            # inserted. An invariant enforced in application code between
+            # two connections is not enforced -- it belongs in the
+            # schema, where the database holds it.
+            #
+            # WHY HERE and not in the CREATE script: a unique index in the
+            # main script runs BEFORE the ALTER above on an old database,
+            # where planner_tasks has no goal_id column at all, and the
+            # whole migration aborts. The note at the top of this file
+            # already warns about that for the plain index. Grok's review
+            # caught that I had not carried the warning across.
+            #
+            # The partial predicate states the intent: manual tasks carry
+            # goal_id = NULL and MANY may legitimately share one day.
+            # SQLite already treats NULLs as distinct in a unique index,
+            # so the predicate is not what protects them -- it is what
+            # tells the next reader that they are meant to be protected.
+            _dupes = con.execute(
+                "SELECT goal_id, day, COUNT(*) FROM planner_tasks "
+                "WHERE goal_id IS NOT NULL "
+                "GROUP BY goal_id, day HAVING COUNT(*) > 1").fetchall()
+            for _gid, _day, _n in _dupes:
+                # KEEP the most recently updated row, not the lowest id.
+                # Grok's correction, and the reasoning is sound: these
+                # duplicates were filed LATER, usually because the plan
+                # text changed, so the older row is the stale one.
+                _rows = con.execute(
+                    "SELECT id, title FROM planner_tasks "
+                    "WHERE goal_id=? AND day=? "
+                    "ORDER BY updated_at DESC, id DESC",
+                    (_gid, _day)).fetchall()
+                for _rid, _rtitle in _rows[1:]:
+                    # DETACHED, NEVER DELETED. The task survives on that
+                    # day as an unlinked one, so nothing the owner meant
+                    # to do disappears -- only the goal link goes. Logged
+                    # with everything needed to reverse it by hand.
+                    print(f"[lyceum.db] W-05 detach: planner row {_rid} "
+                          f"day={_day} goal_id={_gid} title={_rtitle!r} "
+                          "— goal link removed, task KEPT on that day as "
+                          "an unlinked task", file=sys.stderr)
+                    con.execute(
+                        "UPDATE planner_tasks SET goal_id=NULL WHERE id=?",
+                        (_rid,))
+            if _dupes:
+                print(f"[lyceum.db] W-05: detached "
+                      f"{sum(n - 1 for _g, _d, n in _dupes)} duplicate "
+                      f"planner row(s) across {len(_dupes)} goal/day "
+                      "group(s); deleted 0", file=sys.stderr)
+            con.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ux_planner_goal_day "
+                "ON planner_tasks(goal_id, day) "
+                "WHERE goal_id IS NOT NULL")
+        except sqlite3.Error as e:
+            # W-05: this was a bare `pass`. A failure here now leaves a
+            # trace, because a migration that silently does not happen is
+            # the hardest kind to find later.
+            print(f"[lyceum.db] planner_tasks migration: {e}",
+                  file=sys.stderr)
         # Additive migration: V2MOM if-then plan line (implementation
         # intentions — Gollwitzer & Sheeran 2006). Optional, never required.
         try:
