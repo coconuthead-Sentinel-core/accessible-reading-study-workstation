@@ -391,3 +391,24 @@ error at least stops you.
   Windows QA reproduced a file-lock error, then verified a successful retry.
 - **Regression check.** Exercise a failed write and a successful retry from
   the same screen, using temporary data. Reopen the record to verify it.
+
+## 2026-12-10 — New-goal Save reported failure after the row existed
+
+- **Observed.** Save on a new goal stored the row, then a "Could not save
+  goal" dialog reported `cannot access local variable 'today' where it is
+  not associated with a value`.
+- **Cause.** Unbound local. `today` and `_subst` are assigned only after
+  `add_text_to_matrix_quadrant` returns true. The status text after that
+  branch formatted both names on the false return, and the save handler's
+  outer `except` presented that as a failed save. The Planner write was
+  already skipped; the dialog was the defect.
+- **Fix and guard.** The decline path names the saved goal id, says the
+  Matrix carry did not land, and does not read the planner day. The three
+  success sentences are unchanged. `tests/test_goal_matrix_decline.py`
+  clicks the real Save button against `temp_study_db()` and isolated
+  sidecars. It failed on the original code with that dialog, then passed
+  (`Ran 2 tests in 44.914s` OK), including the path that still writes the
+  Matrix body and one planner row. Owner screen check pending. Not a
+  recurrence of the save-confirmation class: that class reports success
+  before a write; this one reported failure after a write that had
+  already committed.

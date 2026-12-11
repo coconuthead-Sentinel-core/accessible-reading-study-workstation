@@ -28551,33 +28551,45 @@ class BookReader:
                     # future target -- so the app filed the row correctly
                     # and then told the owner something false. Both facts
                     # are on hand; they are now used.
-                    _day_said = ("today's Planner" if today ==
-                                 _today_iso else f"the Planner for {today}")
+                    #
+                    # `today` and `_subst` exist only after the Matrix
+                    # accepted the carry. Formatting them when
+                    # add_text_to_matrix_quadrant returned False raised
+                    # UnboundLocalError, and the outer handler then said
+                    # "Could not save goal" for a row that was already
+                    # stored. A declined Matrix leg keeps that row and
+                    # its edit id, skips the Planner write, and says both
+                    # facts (shop law 3).
                     _box = {"do": "Do Now", "schedule": "Schedule",
                             "delegate": "Delegate",
                             "later": "Do Later"}.get(
                                 str(_quadrant).lower(), str(_quadrant))
-                    _fallback = (f" (no usable target date, so {today})"
-                                 if _subst else "")
-                    if landed and planned:
-                        self.set_status(
-                            f"⚔ Carried → {_box} + {_day_said}: "
-                            f"“{carry}”{_fallback}. Sort the rest: "
-                            "schedule / delegate / do later.")
-                    elif landed and dup:
-                        self.set_status(
-                            f"⚔ Carried into {_box}: “{carry}” — "
-                            f"already on {_day_said}, not doubled.")
-                    elif landed:
-                        self.set_status(
-                            f"⚔ Carried into {_box}: “{carry}” — the "
-                            f"{_day_said} leg didn't land; add it there "
-                            "by hand.")
+                    if landed:
+                        _day_said = ("today's Planner" if today ==
+                                     _today_iso else f"the Planner for {today}")
+                        _fallback = (f" (no usable target date, so {today})"
+                                     if _subst else "")
+                        if planned:
+                            self.set_status(
+                                f"⚔ Carried → {_box} + {_day_said}: "
+                                f"“{carry}”{_fallback}. Sort the rest: "
+                                "schedule / delegate / do later.")
+                        elif dup:
+                            self.set_status(
+                                f"⚔ Carried into {_box}: “{carry}” — "
+                                f"already on {_day_said}, not doubled.")
+                        else:
+                            self.set_status(
+                                f"⚔ Carried into {_box}: “{carry}” — the "
+                                f"{_day_said} leg didn't land; add it there "
+                                "by hand.")
                     else:
-                        # Decline speaks (shop law 3).
+                        _qlog(
+                            f"flow-carry: declined — goal #{state['id']} "
+                            "kept, planner skipped")
                         self.set_status(
-                            f"💾 Goal saved — the carry didn't land; "
-                            f"sort “{gtitle}” in the Matrix by hand.")
+                            f"💾 Goal #{state['id']} saved — the carry didn't "
+                            f"land; sort “{gtitle}” in the Matrix by hand.")
             except Exception as e:
                 messagebox.showerror("Could not save goal", str(e))
 
