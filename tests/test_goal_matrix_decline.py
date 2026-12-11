@@ -10,9 +10,11 @@ stored.
 
 This drives the real 💾 Save button on a goals panel built against
 ``temp_study_db()``. Sidecar files (session, handoff, notes, library
-metadata, QA log) are pointed at a temp directory. On the original
-code the failure test goes red because Save opens the error dialog and
-never reaches the "carry didn't land" status.
+metadata, QA log) are pointed at a temp directory. Each test checks
+those paths and reads a canary back from the temp QA log. It does not
+stamp the checkout ``qa_debug.log``, which other processes append to.
+On the original code the failure test goes red because Save opens the
+error dialog and never reaches the "carry didn't land" status.
 """
 
 import os
@@ -46,11 +48,10 @@ def _display_available():
         return False
 
 
-def _stamp(path):
-    if not os.path.exists(path):
-        return None
-    st = os.stat(path)
-    return (st.st_size, st.st_mtime_ns)
+def _inside(path, root):
+    path = os.path.abspath(path)
+    root = os.path.abspath(root)
+    return path == root or path.startswith(root + os.sep)
 
 
 @unittest.skipUnless(_display_available(), "no display available")
@@ -60,9 +61,14 @@ class GoalMatrixDeclineTest(unittest.TestCase):
     def setUpClass(cls):
         cls._db_ctx = study_db.temp_study_db()
         cls._db = cls._db_ctx.__enter__()
+        # Registered before any later step. addClassCleanup still runs
+        # when setUpClass fails; tearDownClass does not.
+        cls.addClassCleanup(cls._close_db)
         db_location.assert_not_live_db(cls._db)
 
         cls._side = tempfile.mkdtemp(prefix="sf_goal_carry_")
+        cls.addClassCleanup(shutil.rmtree, cls._side, True)
+
         import sentinel_personal_development as app_mod
         cls.app_mod = app_mod
         cls._saved = {
@@ -74,15 +80,7 @@ class GoalMatrixDeclineTest(unittest.TestCase):
             "study_dir": app_mod.STUDY_DIR,
             "study_db_dir": study_db.STUDY_DIR,
         }
-        # Live files this test must not rewrite. Captured before the
-        # redirects, checked again after the window is destroyed.
-        cls._live = {
-            "db": _stamp(db_location.live_db_path()),
-            "session": _stamp(app_mod.SESSION_STATE_PATH),
-            "handoff": _stamp(app_mod.HANDOFF_STATE_PATH),
-            "notes": _stamp(app_mod.NOTES_FILE),
-            "qa": _stamp(app_mod._QA_DEBUG_LOG),
-        }
+        cls.addClassCleanup(cls._restore_globals)
         app_mod.HANDOFF_STATE_PATH = os.path.join(cls._side, "HANDOFF_STATE.json")
         app_mod.SESSION_STATE_PATH = os.path.join(cls._side, "session.json")
         app_mod._QA_DEBUG_LOG = os.path.join(cls._side, "qa_debug.log")
@@ -93,6 +91,7 @@ class GoalMatrixDeclineTest(unittest.TestCase):
         study_db.STUDY_DIR = cls._side
 
         cls.root = tk.Tk()
+        cls.addClassCleanup(cls._destroy_root)
         cls.root.withdraw()
         cls.app = app_mod.BookReader(cls.root)
         cls.frame = tk.Frame(cls.root)
@@ -101,44 +100,80 @@ class GoalMatrixDeclineTest(unittest.TestCase):
         cls._errors = []
         cls._real_showerror = app_mod.messagebox.showerror
         app_mod.messagebox.showerror = cls._record_error
+        cls.addClassCleanup(cls._restore_showerror)
 
     @classmethod
     def _record_error(cls, title, message, **_k):
         cls._errors.append((str(title), str(message)))
 
     @classmethod
-    def tearDownClass(cls):
-        app = cls.app_mod
-        app.messagebox.showerror = cls._real_showerror
+    def _close_db(cls):
+        ctx = getattr(cls, "_db_ctx", None)
+        if ctx is not None:
+            cls._db_ctx = None
+            ctx.__exit__(None, None, None)
+
+    @classmethod
+    def _restore_globals(cls):
+        saved = getattr(cls, "_saved", None)
+        app = getattr(cls, "app_mod", None)
+        if not saved or app is None:
+            return
+        app.HANDOFF_STATE_PATH = saved["handoff"]
+        app.SESSION_STATE_PATH = saved["session"]
+        app._QA_DEBUG_LOG = saved["qa"]
+        app.LIBRARY_DIR = saved["library"]
+        app.NOTES_FILE = saved["notes"]
+        app.STUDY_DIR = saved["study_dir"]
+        study_db.STUDY_DIR = saved["study_db_dir"]
+
+    @classmethod
+    def _destroy_root(cls):
+        root = getattr(cls, "root", None)
+        if root is None:
+            return
+        cls.root = None
         try:
-            cls.root.destroy()
+            root.destroy()
         except Exception:
             pass
-        app.HANDOFF_STATE_PATH = cls._saved["handoff"]
-        app.SESSION_STATE_PATH = cls._saved["session"]
-        app._QA_DEBUG_LOG = cls._saved["qa"]
-        app.LIBRARY_DIR = cls._saved["library"]
-        app.NOTES_FILE = cls._saved["notes"]
-        app.STUDY_DIR = cls._saved["study_dir"]
-        study_db.STUDY_DIR = cls._saved["study_db_dir"]
-        cls._db_ctx.__exit__(None, None, None)
-        shutil.rmtree(cls._side, ignore_errors=True)
+
+    @classmethod
+    def _restore_showerror(cls):
+        real = getattr(cls, "_real_showerror", None)
+        app = getattr(cls, "app_mod", None)
+        if real is not None and app is not None:
+            app.messagebox.showerror = real
 
     def setUp(self):
         self._errors.clear()
         self._press("＋ New")
 
     def tearDown(self):
-        live_now = {
-            "db": _stamp(db_location.live_db_path()),
-            "session": _stamp(self._saved["session"]),
-            "handoff": _stamp(self._saved["handoff"]),
-            "notes": _stamp(self._saved["notes"]),
-            "qa": _stamp(self._saved["qa"]),
+        # Paths and a canary in the temp log. The checkout qa_debug.log
+        # is shared with other processes, so its size and mtime are not
+        # evidence about this test.
+        app = self.app_mod
+        named = {
+            "handoff": app.HANDOFF_STATE_PATH,
+            "session": app.SESSION_STATE_PATH,
+            "qa": app._QA_DEBUG_LOG,
+            "library": app.LIBRARY_DIR,
+            "notes": app.NOTES_FILE,
+            "study_dir": app.STUDY_DIR,
+            "study_db_dir": study_db.STUDY_DIR,
         }
+        for name, path in named.items():
+            self.assertTrue(
+                _inside(path, self._side),
+                "%s is outside the temp sidecar dir: %s" % (name, path))
         self.assertEqual(
-            live_now, self._live,
-            "a live sidecar or the live study database changed")
+            os.path.abspath(study_db.STUDY_DB), os.path.abspath(self._db))
+        db_location.assert_not_live_db(study_db.STUDY_DB)
+        token = "goal-matrix-isolation %s" % self.id()
+        app._qlog(token)
+        with open(app._QA_DEBUG_LOG, encoding="utf-8") as handle:
+            self.assertIn(token, handle.read())
 
     def _walk(self, widget, kind):
         found = []
