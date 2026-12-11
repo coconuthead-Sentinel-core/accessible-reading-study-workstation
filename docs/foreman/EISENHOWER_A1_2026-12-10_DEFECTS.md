@@ -298,3 +298,61 @@ widgets.
 
 **Every one found by reintroducing the defect and watching the gate
 pass. Not one by reading a green result.**
+
+---
+
+# WO-010 — reopened and new, 2026-12-11
+
+The 2026-12-10 close-out above stands as written. **Codex's independent
+audit then found seven defects in that work, and I verified all seven
+against the source.** One of them I wrote on the 10th. Nine of the 28
+gates I wrote that day cannot fail. The close-out was honest and it was
+premature.
+
+## DO NOW
+
+| # | ID | Defect | State |
+| --- | --- | --- | --- |
+| **A1-01** | **W-01** | **🗑 Delete destroyed an unsaved worksheet** — no confirmation, explanation afterwards. Same family as D-01, on a destructive button | ✅ **FIXED** this commit |
+| **A1-02** | **W-11** | **The goal list overwrites a half-typed worksheet.** `_on_select` (`:28303`) calls `_load` with **no dirty check**. The Review room's `_on_select` calls `_save(silent=True)` first — same shape, two rooms, one guard | **OPEN** — found by Grok |
+| **A1-03** | **W-12** | The **stale-id delete exit** (`:28635`) also clears the form, losing edits to a loaded goal | **OPEN** |
+| **A1-04** | **W-02** | Save reports failure after the goal is written; the unreadable-date refusal **does not stop the insert** → *"the Planner for None"*. **My defect, 2026-12-10** | **OPEN** — fix is the `RETURN` inside PR #54's `landed` branch |
+
+## URGENT
+
+| # | ID | Defect | State |
+| --- | --- | --- | --- |
+| **U-01** | **W-03** | The typed-date flag sees **keystrokes only** — paste, prefill and New all miss it | **OPEN** |
+| **U-02** | **W-04** | Scoreboard save **commits partially**. Fix uses the **existing** `_db_transaction` | **OPEN** |
+| **U-03** | **W-05** | Two connections both insert the **same planner row** (check-then-act) | **OPEN** |
+
+## SCHEDULE / DELEGATE
+
+| # | ID | Defect | State |
+| --- | --- | --- | --- |
+| **S-01** | **W-06** | D-07's area message is **overwritten** by the carry status | **OPEN** |
+| **S-02** | **W-07** | D-09 truncates above the window height — 30 measures, 12 mapped, last **1 px** | **OPEN** |
+| **S-03** | **W-08** | V2MOM delete reports success on **zero rows** | **OPEN** |
+| **S-04** | **W-09** | **Nine gates that cannot fail** | **OPEN** — each ships with its ticket |
+| **S-05** | **W-10** | Four of my own overstated claims | **OPEN** |
+
+## Law 11 stands at EIGHT
+
+Study-DB redirects · two planner doors · the missing `goal_id` · the
+`_user_typed` flag · two dependent tables in a delete · two delete doors
+· **the second `_clear_form` caller (W-01)** · **the goal list (W-11)**.
+
+**I declared it closed at six. It was not.** Two more paths to the same
+data, and both were found by someone standing somewhere else.
+
+## Corrections to this register
+
+- **"29 commits"** → **22 reachable, 19 first-parent.** `git log --since`
+  swept in commits from before the range. Verified.
+- **"an empty editor would have retired every measure"** → **it could
+  not.** Every slot has `measure_id = NULL` and the retire branch
+  requires one (`:29505`). The read-failure refusal is still right; the
+  justification was inflated.
+- **"67 cleared worksheets"** → 67 `form=cleared` events. **Nobody
+  counted how many held typed text.** The defect is real; the number
+  proves clears, not losses.

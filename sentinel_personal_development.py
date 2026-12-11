@@ -28588,12 +28588,60 @@ class BookReader:
                 # ambiguous result and was reasonably reported as broken.
                 # D-03: this exit SPOKE to the owner (GATE-32 P2) but wrote
                 # nothing to the log, so the shop could not see it had
-                # happened. Exit 1 of five.
-                _qlog("goal-delete: refused, nothing selected")
-                _clear_form()
-                self.set_status(
-                    "No saved goal was selected — cleared the form instead. "
-                    "Pick a goal from the list to delete it.")
+                # happened. Exit 1 of six.
+                #
+                # W-01 (2026-12-11), A1 -- WORK LOSS. This exit still
+                # called `_clear_form()`, so pressing the red button on a
+                # never-saved worksheet DESTROYED everything typed, with no
+                # confirmation, and then explained itself afterwards.
+                #
+                # It is the same family as D-01, closed the day before:
+                # there the Goals page destroyed the worksheet on re-entry,
+                # and the fix removed that `_clear_form()` call. This
+                # sibling caller -- on a DESTRUCTIVE BUTTON -- kept doing
+                # it. Law 11, seventh occurrence: a guard that names one
+                # path must name every path to the same data.
+                #
+                # Command-Query Separation (Meyer) is the principle. The
+                # owner pressed Delete against a list selection that does
+                # not exist; the answer is that there is nothing to delete
+                # and his typing is still here. Clearing is a destructive
+                # COMMAND and must not be the side effect of a declined
+                # query. No "discard this draft?" dialog either, on
+                # review: answering a mistake by offering to destroy his
+                # work is the wrong question, and `＋ New` is already the
+                # blank-form control.
+                #
+                # `_draft` counts ONLY fields the owner must fill himself.
+                # The first version of this test said "any field", which
+                # CANNOT FAIL: `day_e` is prefilled with today at :27975
+                # and the area badge always carries a label, so an empty
+                # worksheet would have reported a draft. `target_e` is
+                # NOT prefilled (written only by _load, :28271), so text
+                # there is a genuine signal.
+                try:
+                    _draft = bool(
+                        _title_text().strip()
+                        or target_e.get().strip()
+                        or any(t.get("1.0", tk.END).strip()
+                               for t in _goal_text_fields))
+                except Exception as e:
+                    # Never let the draft CHECK be the thing that loses
+                    # the draft. If we cannot tell, assume there is one.
+                    _qlog(f"goal-delete: draft check failed — {e!r}")
+                    _draft = True
+                _qlog("goal-delete: refused, nothing selected, "
+                      f"draft_kept={_draft}")
+                if _draft:
+                    self.set_status(
+                        "Nothing to delete — this worksheet has not been "
+                        "saved yet, so your typing is still here. Pick a "
+                        "saved goal from the list to delete it, or press "
+                        "Save to keep this one.")
+                else:
+                    self.set_status(
+                        "Nothing to delete — pick a saved goal from the "
+                        "list.")
                 return
             # D-03 (2026-12-10): everything from here down used to be
             # three lines -- a confirm that named nothing, the DELETE, and
