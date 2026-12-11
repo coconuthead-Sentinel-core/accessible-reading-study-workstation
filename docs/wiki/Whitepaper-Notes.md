@@ -807,3 +807,19 @@ The engineering index connects the verified December dashboard and Bill
 Sentinel commits to their rebuildable rules and QA evidence. The shared
 skill records confirmed occurrences once under an existing defect class.
 
+
+**2026-12-11 — the reviewer's value is positional, not cognitive.** WO-010
+ran the shop's new three-stage process for the first time: pseudocode
+reviewed before implementation, implementation by one author, the diff
+audited after. The design review caught six faults while they were still
+free to fix, three of which were *unfalsifiable acceptance checks* — a
+draft test that was always true, a row-count assertion that is zero
+whether the fix exists or not, and a migration that would have kept the
+stale row. None required knowledge the author lacked; each required not
+sharing the author's blind spot. That is the claim worth making about
+independent verification, and it is narrower and more defensible than
+"a second model is smarter." The same sprint produced its own
+counter-evidence in miniature: three gates written that day could not
+fail, and were caught only by inserting the fault and watching them
+pass — which is why *fault insertion*, not review, is the shop's proof
+that a test tests anything.

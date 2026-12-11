@@ -17,11 +17,22 @@ isolated data. For new database probes, use
 
 ## Current verification
 
-On 2026-12-10 the suite ran against
-[`7f18de0`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/7f18de0)
-on Windows. It collected **1,224 tests**, with **1,223 passing and 1
-skipped**. The [engineering index](Engineering-Index.md#verified-changes)
-records the corresponding Windows walkthroughs.
+On 2026-12-11 the suite ran against
+[`e473263`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/e473263)
+on Windows through `scripts/ci_test_gate.py`. It reported
+**`ran 1275 | failures 0 | errors 0 | skipped 0`**, gate exit **0**. The
+[engineering index](Engineering-Index.md#verified-changes) records the
+corresponding Windows walkthroughs.
+
+*Correction, 2026-12-11 (WO-010 W-10).* The previous text here read
+"**1,224 tests**, with **1,223 passing and 1 skipped**" and attached
+that figure to [`7f18de0`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/7f18de0).
+Two things were wrong with it. `7f18de0` **predates WO-001**, so it was
+never the commit those tests ran against. And a run reported as "1
+skipped" is the exact signal this shop built a gate to stop accepting —
+a skip is not a pass. The figure above is the gate's own output, and the
+gate fails the build on any skip whose reason is not on a written
+allowlist.
 
 ## Historical test inventory (June and July 2026)
 

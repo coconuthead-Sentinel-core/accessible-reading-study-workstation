@@ -10,10 +10,13 @@ identifies all four stations.
 - The tagged release is [v1.0.0](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/tree/v1.0.0).
   [GitHub main](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/tree/main)
   carries the subsequent development and fixes.
-- On December 10, 2026, the Windows run against
-  [`7f18de0`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/7f18de0)
-  ran **1,224 tests**, with **1,223 passing and 1 skipped**. See
-  [Testing and QA](Testing-and-QA.md#current-verification).
+- On December 11, 2026, the Windows run against
+  [`e473263`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/e473263)
+  reported **`ran 1275 | failures 0 | errors 0 | skipped 0`** through
+  `scripts/ci_test_gate.py`, gate exit **0**. See
+  [Testing and QA](Testing-and-QA.md#current-verification). *The earlier
+  entry here claimed 1,224 tests at `7f18de0`, a commit that predates
+  WO-001; corrected 2026-12-11 under WO-010 W-10.*
 
 ## Verified changes
 
