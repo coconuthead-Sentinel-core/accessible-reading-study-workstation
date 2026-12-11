@@ -12744,7 +12744,10 @@ class BookReader:
             try:
                 date.fromisoformat(tgt.strip())
             except ValueError:
-                messagebox.showinfo("Date", "Use the format YYYY-MM-DD.")
+                messagebox.showinfo(
+                    "Date",
+                    "I could not read that date. Use YYYY-MM-DD — "
+                    "for example 2026-06-15.")
                 return
             pid = self._pert_add_plan(g, tgt.strip())
             _refresh_plans(select=pid)
@@ -26640,6 +26643,15 @@ class BookReader:
         # rejected an identical title correctly one click earlier -- same
         # code, moving input. When the caller knows which goal it is
         # filing, identity decides, and the text is not consulted at all.
+        if goal_id is not None and not study_db.planner_goal_links_available():
+            # W-05a: the uniqueness rule is not installed, so nothing
+            # stands between two connections and a duplicate except the
+            # check-then-act guard that W-05 removed. Refusing is louder
+            # than silently reintroducing the defect. Manual tasks are
+            # unaffected -- this returns only for goal-LINKED writes.
+            _qlog(f"planner-insert: REFUSED goal_id={goal_id} day={dstr} — "
+                  "the (goal, day) uniqueness rule is not installed")
+            return 0, "refused"
         if goal_id is not None:
             dup = self._db_query(
                 "SELECT 1 FROM planner_tasks WHERE goal_id=? AND day=? LIMIT 1",
@@ -26665,19 +26677,51 @@ class BookReader:
         # Losing that race is the CORRECT outcome, not an error -- the
         # invariant held and the row the owner wanted is already there.
         # So it is reported exactly as the cheap check reports it.
-        try:
-            rowid = self._db_exec(
-                "INSERT INTO planner_tasks "
+        # W-05b (2026-12-11). The branch here used to read
+        # `"ux_planner_goal_day" in str(e)`. SQLite DOES NOT put the index
+        # name in that message -- measured, it reads
+        #   UNIQUE constraint failed: planner_tasks.goal_id, planner_tasks.day
+        # -- so the branch could never be true and a lost race was
+        # re-raised as a crash instead of being reported as the duplicate
+        # it is. A guard keyed on text the database never emits is not a
+        # guard.
+        #
+        # The answer is the database's own count, not a parsed string and
+        # NOT `lastrowid`: on a conflict `rowcount` is 0 but `lastrowid`
+        # still returns the id of the row that was ALREADY THERE, which
+        # would report a duplicate as a fresh insert. That is the exact
+        # W-08 mistake, and `_db_exec` returns `lastrowid`, so this
+        # statement does not go through it.
+        _upsert = study_db.planner_goal_links_available()
+        _sql = ("INSERT INTO planner_tasks "
                 "(day,title,minutes,done,sort_order,created_at,updated_at,"
-                "goal_id) VALUES (?,?,?,0,?,?,?,?)",
-                (dstr, clean, int(minutes or 0), nxt, now, now, goal_id))
-        except sqlite3.IntegrityError as e:
-            if goal_id is not None and "ux_planner_goal_day" in str(e):
-                _qlog(f"planner-insert: lost the (goal_id={goal_id}, "
-                      f"day={dstr}) race — deduped by the index")
-                return 0, "duplicate"
-            raise
-        return rowid, "added"
+                "goal_id) VALUES (?,?,?,0,?,?,?,?)")
+        if _upsert:
+            # Only when the rule is installed. `ON CONFLICT` naming an
+            # index that does not exist raises OperationalError, and that
+            # would take the four MANUAL callers down with it -- they
+            # file goal_id IS NULL, which the partial index does not
+            # cover and which must keep working regardless.
+            _sql += (" ON CONFLICT (goal_id, day) WHERE goal_id IS NOT NULL "
+                     "DO NOTHING")
+        with study_db.transaction() as con:
+            _cur = con.execute(_sql, (dstr, clean, int(minutes or 0), nxt,
+                                      now, now, goal_id))
+            _affected, rowid = _cur.rowcount, _cur.lastrowid
+        if _affected == 1:
+            return rowid, "added"
+        if _affected == 0:
+            # Losing the race is the CORRECT outcome, not an error: the
+            # invariant held and the row the owner wanted is already
+            # there. Reported exactly as the cheap check reports it.
+            _qlog(f"planner-insert: lost the (goal_id={goal_id}, "
+                  f"day={dstr}) race — deduped by the index")
+            return 0, "duplicate"
+        # Anything else, -1 included, is a failure. It is not a duplicate
+        # and it is not a new row, and calling it either would be a guess.
+        raise sqlite3.DatabaseError(
+            f"planner insert returned rowcount={_affected}, which is "
+            "neither an insert (1) nor a refusal (0)")
 
     def _planner_add_task(self, dstr: str, entry=None) -> None:
         entry = entry or self._planner_entries.get(dstr)
@@ -28088,6 +28132,13 @@ class BookReader:
             finally:
                 _day_machine["writing"] = False
             day_e._user_typed = False
+            # W-11b: the reference follows a MACHINE write, so a synced
+            # date is never mistaken for the owner's typing. Calendar
+            # pair only -- never the whole snapshot.
+            try:
+                _reference_calendar_only(value)
+            except NameError:
+                pass        # construction order; the capture comes later
             try:
                 _echo_planner_day()
             except NameError:
@@ -28274,6 +28325,18 @@ class BookReader:
             except Exception as e:
                 messagebox.showerror("Could not add to calendar", str(e))
                 return
+            if _st == "refused":
+                # W-05a/W-05b: the uniqueness rule is not installed, so
+                # the write was declined rather than risked. Without this
+                # branch "refused" fell through to the success sentence
+                # below and the owner would be told a row was filed that
+                # was not (shop law 3).
+                self.set_status(
+                    "Could not file that under the goal — the planner's "
+                    "duplicate protection is not in place, so nothing was "
+                    "written. Add it on the Planner page by hand; restart "
+                    "to let the repair run again.")
+                return
             if _st == "duplicate":
                 self.set_status(f"Already on {dstr}: {task} — "
                                 "not added twice.")
@@ -28427,31 +28490,114 @@ class BookReader:
             _set_text(skills_t, skills); _set_text(people_t, people)
             _set_text(action_t, action)
             _draw_goal_graph()
+            # W-11b: the form is now authoritative -- it holds exactly
+            # what the database holds, so this is the reference every
+            # later edit is measured against. Captured AFTER
+            # _sync_calendar_day() above, so the synced date is part of
+            # the reference and not an edit.
+            _capture_reference()
+
+        # ── W-11b (2026-12-11): unsaved work is a DIFFERENCE, not a
+        # non-empty field.
+        #
+        # The shipped check returned False the moment `state["id"]` was
+        # set, so every edit to a SAVED goal was discarded in silence --
+        # the exact loss W-11 was written to stop, surviving for the
+        # commonest case. It also never read the calendar box, so a
+        # worksheet whose only content was a date counted as empty.
+        #
+        # The answer is a reference state: what the form held when it
+        # last became authoritative. Dirty means "differs from that",
+        # which is true for a new draft AND for an edited saved goal
+        # without either case needing a rule of its own.
+        #
+        # Defaults cost nothing here BECAUSE they are in the snapshot:
+        # the prefilled today, the default area and the default slider
+        # are captured, so they match and do not read as the owner's
+        # work. The first version had to EXCLUDE those fields, and that
+        # exclusion is what made its gate unfalsifiable. This one does
+        # not exclude anything.
+        _ref = {}
+
+        def _form_state():
+            """Everything on the worksheet the owner can change."""
+            return {
+                "title": _title_text(),
+                "target": target_e.get(),
+                "area": area_var.get(),
+                "status": status_var.get(),
+                "progress": progress_s.get(),
+                "texts": tuple(t.get("1.0", tk.END)
+                               for t in _goal_text_fields),
+                "day": day_var.get(),
+                "day_typed": bool(getattr(day_e, "_user_typed", False)),
+            }
+
+        def _capture_reference():
+            """Mark the form authoritative. The ONLY writer of `_ref`.
+
+            Called after a successful load, a successful save and a
+            reset -- the three moments the form stops being a draft.
+            """
+            try:
+                _ref.clear()
+                _ref.update(_form_state())
+            except Exception as e:
+                _qlog(f"goals-reference: capture failed — {e!r}")
+                _ref.clear()        # an empty reference reads as dirty
+
+        def _reference_calendar_only(value):
+            """A MACHINE calendar write moves the calendar pair ONLY.
+
+            Grok's correction in review, and it matters: replacing the
+            whole reference here would absorb a title the owner had
+            already typed, and the next row switch would then discard it
+            with nothing asked. A machine write is not the owner's edit,
+            so it moves only the two values it actually wrote.
+            """
+            if _ref:
+                _ref["day"] = value
+                _ref["day_typed"] = False
 
         def _draft_in_progress():
-            """True when the worksheet holds UNSAVED work of the owner's.
+            """True when the worksheet differs from its reference state.
 
-            Counts only fields he fills himself. NOT the calendar box --
-            it is prefilled with today at construction -- and NOT the
-            area badge, which always carries a label. Including either
-            would make this always true, which is how the first version
-            of W-01's test became unfalsifiable.
+            Covers BOTH an unsaved new draft and unsaved edits to a saved
+            goal. `state["id"]` is deliberately not consulted.
             """
-            if state["id"] is not None:
-                return False        # a saved goal is loaded, not a draft
             try:
-                return bool(
-                    _title_text().strip()
-                    or target_e.get().strip()
-                    or any(t.get("1.0", tk.END).strip()
-                           for t in _goal_text_fields))
+                if not _ref:
+                    return True     # no reference captured yet
+                now = _form_state()
+                for k, v in _ref.items():
+                    if k == "day_typed":
+                        continue    # provenance, not content
+                    if now.get(k) != v:
+                        return True
+                # The owner TYPING in the calendar box is his edit even
+                # when the text he typed matches what was already there.
+                return bool(now["day_typed"]) and not _ref.get("day_typed")
             except Exception as e:
                 _qlog(f"goals-draft-check: failed — {e!r}")
                 return True         # never let the CHECK lose the draft
 
+        _select_machine = {"writing": False}
+
         def _on_select(_e=None):
+            if _select_machine["writing"]:
+                # W-11b: a selection the CODE wrote, restoring the
+                # highlight after a declined discard. Re-entering here
+                # would prompt about the same draft again, and the
+                # prompt's own restore would prompt once more.
+                return
             sel = lb.curselection()
             if not (sel and 0 <= sel[0] < len(records)):
+                return
+            # W-11b: the goal clicked is already the goal on the form.
+            # Reloading it would ask about "losing" edits in order to
+            # replace them with themselves. This is the loop breaker and
+            # it belongs before the prompt, not after it.
+            if records[sel[0]] == state["id"]:
                 return
             # W-11 (2026-12-11). THE EIGHTH LAW 11 PATH, found by Grok
             # in review -- neither the maintainer nor the auditor had
@@ -28488,10 +28634,31 @@ class BookReader:
                     self.set_status(
                         "Kept your unsaved worksheet — press Save to keep "
                         "it, or ＋ New to start over.")
-                    try:        # un-highlight the row he did not open
+                    # W-11b: put the highlight back on the goal that is
+                    # actually loaded, rather than leaving NO row lit --
+                    # an empty list while a saved goal is on the form
+                    # misreports which goal the owner is editing.
+                    #
+                    # Suppressed, not deferred: an idle callback shows
+                    # the highlight late, a second click can land in the
+                    # gap, and the deferred write re-enters this handler
+                    # anyway. The flag is the same shape as W-03's
+                    # provenance flag and is held across the write.
+                    _select_machine["writing"] = True
+                    try:
                         lb.selection_clear(0, tk.END)
+                        if state["id"] is not None:
+                            try:
+                                _i = records.index(state["id"])
+                            except ValueError:
+                                _i = None
+                            if _i is not None:
+                                lb.selection_set(_i)
+                                lb.activate(_i)
                     except tk.TclError:
                         pass
+                    finally:
+                        _select_machine["writing"] = False
                     return
                 _qlog("goals-select: owner chose to discard the draft")
             _load(records[sel[0]])
@@ -28526,6 +28693,10 @@ class BookReader:
             _draw_goal_graph()
             lb.selection_clear(0, tk.END)
             title_e.focus_set()
+            # W-11b: a reset form is authoritative too -- a blank
+            # worksheet is not unsaved work, and without this the next
+            # list click would prompt about a draft nobody typed.
+            _capture_reference()
 
         def _enter_goals_room():
             """List goals from every area, KEEPING the worksheet on screen.
@@ -28611,6 +28782,11 @@ class BookReader:
                 state["view_area"] = self._zz_area_key(area_var.get())
                 _refresh_list(select_id=state["id"])
                 _set_mode()     # GATE-32 P1: an INSERT is now an edit target
+                # W-11b: saved means the form matches the database again,
+                # so the reference moves here. Without this, a goal would
+                # read as dirty forever after its first save and every
+                # row switch would prompt.
+                _capture_reference()
                 # GATE-32 P4: the date field is written with no guard, so an
                 # empty one stores "". Three goals reached that state. The
                 # save is NOT blocked -- a half-filled goal is still worth
@@ -29185,7 +29361,10 @@ class BookReader:
             try:
                 datetime.strptime(dstr, "%Y-%m-%d")
             except ValueError:
-                messagebox.showerror("Bad date", "Use the format YYYY-MM-DD.")
+                messagebox.showerror(
+                    "Check the date",
+                    "I could not read that date. Use YYYY-MM-DD — "
+                    "for example 2026-06-15.")
                 return
             now = datetime.now().isoformat()
             try:
@@ -29857,6 +30036,7 @@ class BookReader:
         else:
             _rows_parent = win
             _show_focused = None
+            _wheel = None
 
         slots = []
         for i in range(3 + _extra):
@@ -29867,10 +30047,30 @@ class BookReader:
             tk.Label(row, text=f"{i+1}.", bg=BG_DARK, fg=FG_MUTED,
                      font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
             var = tk.StringVar(value=txt)
-            tk.Entry(row, textvariable=var, bg=BG_INPUT, fg=FG_TEXT,
-                     insertbackground=FG_TEXT, relief=tk.FLAT,
-                     font=("Segoe UI", 11)).pack(side=tk.LEFT, fill=tk.X,
-                                                 expand=True, padx=(6, 0), ipady=3)
+            _ent = tk.Entry(row, textvariable=var, bg=BG_INPUT, fg=FG_TEXT,
+                            insertbackground=FG_TEXT, relief=tk.FLAT,
+                            font=("Segoe UI", 11))
+            _ent.pack(side=tk.LEFT, fill=tk.X, expand=True,
+                      padx=(6, 0), ipady=3)
+            # W-07b (2026-12-11). `_show_focused` was DEFINED and never
+            # BOUND -- it existed, it was correct, and it never ran once.
+            # A handler nothing calls is not a feature; it reads as one
+            # in review, which is why it survived a sprint and an audit.
+            #
+            # The acceptance check for this asserts the widget's own
+            # `bind()` result, NOT that the function object is non-None:
+            # non-None was true the whole time it was broken, so that
+            # assertion would have been the same defect wearing a test's
+            # clothes.
+            #
+            # Bound per row rather than on the canvas: Tab moves focus to
+            # the ENTRY, and the entry is the widget that knows where it
+            # sits. The wheel goes on too, because a pointer over an
+            # entry is still a pointer over the list.
+            if _show_focused is not None:
+                _ent.bind("<FocusIn>", _show_focused, add="+")
+            if _wheel is not None:
+                _ent.bind("<MouseWheel>", _wheel, add="+")
             slots.append((mid, var))
 
         def _save():

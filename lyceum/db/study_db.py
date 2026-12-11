@@ -876,6 +876,62 @@ CREATE INDEX IF NOT EXISTS idx_reward_log_time ON reward_log (created_at);
 """
 
 
+# ── W-05a: is the planner's (goal, day) uniqueness rule actually installed?
+#
+# DEFAULT CLOSED. Grok's correction in review, and the reasoning is the
+# W-07b shape: a flag that starts OPEN and is only closed on the failure
+# path stays open on every path that forgets to set it. So this starts
+# refused and is opened in exactly one place -- after the owning
+# transaction has COMMITTED and the installed rule has been read back.
+#
+# Held in memory, never in the database: the next launch runs the
+# migration again and must get a fresh answer.
+_PLANNER_GOAL_LINK_OK = False
+
+
+def planner_goal_links_available() -> bool:
+    """True only when a goal-linked planner write is safe to attempt.
+
+    False means the UNIQUE rule is missing, so the only thing standing
+    between two connections and a duplicate row would be the
+    check-then-act guard that W-05 removed. Manual planner tasks are
+    unaffected and must keep working.
+    """
+    return _PLANNER_GOAL_LINK_OK
+
+
+def verify_planner_unique_rule(con) -> bool:
+    """Read the INSTALLED rule back. Do not trust that we asked for it.
+
+    `CREATE UNIQUE INDEX IF NOT EXISTS` treats "a thing with that name
+    exists" as success, so an index of the same name with the wrong
+    columns, the wrong uniqueness, or an INVERTED predicate satisfies the
+    statement and leaves no error. `PRAGMA index_list` reports uniqueness
+    but CANNOT see the predicate, so the WHERE clause is read from the
+    stored CREATE text.
+    """
+    try:
+        row = con.execute(
+            "SELECT sql FROM sqlite_master WHERE type='index' "
+            "AND name='ux_planner_goal_day'").fetchone()
+        if not row or not row[0]:
+            return False
+        sql = " ".join(row[0].split()).lower()
+        if "unique" not in sql:
+            return False
+        if "where goal_id is not null" not in sql:
+            return False          # an inverted or absent predicate
+        cols = [r[2] for r in con.execute(
+            "PRAGMA index_info(ux_planner_goal_day)").fetchall()]
+        if cols != ["goal_id", "day"]:
+            return False
+        uniq = {r[1]: r[2] for r in con.execute(
+            "PRAGMA index_list(planner_tasks)").fetchall()}
+        return bool(uniq.get("ux_planner_goal_day"))
+    except sqlite3.Error:
+        return False
+
+
 def init_study_db() -> None:
     """Create the study database and its tables if they don't exist."""
     try:
@@ -1000,7 +1056,30 @@ def init_study_db() -> None:
         # DEFAULT NULL on purpose: the 150+ rows already in the planner were
         # never filed by a goal, and giving them a parent they never had
         # would be inventing data (Law 5).
+        # W-05a (2026-12-11). This block used to run WITHOUT a rollback
+        # boundary: the detach below ran, and if the index statement then
+        # failed, the `except` logged it and execution fell through to
+        # `con.commit()` further down -- which made the DETACH DURABLE
+        # with NO uniqueness rule. Links already removed, nothing stopping
+        # the next duplicate: a state neither version of this file
+        # intended.
+        #
+        # That is the W-04 lesson in reverse, in the same sprint that
+        # fixed it. Law 11, ninth occurrence.
+        #
+        # SAVEPOINT, not BEGIN: `connect()` leaves isolation_level at ''
+        # so the first write already opened a transaction, and a nested
+        # BEGIN raises "cannot start a transaction within a transaction"
+        # (measured). And ROLLBACK TO, never a bare ROLLBACK -- a bare
+        # one would discard every migration opened since `connect()`,
+        # including the column add below.
+        #
+        # The savepoint opens BEFORE the first detach. One opened after
+        # that UPDATE could not put the link back.
+        _planner_sp = False
         try:
+            con.execute("SAVEPOINT planner_upgrade")
+            _planner_sp = True
             have = {r[1] for r in con.execute(
                 "PRAGMA table_info(planner_tasks)").fetchall()}
             if "goal_id" not in have:
@@ -1070,12 +1149,31 @@ def init_study_db() -> None:
                 "CREATE UNIQUE INDEX IF NOT EXISTS ux_planner_goal_day "
                 "ON planner_tasks(goal_id, day) "
                 "WHERE goal_id IS NOT NULL")
+            # Read the rule back INSIDE the boundary. If it is not the
+            # rule we asked for, this is a failure and the detach goes
+            # back with it.
+            if not verify_planner_unique_rule(con):
+                raise sqlite3.Error(
+                    "ux_planner_goal_day is absent or does not match "
+                    "(unique, (goal_id, day), WHERE goal_id IS NOT NULL)")
+            con.execute("RELEASE planner_upgrade")
+            _planner_sp = False
         except sqlite3.Error as e:
             # W-05: this was a bare `pass`. A failure here now leaves a
             # trace, because a migration that silently does not happen is
             # the hardest kind to find later.
-            print(f"[lyceum.db] planner_tasks migration: {e}",
-                  file=sys.stderr)
+            #
+            # W-05a: and it now UNDOES the detach, so the owner's goal
+            # links are exactly as they were before this attempt.
+            if _planner_sp:
+                try:
+                    con.execute("ROLLBACK TO planner_upgrade")
+                    con.execute("RELEASE planner_upgrade")
+                except sqlite3.Error as e2:
+                    print(f"[lyceum.db] planner_tasks migration: could NOT "
+                          f"roll back — {e2}", file=sys.stderr)
+            print(f"[lyceum.db] planner_tasks migration FAILED, rolled "
+                  f"back, goal links unchanged: {e}", file=sys.stderr)
         # Additive migration: V2MOM if-then plan line (implementation
         # intentions — Gollwitzer & Sheeran 2006). Optional, never required.
         try:
@@ -1157,6 +1255,17 @@ def init_study_db() -> None:
         except sqlite3.Error:
             pass
         con.commit()
+        # W-05a: the ONE place the goal-link gate opens. After the owning
+        # transaction has committed -- `RELEASE` of a savepoint does not
+        # commit anything, so durability is here and not above -- and only
+        # if the installed rule still reads back correctly.
+        global _PLANNER_GOAL_LINK_OK
+        _PLANNER_GOAL_LINK_OK = verify_planner_unique_rule(con)
+        if not _PLANNER_GOAL_LINK_OK:
+            print("[lyceum.db] goal-linked planner writes are REFUSED for "
+                  "this run: the (goal, day) uniqueness rule is not "
+                  "installed. Manual planner tasks are unaffected.",
+                  file=sys.stderr)
         # QA-19: cognitive-load tiers renamed off colour words.
         # GREEN/YELLOW/RED -> HEAVY/MEDIUM/LIGHT, meaning preserved
         # exactly (GREEN was the HARDEST tier, so GREEN becomes HEAVY).

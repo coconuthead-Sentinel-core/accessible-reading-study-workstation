@@ -122,19 +122,105 @@ class StickyFlagTest(unittest.TestCase):
             "_clear_form no longer resets the calendar field")
 
     def test_load_clears_the_flag_BEFORE_it_syncs(self):
-        # ORDER IS THE POINT. _sync_calendar_day returns early while the
-        # flag is set, so clearing afterwards leaves the loaded goal showing
-        # the PREVIOUS goal's date. Asserted by line position.
-        fn = _nested("_build_goals_panel", "_load")
-        writes = _writes_flag(fn)
-        syncs = [n.lineno for n in ast.walk(fn)
-                 if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
-                 and n.func.id == "_sync_calendar_day"]
-        self.assertTrue(writes, "_load does not reset _user_typed")
-        self.assertTrue(syncs, "_load no longer syncs the calendar field")
-        self.assertLess(min(writes), min(syncs),
-                        "_load clears the flag AFTER syncing -- the sync "
-                        "returns early and the previous goal's date stays")
+        """ORDER IS THE POINT, proven by the date in the box.
+
+        W-09b/§5b (2026-12-11): this asserted LINE POSITIONS -- that the
+        assignment to `_user_typed` appeared above the call to
+        `_sync_calendar_day` in the source. That is not the behaviour; it
+        is the layout of the behaviour, and it says nothing about what
+        the box ends up showing.
+
+        The real oracle: put an owner-typed date in the box, load a goal
+        whose target date is a DIFFERENT day, and read the box. The sync
+        returns early while the flag is set, so if the clear does not win
+        the box keeps the owner's date and the loaded goal silently shows
+        the wrong deadline.
+        """
+        import sqlite3, sys, tempfile, tkinter as tk
+        sys.path.insert(0, _REPO)
+        sys.path.insert(0, os.path.join(_REPO, "tests"))
+        from lyceum.db import db_location
+        import lyceum.db.study_db as sdb
+        import gui_base
+
+        d = tempfile.mkdtemp(prefix="d02a_order_")
+        sdb.STUDY_DB = os.path.join(d, "study.db")
+        db_location.assert_not_live_db(sdb.STUDY_DB)
+        sdb.init_study_db()
+        con = sqlite3.connect(sdb.STUDY_DB)
+        con.execute("INSERT INTO goals (title,life_area,target_date,status,"
+                    "created_at,updated_at) VALUES ('DATED GOAL','mental',"
+                    "'2026-12-25','active','t','t')")
+        con.commit(); con.close()
+
+        import sentinel_personal_development as m
+        m.HANDOFF_STATE_PATH = os.path.join(d, "H.json")
+        root = gui_base._shared_root()
+        app = m.BookReader(root)
+        root.update()
+        frame = tk.Frame(root)
+        frame.pack(fill=tk.BOTH, expand=True)
+        app._build_goals_panel(frame)
+        for _ in range(2):
+            root.update(); root.update_idletasks()
+
+        def walk(w, cls):
+            out = []
+            for c in w.winfo_children():
+                if c.winfo_class() == cls:
+                    out.append(c)
+                out += walk(c, cls)
+            return out
+        try:
+            lb = walk(frame, "Listbox")[0]
+            day = [e for e in walk(frame, "Entry")
+                   if len(e.get()) == 10 and e.get()[4:5] == "-"]
+            self.assertTrue(day, "the calendar box should hold a date")
+            box = day[0]
+
+            # the owner types a date of his own
+            box.delete(0, tk.END)
+            box.insert(0, "2027-03-03")
+            box._user_typed = True
+            root.update()
+            self.assertTrue(box._user_typed)
+
+            # Now load a goal whose deadline is a DIFFERENT day.
+            #
+            # The owner's typed date is unsaved work as of W-11b, so the
+            # panel ASKS before replacing it. That guard is correct and
+            # this fixture answers it the way the owner would when he
+            # means to open the goal -- yes, discard. Without answering,
+            # the load never happens and this gate would be measuring a
+            # declined click.
+            from tkinter import messagebox
+            _real = messagebox.askyesno
+            messagebox.askyesno = lambda *a, **k: True
+            was = lb.cget("exportselection")
+            try:
+                lb.configure(exportselection=True)
+                lb.selection_set(0)
+                lb.event_generate("<<ListboxSelect>>")
+                root.update()
+            finally:
+                lb.configure(exportselection=was)
+                messagebox.askyesno = _real
+
+            self.assertEqual(
+                box.get(), "2026-12-25",
+                "the box must show the LOADED goal's target date -- if the "
+                "flag is cleared after the sync, the sync returns early "
+                "and the owner's old date stays on a goal it does not "
+                "belong to")
+            self.assertFalse(
+                box._user_typed,
+                "a machine write must leave the flag false, or the next "
+                "sync refuses to run")
+        finally:
+            try:
+                frame.destroy()
+            except tk.TclError:
+                pass
 
 
 class OneResolverForBothDoorsTest(unittest.TestCase):

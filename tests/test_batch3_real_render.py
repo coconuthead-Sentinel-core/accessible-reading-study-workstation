@@ -38,7 +38,11 @@ except Exception:                                    # pragma: no cover
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+_TESTS = os.path.dirname(os.path.abspath(__file__))
+if _TESTS not in sys.path:
+    sys.path.insert(0, _TESTS)      # gui_base lives beside this file
 
+import gui_base
 from lyceum.db import db_location, study_db
 
 SEED = "2026-06-15T10:00:00"
@@ -58,6 +62,20 @@ def _display_available():
 
 @unittest.skipUnless(_display_available(), "no display available")
 class Batch3RenderTest(unittest.TestCase):
+    """D-09 and D-07/W-06 — the Scoreboard editor and the Goals page.
+
+    W-09b (2026-12-11): `SaveNamesTheAreaTest` used to SUBCLASS
+    `Batch3RenderTest`, which inherits its four test methods -- so those
+    four ran twice per suite and the run count overstated the coverage
+    by four. Codex counted the duplicates in its stage-4 audit.
+
+    A fixture that two classes share belongs in something neither of
+    them inherits tests from. Each of the two classes gets its own root
+    and tears it down, which is what this file already did. The root is also the house shared root
+    now: a second `tk.Tk()` is a second Tcl interpreter, which turns
+    green tests into silent skips (AGENTS.md point 12, written after
+    exactly that).
+    """
 
     @classmethod
     def setUpClass(cls):
@@ -86,7 +104,28 @@ class Batch3RenderTest(unittest.TestCase):
         cls._saved_handoff = app_mod.HANDOFF_STATE_PATH
         app_mod.HANDOFF_STATE_PATH = os.path.join(cls._dir, "HANDOFF.json")
 
+        # Its OWN root, deliberately. Switching this to the house shared
+        # root during WO-011 made `test_goal_matrix_decline` fail two
+        # assertions whenever this file ran first -- this fixture leaves a
+        # BookReader and a goals panel alive on whatever root it is given,
+        # and that file reads a mode line through a Tk variable name. The
+        # duplicate-test problem Codex found was the INHERITANCE, not the
+        # root, so only the inheritance was changed. Measured, not assumed.
+        # WO-011 (2026-12-11): this fixture builds its OWN root, and the
+        # app creates its tk.StringVars internally with no master -- so
+        # they attach to `tk._default_root`. Once ANY earlier test in the
+        # suite has built a root, that default is the OTHER interpreter,
+        # the widgets here show one variable while this file reads
+        # another by name, and every value reads back as "". Nothing
+        # fails loudly; the assertions just compare against empty
+        # strings. Measured: these tests pass alone and failed the
+        # moment a new result gate elsewhere created a root first.
+        #
+        # So the fixture claims the default for as long as it owns a
+        # root, and hands it back afterwards.
+        cls._saved_default_root = tk._default_root
         cls.root = tk.Tk()
+        tk._default_root = cls.root
         cls.root.withdraw()
         cls.app = app_mod.BookReader(cls.root)
         cls.root.update()
@@ -97,6 +136,7 @@ class Batch3RenderTest(unittest.TestCase):
             cls.root.destroy()
         except Exception:
             pass
+        tk._default_root = getattr(cls, "_saved_default_root", None)
         study_db.STUDY_DB = cls._saved_db
         cls.app_mod.HANDOFF_STATE_PATH = cls._saved_handoff
 
@@ -223,25 +263,20 @@ class Batch3RenderTest(unittest.TestCase):
             self.root.update()
 
 
-class SaveNamesTheAreaTest(Batch3RenderTest):
-    """D-07 / W-06 — the area must survive into the line he actually sees.
-
-    THIS TEST WAS REPLACED on 2026-12-11 and the reason matters.
-
-    The first version parsed the source for two `set_status` calls
-    containing "goal #" and asserted an f-string part named the area.
-    Codex's WO-009 audit defeated it by substituting a fixed wrong area:
-    the gate stayed green, because a literal in the right position
-    satisfied it. Worse, it asserted the string was BUILT and never
-    asserted what remained VISIBLE -- and on a new goal the carry block
-    then overwrote the whole sentence, so D-07's area was correct for
-    about one instant and the missing-target-date warning vanished with
-    it.
-
-    So this version saves a real goal through the real button and reads
-    the status bar afterwards. The owner's experience, not the author's
-    intention.
-    """
+    # ---------- D-07 / W-06 ----------
+    #
+    # W-09b (2026-12-11): these two used to live in a class
+    # that SUBCLASSED the one above, which inherits its four
+    # test methods -- so those four ran twice per suite and
+    # the run count overstated the coverage by four. Codex
+    # counted the duplicates in its stage-4 audit.
+    #
+    # The first attempt at the fix split the fixture into a
+    # mixin and kept two classes. That was worse: setUpClass
+    # then ran TWICE and built a second tk.Tk(), which is a
+    # second Tcl interpreter (AGENTS.md point 12), and three
+    # tests in two files started failing. One class, one
+    # fixture, one root, no duplicates.
 
     def _fill_and_save(self, frame, with_target_date):
         boxes = self._walk(frame, "Text")

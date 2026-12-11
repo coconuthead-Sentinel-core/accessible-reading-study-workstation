@@ -433,63 +433,111 @@ class GoalFormTest(unittest.TestCase):
             "date -- a goal dated the 10th files its step on today")
 
     def test_the_bad_date_dialog_says_what_was_expected(self):
-        """'Use the format YYYY-MM-DD' told him he was wrong without
-        telling him how to be right, and contradicted the field two rows
-        up that accepted anything."""
-        fn = self._goal_panel()
-        found = False
-        for node in ast.walk(fn):
-            if not (isinstance(node, ast.Call)
-                    and getattr(node.func, "attr", "") == "showerror"):
-                continue
-            dumped = ast.dump(node)
-            # Only the DATE refusal. The panel has other dialogs and
-            # they are not this gate's business.
-            if "date" not in dumped.lower():
-                continue
-            found = True
-            # D-02b (2026-12-10) MOVED THE EXPLANATION, and this gate had
-            # to follow it rather than be loosened. The date decision now
-            # lives in `_resolve_planner_day()`, which BOTH planner doors
-            # call -- it returns `_dates.explain(...)` as the reason, and
-            # the refusal below shows that reason. So the protection still
-            # exists; it just has two halves now, and the gate asserts
-            # both. Accepting `explain` OR a reason the resolver produced
-            # would have been the loose version: it would pass on a
-            # refusal that showed any variable at all.
-            panel = self._goal_panel()
-            resolver = None
-            for cand in ast.walk(panel):
-                if (isinstance(cand, ast.FunctionDef)
-                        and cand.name == "_resolve_planner_day"):
-                    resolver = cand
-            self.assertIsNotNone(
-                resolver,
-                "the shared date resolver is gone -- the two planner doors "
-                "have diverged again (Law 11)")
-            self.assertIn(
-                "explain", ast.dump(resolver),
-                "the resolver no longer builds an explanation, so whatever "
-                "the refusal shows cannot name what was expected")
-            # NOT `assertIn("Name", dumped)`. That was the first attempt
-            # and it was BLIND: ast.dump of this call contains
-            # Name(id='messagebox'), so the check was true no matter what
-            # the message was. Verified by reintroducing the literal --
-            # the gate passed. Inspect the ARGUMENT, not the dump.
-            self.assertGreaterEqual(len(node.args), 2,
-                                    "the date refusal lost its message")
-            self.assertNotIsInstance(
-                node.args[1], ast.Constant,
-                "the date refusal shows a hardcoded string instead of the "
-                "explanation the resolver produced -- 'Use the format "
-                "YYYY-MM-DD' is the message this gate exists to prevent")
-            self.assertIn(
-                "explain", ast.dump(resolver),
-                "the date refusal must name what was expected. "
-                "'Use the format YYYY-MM-DD' told him he was wrong "
-                "without telling him how to be right, and contradicted "
-                "the field two rows up that accepted anything")
-        self.assertTrue(found, "the date refusal dialog has disappeared")
+        """The message the owner is SHOWN for one concrete bad date.
+
+        W-09b/§5b (2026-12-11): this gate used to walk the AST and assert
+        the refusal's second argument was NOT an `ast.Constant`. That
+        accepts ANY non-constant -- any variable at all, holding anything
+        -- so a refusal that showed an empty string, or the wrong
+        variable, satisfied it. Grok named it in review.
+
+        It now types a date nothing can read into the real calendar box,
+        presses the real button, and reads the dialog. "Bad date" tells
+        the owner he is wrong without telling him how to be right; the
+        replacement asserts the guidance is actually in front of him.
+        """
+        import sqlite3, sys, tempfile, tkinter as tk
+        from tkinter import messagebox
+        _repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        sys.path.insert(0, _repo)
+        sys.path.insert(0, os.path.join(_repo, "tests"))
+        from lyceum.db import db_location
+        import lyceum.db.study_db as sdb
+        import gui_base
+
+        d = tempfile.mkdtemp(prefix="baddate_")
+        sdb.STUDY_DB = os.path.join(d, "study.db")
+        db_location.assert_not_live_db(sdb.STUDY_DB)
+        sdb.init_study_db()
+        con = sqlite3.connect(sdb.STUDY_DB)
+        con.execute("INSERT INTO goals (title,life_area,action_plan,status,"
+                    "created_at,updated_at) VALUES ('DATED','mental',"
+                    "'first step','active','t','t')")
+        con.commit(); con.close()
+
+        import sentinel_personal_development as m
+        m.HANDOFF_STATE_PATH = os.path.join(d, "H.json")
+        root = gui_base._shared_root()
+        app = m.BookReader(root)
+        root.update()
+        frame = tk.Frame(root)
+        frame.pack(fill=tk.BOTH, expand=True)
+        app._build_goals_panel(frame)
+        for _ in range(2):
+            root.update(); root.update_idletasks()
+
+        def walk(w, kind):
+            out = []
+            for c in w.winfo_children():
+                if c.winfo_class() == kind:
+                    out.append(c)
+                out += walk(c, kind)
+            return out
+        try:
+            lb = walk(frame, "Listbox")[0]
+            _real_ask = messagebox.askyesno
+            messagebox.askyesno = lambda *a, **k: True
+            was = lb.cget("exportselection")
+            try:
+                lb.configure(exportselection=True)
+                lb.selection_set(0)
+                lb.event_generate("<<ListboxSelect>>")
+                root.update()
+            finally:
+                lb.configure(exportselection=was)
+                messagebox.askyesno = _real_ask
+
+            day = [e for e in walk(frame, "Entry")
+                   if len(e.get()) == 10 and e.get()[4:5] == "-"]
+            self.assertTrue(day, "the calendar box should hold a date")
+            box = day[0]
+            box.delete(0, tk.END)
+            box.insert(0, "the week after next")
+            box._user_typed = True
+            root.update()
+
+            shown = []
+            _real_err = messagebox.showerror
+            messagebox.showerror = lambda *a, **k: shown.append(
+                " ".join(str(x) for x in a) + " " + str(k.get("message", "")))
+            try:
+                btn = [b for b in walk(frame, "Button")
+                       if "calendar" in (b.cget("text") or "").lower()]
+                self.assertTrue(btn, "the Add to calendar button is gone")
+                btn[0].invoke()
+                root.update()
+            finally:
+                messagebox.showerror = _real_err
+
+            self.assertTrue(
+                shown,
+                "a date nothing can read must be REFUSED with a dialog, "
+                "not filed on some arbitrary day")
+            said = " ".join(shown)
+            self.assertNotIn(
+                "Use the format YYYY-MM-DD", said,
+                "that wording is what this gate exists to prevent")
+            # The guidance itself, from lyceum.dates.explain().
+            self.assertTrue(
+                any(hint in said for hint in
+                    ("2026-12-10", "12/10/2026", "Dec 10 2026")),
+                "the refusal must show an EXAMPLE of a date that works; "
+                "what the owner was shown was: %r" % said)
+        finally:
+            try:
+                frame.destroy()
+            except tk.TclError:
+                pass
 
     # ---- GATE-06: the clipped instruction ------------------------------
     def test_the_empty_state_message_is_wrapped_not_clipped(self):

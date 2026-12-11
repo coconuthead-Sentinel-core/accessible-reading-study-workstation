@@ -1,7 +1,17 @@
 """D-03 — deleting a goal must leave a trace, and name both dependents.
 
-Static gates over the app source: `_delete_goal` is a closure inside
-`_build_goals_panel` and cannot be imported.
+Mostly static gates over the app source, because `_delete_goal` is a
+closure inside `_build_goals_panel` and cannot be imported directly.
+
+W-09b/§5b (2026-12-11): the confirm gate used to be static too -- it
+walked the AST for an `askyesno` call and asserted the old wording was
+absent from it. That proves the source does not contain a string; it
+does not prove the owner is shown a useful one. It now builds the real
+panel, presses the real Delete button, and reads the message the dialog
+was actually handed. A replacement has to replace, so the AST version
+was REMOVED rather than left beside the new one -- otherwise the blind
+gate stays in the suite, the count goes up, and the weak assertion
+still reports green.
 
 WHAT THESE PROVE: the handler reads the row before destroying it, counts
 both dependent tables, names the goal in its confirm, and breadcrumbs
@@ -119,21 +129,6 @@ class GoalDeleteSpeaksTest(unittest.TestCase):
         self.assertIn("checkins_cascaded=", text)
         self.assertIn("planner_rows_stranded=", text)
 
-    def test_the_confirm_names_the_goal(self):
-        # "Delete this goal?" named nothing. You cannot confirm a
-        # destruction you cannot identify.
-        fn = _func("_delete_goal")
-        for n in ast.walk(fn):
-            if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-                    and n.func.attr == "askyesno"):
-                joined = " ".join(
-                    c.value for c in ast.walk(n)
-                    if isinstance(c, ast.Constant) and isinstance(c.value, str))
-                self.assertNotIn(
-                    "Delete this goal?", joined,
-                    "the confirm still names nothing it is about to destroy")
-                return
-        self.fail("the delete confirm disappeared from _delete_goal")
 
     def test_the_cascade_is_not_turned_off_and_the_stranded_rows_are_not_deleted(self):
         # Scope marker, enforced. Turning the cascade off reopens the
@@ -151,3 +146,88 @@ class GoalDeleteSpeaksTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheConfirmNamesTheGoalAtRuntimeTest(unittest.TestCase):
+    """What the owner is SHOWN, not what the source contains."""
+
+    def setUp(self):
+        import sqlite3, sys, tempfile, tkinter as tk
+        sys.path.insert(0, _REPO)
+        sys.path.insert(0, os.path.join(_REPO, "tests"))
+        from lyceum.db import db_location
+        import lyceum.db.study_db as sdb
+        import gui_base
+        self.tk = tk
+        d = tempfile.mkdtemp(prefix="d03_runtime_")
+        sdb.STUDY_DB = os.path.join(d, "study.db")
+        db_location.assert_not_live_db(sdb.STUDY_DB)
+        sdb.init_study_db()
+        con = sqlite3.connect(sdb.STUDY_DB)
+        con.execute("INSERT INTO goals (title,life_area,status,created_at,"
+                    "updated_at) VALUES ('RUN A HALF MARATHON','physical',"
+                    "'active','t','t')")
+        con.commit(); con.close()
+        import sentinel_personal_development as m
+        m.HANDOFF_STATE_PATH = os.path.join(d, "H.json")
+        self.root = gui_base._shared_root()
+        self.app = m.BookReader(self.root)
+        self.root.update()
+        self.frame = tk.Frame(self.root)
+        self.frame.pack(fill=tk.BOTH, expand=True)
+        self.app._build_goals_panel(self.frame)
+        for _ in range(2):
+            self.root.update(); self.root.update_idletasks()
+
+    def tearDown(self):
+        try:
+            self.frame.destroy()
+        except Exception:
+            pass
+
+    def _widgets(self, cls):
+        def walk(w):
+            out = []
+            for c in w.winfo_children():
+                if c.winfo_class() == cls:
+                    out.append(c)
+                out += walk(c)
+            return out
+        return walk(self.frame)
+
+    def test_the_message_the_dialog_is_handed_names_the_goal(self):
+        from tkinter import messagebox
+        lb = self._widgets("Listbox")[0]
+        # Load the goal the way the panel loads one, then press Delete.
+        was = lb.cget("exportselection")
+        try:
+            lb.configure(exportselection=True)
+            lb.selection_set(0)
+            lb.event_generate("<<ListboxSelect>>")
+            self.root.update()
+        finally:
+            lb.configure(exportselection=was)
+
+        buttons = [b for b in self._widgets("Button")
+                   if "delete" in (b.cget("text") or "").lower()]
+        self.assertTrue(buttons, "the Goals panel must have a Delete button")
+
+        seen = []
+        real = messagebox.askyesno
+        messagebox.askyesno = lambda *a, **k: (
+            seen.append(" ".join(str(x) for x in a)
+                        + " " + str(k.get("message", ""))), False)[1]
+        try:
+            buttons[0].invoke()
+            self.root.update()
+        finally:
+            messagebox.askyesno = real
+
+        self.assertTrue(
+            seen, "pressing Delete on a loaded goal must ask first")
+        said = " ".join(seen)
+        self.assertIn(
+            "RUN A HALF MARATHON", said,
+            "the confirm must NAME the goal it is about to destroy -- "
+            '"Delete this goal?" identifies nothing')
+        self.assertNotIn("Delete this goal?", said)

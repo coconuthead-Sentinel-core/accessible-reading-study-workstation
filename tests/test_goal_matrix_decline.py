@@ -90,7 +90,21 @@ class GoalMatrixDeclineTest(unittest.TestCase):
         app_mod.STUDY_DIR = cls._side
         study_db.STUDY_DIR = cls._side
 
+        # WO-011 (2026-12-11): this fixture builds its OWN root, and the
+        # app creates its tk.StringVars internally with no master -- so
+        # they attach to `tk._default_root`. Once ANY earlier test in the
+        # suite has built a root, that default is the OTHER interpreter,
+        # the widgets here show one variable while this file reads
+        # another by name, and every value reads back as "". Nothing
+        # fails loudly; the assertions just compare against empty
+        # strings. Measured: these tests pass alone and failed the
+        # moment a new result gate elsewhere created a root first.
+        #
+        # So the fixture claims the default for as long as it owns a
+        # root, and hands it back afterwards.
+        cls._saved_default_root = tk._default_root
         cls.root = tk.Tk()
+        tk._default_root = cls.root
         cls.addClassCleanup(cls._destroy_root)
         cls.root.withdraw()
         cls.app = app_mod.BookReader(cls.root)
@@ -137,6 +151,8 @@ class GoalMatrixDeclineTest(unittest.TestCase):
             root.destroy()
         except Exception:
             pass
+        import tkinter as _tk
+        _tk._default_root = getattr(cls, "_saved_default_root", None)
 
     @classmethod
     def _restore_showerror(cls):
