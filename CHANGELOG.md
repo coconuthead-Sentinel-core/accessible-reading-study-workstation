@@ -15,6 +15,12 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   and verification references.
 
 ### Fixed
+- **Goals Save when the Matrix carry does not land.** A new goal was
+  already stored, then the dialog said it could not be saved, because
+  the status text read a planner day that is only chosen after the
+  Matrix accepts the carry. The goal and its edit id stay, the Planner
+  is not written, and the status says both facts. A carry that does
+  land still reaches the Matrix and the Planner.
 - **Opening and Wheel check-in.** The purpose text stays still and wraps
   beside **Edit**. The selected page has an underline and inset border.
   **End session** appears for a started session awaiting its handoff.

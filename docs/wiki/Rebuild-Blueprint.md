@@ -447,6 +447,18 @@ PHASES (each shippable alone, one commit each):
       rebuilds the briefing every time it is shown — today's tasks
       ✔/▫ capped at 6, Do-Now count, empty plan speaks)
 
+MATRIX DECLINE (2026-12-10) — new-goal Save only, after the row commits:
+
+  the goals INSERT has already kept state["id"]
+  TRY add_text_to_matrix_quadrant
+  IF it returns false OR raises:
+      do not read the planner day          // today and _subst were
+      do not write a planner row            // only assigned on success
+      TELL both facts: goal #id is saved, and the Matrix carry did not land
+  ELSE:
+      resolve the planner day and write the planner row as before
+      TELL the existing carried / already-there / planner-miss sentence
+
 KNOWN TRAP: hiding tabs must NOT orphan the rooms — every room
   reachable through the flow, verified per phase; a room you can't
   reach is a regression, not a simplification.
