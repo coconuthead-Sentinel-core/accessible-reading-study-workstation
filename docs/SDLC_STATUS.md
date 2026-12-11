@@ -13,7 +13,32 @@
 
 The [engineering index](wiki/Engineering-Index.md) and
 [current verification](wiki/Testing-and-QA.md#current-verification) carry
-the December 2026 development status. The numbered assessment below
+the December 2026 development status.
+
+**Verification and validation, 2026-12-11 (WO-010 and WO-011).** Two
+corrective sprints were run under an independent-review discipline that
+is worth naming in these terms, because it is the part of ISO/IEC/IEEE
+12207 and IEEE 1012 this project can actually demonstrate: **design,
+independent review of the design, implementation, then independent audit
+of the result.** Three parties, one author. Claude writes the pseudocode
+and is the only party that edits files; a second assistant reviews the
+design before any code exists; a third audits the committed diff
+afterwards. The value of the second and third parties is not that they
+are more capable — it is that they are *somewhere else*, and so do not
+inherit the author's assumptions.
+
+It worked in both directions on 2026-12-11. The design review found
+three acceptance checks in the WO-011 design that **could not fail**,
+one of which was the defect under repair restated as a test. The
+post-implementation audit of WO-010 found six defects in shipped work
+that had passed its own gates. And the reviewer's own first attempt came
+back written against the wrong baseline, which is why the review request
+now carries a mandatory five-point baseline self-check.
+
+Verified at [`9821c05`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/9821c05):
+`ran 1293 | failures 0 | errors 0 | skipped 0`, gate exit 0. Design and
+proofs: [`docs/PSEUDOCODE_2026-12-11_WO-011.md`](PSEUDOCODE_2026-12-11_WO-011.md)
+§§10–11. The numbered assessment below
 preserves the path to the first release.
 
 > Purpose: state, in the language used by software-engineering courses worldwide,

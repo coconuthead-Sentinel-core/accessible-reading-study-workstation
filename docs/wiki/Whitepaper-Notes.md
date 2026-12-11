@@ -823,3 +823,17 @@ counter-evidence in miniature: three gates written that day could not
 fail, and were caught only by inserting the fault and watching them
 pass — which is why *fault insertion*, not review, is the shop's proof
 that a test tests anything.
+
+**2026-12-11 (WO-011, after the sprint).** The strongest material this
+project has produced for the paper is not any single fix — it is the
+pattern across two sprints on one day: a corrective sprint whose own
+acceptance checks were then found, by a reviewer standing somewhere
+else, to contain three checks that could not fail, one of which was the
+defect under repair restated as a test. That is the engineering argument
+for independent verification stated in a form a reader can check, and it
+is stronger than any claim about care or discipline. The companion
+observation is cheaper and just as useful: the most expensive failure in
+the day was not a wrong value but an **empty** one — three tests reading
+every GUI variable as `""` because two interpreters disagreed about
+which was the default, with nothing raised anywhere. A test that
+compares against emptiness reports agreement.

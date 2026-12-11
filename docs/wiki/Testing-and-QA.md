@@ -18,9 +18,9 @@ isolated data. For new database probes, use
 ## Current verification
 
 On 2026-12-11 the suite ran against
-[`e473263`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/e473263)
+[`9821c05`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/9821c05)
 on Windows through `scripts/ci_test_gate.py`. It reported
-**`ran 1275 | failures 0 | errors 0 | skipped 0`**, gate exit **0**. The
+**`ran 1293 | failures 0 | errors 0 | skipped 0`**, gate exit **0**. The
 [engineering index](Engineering-Index.md#verified-changes) records the
 corresponding Windows walkthroughs.
 

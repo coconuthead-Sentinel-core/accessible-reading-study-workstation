@@ -429,3 +429,34 @@ file, and **three failed in the full suite** — they each built their own
 that passes in isolation has proved something about isolation.** Filed
 as AGENTS.md points 12 and 13.
 
+
+---
+
+## WO-011 close-out — 2026-12-11, shipped `9821c05`
+
+The stage-4 audit of WO-010 found six defects in work that had passed
+its own gates. All six are fixed, each with an acceptance check verified
+by fault insertion. Suite `ran 1293 | failures 0 | errors 0 | skipped 0`.
+
+| Item | Defect | Proof it is fixed |
+| --- | --- | --- |
+| W-05a | migration committed the detach without the uniqueness rule | plant an index of the right name with an inverted predicate: detach rolls back, gate stays shut |
+| W-05b | duplicate guard read for an index name SQLite never emits | force the race: reports `duplicate`, 1 row survives, manual tasks still stack |
+| W-07b | focus handler defined, never bound, never ran once | 30/30 rows registered; focusing the last row moves the canvas 0.0 → 0.685 |
+| W-11b | edits to a **saved** goal discarded silently | edit a saved goal, click away: asks, edit survives, highlight returns |
+| W-09b | zone gate read the table definition, not the rows | seed GREEN/YELLOW/RED, assert three distinct tiers |
+| W-10b | close-out claimed 49/15; the range holds 37/13 | figure frozen as a literal |
+| W-09c | two more date refusals named no example (found in passing) | Law 11 + a static gate: no dialog shows the pattern unfilled |
+
+**Two of my own, caught before shipping.** The loop-breaker gate passed
+with the loop breaker deleted — it clicked a clean form, and a freshly
+loaded form is not dirty. And the first fix for the duplicated Batch-3
+tests split the fixture into a mixin, which ran `setUpClass` twice,
+built a second Tcl interpreter, and broke three tests in two files.
+
+**The expensive one.** Three tests passed alone and failed in the suite
+reading every Tk variable as `""` — the app's `StringVar`s attach to
+`tkinter._default_root`, so once another test owned a root the widgets
+showed one variable while the test read another. Nothing raised.
+
+Law 11 now stands at **nine**.

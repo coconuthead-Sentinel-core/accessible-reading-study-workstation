@@ -634,3 +634,171 @@ in a document written specifically to eliminate them. I am recording
 that pattern rather than explaining it away: **when I write an
 acceptance check, my default assumption should be that it cannot fail
 until I have watched it fail.**
+
+---
+
+## 11. Implementation record and the proofs behind each fix
+
+Shipped in `9821c05`. Suite `ran 1293 | failures 0 | errors 0 | skipped 0`,
+gate exit 0. Every gate was verified by putting the defect **back**,
+watching it go red, restoring, and byte-comparing the file.
+
+### How to read the citations
+
+These are **concept-level** references to standard texts — book and
+idea, deliberately **without page or section numbers**, because I am
+citing from working knowledge and inventing a page number would be the
+same class of error as W-10b. Each is a canonical text a college course
+would assign; where the shop has an anchor already in use it is named.
+
+Two of the six are Windows-desktop defects rather than general ones, and
+for those the Microsoft-platform text is the one that applies: the
+event-driven GUI model, where **nothing happens that was not dispatched
+to a registered handler**.
+
+### The six, each with its proof
+
+**W-05a — the migration was not atomic.**
+*Proof (Silberschatz, Korth & Sudarshan, "Database System Concepts" —
+ACID atomicity and savepoints):* a transaction is all-or-nothing. The
+shipped code performed the detach, caught the index failure, and then
+fell through to `con.commit()`. Catching an exception is a **normal
+exit**, so the commit executed and made half the operation durable —
+links removed, no rule installed. Atomicity does not mean "no error was
+raised"; it means no partial effect survives. A SAVEPOINT provides the
+nested boundary, and `ROLLBACK TO` undoes only to that point —
+necessary, because a bare `ROLLBACK` discards every statement since
+`connect()`, the `goal_id` column add included. **Measured:** nested
+`BEGIN` raises `cannot start a transaction within a transaction`
+(`isolation_level == ''`), and `RELEASE` commits nothing.
+*Second proof (Meyer, "Object-Oriented Software Construction" — design
+by contract):* the postcondition of this migration is "duplicates
+detached AND the rule installed". The shipped code could satisfy the
+first conjunct alone and still return normally, so it had no enforced
+postcondition. The read-back is that postcondition, checked.
+
+**W-05b — the duplicate guard could never fire.**
+*Proof (Meyer — command–query separation, and the honest-report
+principle):* a query must return the truth about what happened. The
+guard asked a **string** whether the database had refused, and SQLite's
+message is `UNIQUE constraint failed: planner_tasks.goal_id,
+planner_tasks.day` — the index name is never in it (measured, and now
+pinned by a test that fails if SQLite ever changes). The authoritative
+answer is the DBMS's own affected-row count.
+*Second proof (Herlihy & Shavit, "The Art of Multiprocessor
+Programming" — check-then-act / TOCTOU):* the `SELECT`-then-`INSERT`
+pair has no atomicity between its halves, so two connections both pass
+the check and both insert. The invariant has to live where the
+serialization does: in the constraint. Losing that race is therefore
+**correct behaviour**, and must be reported as "already there", not as a
+crash.
+*Trap avoided, measured:* on a conflict `rowcount == 0` but
+`lastrowid == 1` — the id of the row already present. Reading
+`lastrowid` would report a duplicate as a fresh insert, which is
+precisely the W-08 error. `_db_exec` returns `lastrowid`, so this
+statement deliberately does not use it.
+
+**W-07b — a handler that was never bound.**
+*Proof (Petzold, "Programming Windows", Microsoft Press — the message
+loop and window procedures):* in an event-driven Windows GUI, code runs
+only when a message is **dispatched to a registered handler**. Defining
+a procedure creates no path to it. `_show_focused` existed, was correct,
+and executed zero times, because nothing ever registered it. This is why
+the acceptance check reads the toolkit's own registration (`bind()`) and
+then the observable effect — the view moving — rather than the handler
+object being non-`None`. **The object was never `None` while the defect
+was live**, so that assertion would have been the defect restated as a
+test. Verified: 30/30 rows registered, and focusing the last row moves
+the canvas from `0.0` to `0.685`.
+
+**W-11b — unsaved work was defined as an empty field.**
+*Proof (Meyer — design by contract; and Shneiderman & Plaisant,
+"Designing the User Interface" — user control and preventing loss of
+work):* the predicate's specification is "the form differs from the
+persisted state". The shipped code implemented "a new record has a
+non-empty field", which is a *sufficient* condition for one case and not
+a *necessary* one for the general case, so it returned `False` for every
+edit to an already-saved goal. A dirty check is a comparison against a
+reference state; writing it as an emptiness test guarantees the saved
+case is unprotected.
+*Design consequence:* defaults need no exclusion once a reference
+snapshot exists, because the defaults are *in* the snapshot. The first
+version had to exclude the calendar box and the area badge, and those
+exclusions were exactly what made its gate unfalsifiable.
+*Second proof (Petzold — dispatch again):* a machine-written value and a
+user-typed value are indistinguishable in the widget's state, so
+provenance must be recorded at the moment of writing. Hence the single
+machine-writer and its suppress flag, and hence the selection restore
+being suppressed rather than deferred — a deferred write re-enters the
+same handler.
+
+**W-09b — the zone gate tested the schema, not the data.**
+*Proof (Ammann & Offutt, "Introduction to Software Testing" — the RIPR
+model: Reach, Infect, Propagate, Reveal):* the old gate **reached** the
+migration and read the `CHECK` constraint, but a fault that mapped every
+row to `HEAVY` never **propagated** into anything the gate observed, so
+nothing was **revealed**. The oracle has to read the rows. Seeding one
+row per legacy word and asserting three distinct tiers makes an
+all-`HEAVY` mapping detectable, which is the only property that matters.
+*Shop note:* `zones.LEGACY` is `GREEN→HEAVY`, `YELLOW→MEDIUM`,
+`RED→LIGHT` — GREEN was the *hardest* tier, which is why the rename
+happened at all.
+
+**W-10b — the close-out figure was wrong.**
+*Proof (Ammann & Offutt — an oracle must be independent of the system
+under test):* an expected value computed by the same scanner that
+produces the actual value is not an oracle; it is a tautology. The
+audited range holds **37 occurrences across 13 files**, and 49/15
+counted a gitignored file plus three functional defaults. The figure and
+the file count are now literals in the test.
+
+### W-09c — the finding that was not in the six
+
+While planting a fault into the Goals date refusal, the plant's own
+search turned up the wording GATE-09 had removed **already present** on
+other doors: two more date refusals said only *"Use the format
+YYYY-MM-DD."*
+
+*Proof (Shneiderman & Plaisant — error messages must be constructive and
+specific; Nielsen's heuristic "help users recognize, diagnose, and
+recover from errors"; and Microsoft's own Windows user-experience
+guidance on error text):* a refusal that states only that the input is
+wrong, without showing a form that works, tells the user he has failed
+and leaves him no way forward. Both now carry a worked example.
+*Law 11 and Law 5:* a guard that names one path must name every path to
+the same data, and a cross-cutting sweep ends with a **static gate**
+rather than an intention to be careful. The gate asserts that no dialog
+mentions the pattern without filling it in. **Scope marker:** messages
+only. Two of those doors accept ISO dates exclusively on purpose, and
+loosening what they accept is a separate decision for the proprietor.
+
+### Where the implementation departed from this design
+
+Recorded because a design document that is quietly contradicted by the
+code it produced is worse than no design document.
+
+| Design said | What shipped | Why |
+| --- | --- | --- |
+| §1 cited `study_db.py:1157` as the swallow | The planner `except` is `:1073` | My citation was wrong; Grok caught it. `:1157` is the Eisenhower rename. The defect was real, the line number was not |
+| §4 would bind the focus handler on the canvas | Bound per **entry**, with the wheel | Tab moves focus to the entry, and the entry is the widget that knows where it sits |
+| §5 the Batch-3 duplication would be fixed by splitting the fixture into a mixin | Folded into **one** class | The split ran `setUpClass` twice and built a second `tk.Tk()` — a second Tcl interpreter — which broke three tests in two files. Fewer classes, not more |
+| §5 the loop-breaker gate would click a clean form twice | Clicks an **edited** form | The clean version passed with the loop breaker deleted. Found by removing it |
+
+### The interaction that cost the most, and is worth teaching
+
+Three tests passed in isolation and failed in the full suite, reading
+**every Tk variable as `""`**. Nothing raised; the assertions simply
+compared against empty strings.
+
+*Cause (Petzold's model again, as Tk implements it):* the application
+creates its `StringVar`s with no explicit master, so they attach to
+`tkinter._default_root`. Once any earlier test in the suite owns a root,
+that default is the **other interpreter** — the widgets display one
+variable while the test reads another of the same auto-generated name.
+Both fixtures that build their own root now claim the default while they
+hold it and hand it back afterwards.
+
+*The lesson, for the record:* a silent empty string is the most
+expensive failure mode in a test suite, because it looks like a
+disagreement about content when it is actually a disagreement about
+which interpreter is being addressed.
