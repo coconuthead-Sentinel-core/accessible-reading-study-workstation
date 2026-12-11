@@ -779,3 +779,245 @@ the suite to an observation about one machine.
 **W-01** (work loss, live today) → **W-02** → **W-03** → **W-04** →
 **W-05** → **W-09** alongside each → **W-06** → **W-07** → **W-08** →
 **W-10** with each commit.
+
+---
+
+# APPENDIX A — Grok pseudocode review, resolved
+
+**Reviewed:** `0a00154` (design) against `729f70e` (source)
+**Date:** 2026-12-11
+**Outcome:** W-01 approved to ship first, with two corrections. **Six
+design errors found. One claim of mine was a blind acceptance check —
+inside the document written to eliminate blind gates.**
+
+Every claim below was re-verified against the source before acceptance.
+The line I read it from is cited. **Grok was right on twelve of
+thirteen points; the thirteenth is imprecise but its advice stands.**
+
+## A.1 — ACCEPTED: my `draft_present` test could not fail
+
+`day_e` is prefilled with today at construction (`:27975`) and the area
+badge always carries a label. So "any field holds text" is **always
+true**, and acceptance check 2 ("empty worksheet → `draft_kept=False`")
+**could never fail.**
+
+**Corrected definition.** `draft_present` counts ONLY fields the owner
+must fill himself:
+
+```
+draft_present ← ANY non-blank among
+                  title, why, obstacles, skills, people, plan-of-action,
+                  target-date
+                // NOT the calendar box  — prefilled with today (:27975)
+                // NOT the area badge    — always carries a label
+```
+
+Verified: `target_e` is **not** prefilled at construction — it is only
+written by `_load` (`:28271`) — so text there is a genuine signal.
+
+## A.2 — ACCEPTED: the eighth path is the goal list, not another clear
+
+**This is the finding of the review.** Verified at `:28303`:
+
+```
+PROCEDURE goals-on-select            // the GOALS list
+    sel ← listbox.curselection()
+    IF sel is valid THEN  _load(records[sel])      // ← NO DIRTY CHECK
+```
+
+Click a saved goal while a half-typed new worksheet is on screen and
+`_load` overwrites every field. **The work is gone, silently.**
+
+And the contrast proves it is an oversight rather than a decision — the
+**Review** room's `_on_select` does:
+
+```
+    _save(silent=True)      // ← the guard this one lacks
+    _load(day)
+```
+
+**Same shape, two rooms, one guard. Law 11, eighth occurrence.**
+
+`_clear_form` has four live call sites, verified: delete-with-no-id
+(`:28593`), delete-with-stale-id (`:28635`), committed delete (`:28679`),
+and New/panel-build (`:28698`). **The stale-id exit also wipes**, and if
+the owner had edited the loaded goal those edits are lost — same family,
+lower severity, because a goal *was* selected.
+
+**Filed as W-11 (list click) and W-12 (stale-id exit). NOT folded into
+W-01.** Grok's reasoning accepted: tonight's fix stays one scoped
+change. **Law 11 is NOT closed; it is now at eight.**
+
+## A.3 — ACCEPTED, AND IT KILLS MY OPEN QUESTION: the helper exists
+
+I asked whether to invent a transaction helper. **I should have
+searched first.** Verified: `study_db.transaction` exists
+(`study_db.py:1400`), is imported in this very file as
+`_db_transaction` (`:33`), and is already used for four paired writes
+(`:7069`, `:11002`, `:11696`, `:12501`) each commented *"atomic: both or
+neither."*
+
+**I was one grep away from inventing a second convention for something
+the file already does four times.**
+
+Two corrections to the W-04 design, both accepted:
+
+```
+PROCEDURE scoreboard-save
+    TRY
+        WITH _db_transaction() AS con        // the EXISTING helper
+            FOR each slot
+                con.execute(...)             // on the YIELDED connection
+            END FOR
+        END WITH
+    CATCH error                              // ← OUTSIDE the WITH block
+        LOG rollback ; SAY "nothing was changed" ; KEEP DIALOG OPEN
+    END TRY
+```
+
+- **The statements must run on the yielded connection.** `_db_exec`
+  opens its *own* connection and commits before returning, so a `BEGIN`
+  wrapped around `_db_exec` calls covers nothing.
+- **The `except` must sit OUTSIDE the `with`.** An exception caught
+  *inside* sqlite3's connection context is a clean exit — **and a clean
+  exit commits.** Catching it inside would commit the partial write the
+  design exists to prevent.
+
+## A.4 — ACCEPTED: `MIN(rowid)` keeps the wrong row
+
+My migration kept the lowest rowid. Grok's argument, accepted: these
+duplicates were filed **later**, usually because the plan text changed,
+so **the older row is the stale one.**
+
+```
+    keep     ← the row with the greatest updated_at
+               (ties broken by the greatest id)
+    detach   ← all others: goal_id ← NULL
+
+    BEFORE the write, LOG each detached row's id, old goal_id, day and
+    title, so the unlink is reversible FROM THE LOG, and state in the
+    log that the line REMAINS on that day as an unlinked task.
+```
+
+Also accepted: the index must go in the **post-`ALTER` block**, inside
+`transaction()`, **after** the detach — beside the existing non-unique
+`idx_planner_goal_day`. **A unique index placed in the main `CREATE`
+script runs before the `ALTER` on an old database and aborts the
+migration.** That warning is already written in `study_db.py`.
+
+And the partial `WHERE goal_id IS NOT NULL` is kept as a **statement of
+intent**, not as the protection — SQLite already treats NULLs as
+distinct in a unique index, so many manual tasks may share a day
+regardless.
+
+## A.5 — ACCEPTED, AND THIS IS THE SHARPEST FINDING: my W-02 acceptance check was blind
+
+I specified: *"a malformed date → assert **zero** planner rows."*
+
+**That test passes with or without the fix.** Verified at
+`study_db.py:242` — `planner_tasks.day` is `TEXT NOT NULL`. So passing
+`None` **raises**, the bare `except` swallows it, and no row is stored
+**either way.** Removing the `RETURN` does not change the count.
+
+**What changes is the visible status**, which becomes *"the Planner for
+None."* **So the assertion must be on the final status string.**
+
+I wrote a blind acceptance check in the document whose own W-09 exists
+to eliminate blind gates. That is the habit, not an accident, and it is
+now on the record twice.
+
+## A.6 — ACCEPTED: W-02 as written would undo PR #54
+
+My procedure resolves the planner day **before** knowing whether the
+Matrix accepted the carry. Used as the whole carry, **it would file a
+planner row on a declined handoff** — exactly what #54 fixed.
+
+**Resolution:** keep PR #54. Add **only** the missing `RETURN`, placed
+**inside #54's `landed` branch**. Do not reimplement the carry.
+
+And the refusal branch must call **the same single final sentence W-06
+composes**, including the area — not a second hand-written sentence,
+which would drift.
+
+One more accepted correction: my acceptance case *"type `13/40/2026`"*
+only refuses when `_user_typed` is set, and a **paste** leaves it false
+— which is the W-03 hole. **Until W-03 lands, the W-02 test must enter
+the date by keystroke.**
+
+## A.7 — ACCEPTED: three W-09 replacements are still structural
+
+| Item | My replacement | Why it is still the old habit |
+|---|---|---|
+| **D-03** | read the confirm's message text | Must be the string `askyesno` **receives when the handler runs** — reading it from the source is the gate that stayed green |
+| **D-08** | assert the message equals the resolver's reason | Must **open the dialog from the button** and compare — a source search is what passed "any nonliteral expression" |
+| **W-03** | assert the reset assigns False | **Still an assertion about a variable.** Must read the day that would be **inserted** |
+
+And **D-06 corrected**: the fresh-file test
+(`test_a_fresh_memory_cards_table_uses_the_current_tiers`) **already
+exists and already queries `sqlite_master` on a new file** — yet a fault
+still got through. **The gap is the OLD-file migration**: build a
+database with the obsolete DDL, run `init_study_db()` on it, read the
+repaired definition. I verified that path by hand on 2026-12-10 and
+**never turned it into a test.**
+
+## A.8 — PARTLY ACCEPTED: W-07's pattern, with one correction to the review
+
+Grok states *"The Goals worksheet is packed. It is not a canvas."*
+**That is imprecise** — verified: `_build_goals_panel` contains **two
+`tk.Canvas` calls** (`:27559`, `:27784`). A canvas scroll pattern does
+exist in that panel.
+
+**But the substantive advice is right and is adopted**, because it does
+not depend on which file to copy from:
+
+- The editor is **its own Toplevel**, so no dashboard scroll helps it.
+- **Scroll only the slot list.** The button row stays **outside** the
+  canvas, packed `side=BOTTOM` first — the 7-pixel-Save fix stands.
+- **`Tab` does not scroll a canvas.** Without a focus handler that moves
+  the view, acceptance check 1 can pass on a scrolled coordinate while
+  the focused row is hidden.
+- **Measure in root coordinates after the view moves.** `winfo_y()` is
+  relative to the parent — **and this shop has already shipped a passing
+  test built on that misreading.** Mine, yesterday.
+
+## A.9 — ACCEPTED: W-08 would have reported every delete as missing
+
+My design read "affected rows" from `_db_exec`. Verified: `_db_exec`
+returns `_db_exec_fn(...)` typed `-> int`, which is **`lastrowid`**, and
+each call opens a fresh connection. **A successful `DELETE` returns 0
+there** — so "0 means missing" would report **every** delete, including
+a real one, as a stale selection.
+
+**Use `cursor.rowcount` on the connection that ran the statement.**
+Confirm wording unchanged: the **stored** vision, not the widget's
+`_get("vision")`.
+
+## A.10 — Accepted as-is
+
+**W-01's affordance** (refuse, keep every field, **no** discard dialog —
+`＋ New` is already the blank-form control; a dirty check belongs on
+**New** later if the owner asks). **W-06** (one status write after the
+whole callback). **W-10** (correct in place, leave history; Grok did not
+re-verify the 22 — **I did**).
+
+## A.11 — Revised implementation order
+
+**W-01** (field list narrowed) → **the `RETURN` inside #54's `landed`
+branch** → **W-03's trace on every writer** → **W-04 on the existing
+transaction** → **W-05's index after the detach** → then W-06, W-07,
+W-08, and W-11/W-12, with W-09's gates alongside each.
+
+## A.12 — The honest tally
+
+Grok found **six design errors** before any of them became code:
+
+1. An acceptance check that could not fail (`draft_present`).
+2. **An acceptance check that was a blind gate** (the planner row count).
+3. A carry design that would have **undone a working patch**.
+4. A **helper invented** that already existed, four uses away.
+5. A migration keeping the **wrong row**.
+6. A rowcount read that would have reported **every delete as missing**.
+
+Plus the **eighth Law 11 path**, which neither Codex nor I found.
+
+**Every one of these would have been code by now without this stage.**
