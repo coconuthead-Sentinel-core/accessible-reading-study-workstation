@@ -17,7 +17,7 @@ mistake class I had just fixed elsewhere in the same sprint.
 
 | Item | Codex says | My finding | Evidence I ran |
 | --- | --- | --- | --- |
-| W-05 migration atomicity | Detach commits without the index | **CONFIRMED** | `con.commit()` sits at `study_db.py:1159`, **after** my `except sqlite3.Error` swallow at `:1157` |
+| W-05 migration atomicity | Detach commits without the index | **CONFIRMED** | My planner `except` is at `study_db.py:1073`; the durable `con.commit()` is at `:1159`. **Corrected: I first cited `:1157` as my swallow — that line is the Eisenhower rename's `except`. Grok caught it. The defect stands; my line number did not.** |
 | W-05 duplicate outcome | Losing caller raises instead of returning `duplicate` | **CONFIRMED** | SQLite says `UNIQUE constraint failed: t.goal_id, t.day` — **the index name is not in it**, so my `if "ux_planner_goal_day" in str(e)` can never match |
 | W-11 Goals selection | Guard misses loaded-goal edits and date-only drafts | **CONFIRMED** | `_draft_in_progress` returns `False` whenever `state["id"] is not None`, and never inspects the calendar box |
 | W-07 Scoreboard focus | Handler defined, never attached | **CONFIRMED** | `_show_focused` occurs exactly twice in the file: the `def`, and `= None`. It is dead code |
@@ -264,10 +264,23 @@ behaviour; W-01 is passing and is not reopened.
 | Accept | requested goal loaded, fresh reference state |
 | Load fails | active form preserved, selection restored, failure visible |
 
-Regression tests drive the registered Tcl callback directly, because the
-listbox cannot be made mapped in this harness; the mounted Windows
-workspace is the user-flow confirmation. **This is the item whose gate
-was structural, and this is how it stops being structural.**
+**The gate is now a REAL result gate.** My earlier claim — that Tk will
+not dispatch to an unmapped widget — was the wrong diagnosis, and Grok
+was right that the handler can be driven. The actual blocker is measured
+below (§10): the Goals listbox ships `exportselection=False`, and
+`event_generate("<<ListboxSelect>>")` does not fire on such a listbox.
+
+The gate therefore sets `exportselection=True` **on the widget, for the
+duration of the test only**, drives the real selection, and restores the
+shipped value in a `finally`. Verified end to end: the confirmation
+fired with its real text, the draft survived a decline, and the widget
+came back to `exportselection=0`.
+
+`exportselection=False` is not a bug to be removed — Law 6 and the
+owner's QA of 2026-07-25 require it, because Tk's default makes every
+listbox selection one mutually-exclusive token. The test changes it; the
+application never does. The owner's own click stays on the UAT list to
+confirm the wording, not the mechanism.
 
 ---
 
@@ -467,8 +480,16 @@ records.
 5. **§5 W-09** the nine gates and the Batch-3 fixture.
 6. **§6 W-10** gate scope and the records.
 
-§5 lands with each item where it can, rather than as a batch at the end:
-a fix whose gate cannot fail is not finished.
+**Corrected after review.** The numbered list above and this paragraph
+disagreed: the list made the gates step 5, the paragraph said they land
+with each item. **The paragraph is the order to follow** and the list is
+wrong as written. The gates are not a phase. The listbox-binding
+assertion lands with §3, the tier seed with the zone gate, the `NOT NULL`
+plant with §2, and the `bind()` assertions with §4. A step 5 that is the
+first time those gates exist would repeat exactly what WO-010 did — a
+green suite over a dead handler. A fix whose gate cannot fail is not
+finished, so no item is closed before its gate exists and has been seen
+to go red.
 
 ---
 
@@ -525,3 +546,91 @@ request in
 needs to go to Grok against **this** document at baseline `925d365`.
 Nothing in this file has been implemented.
 
+
+---
+
+## 10. Stage-2 review, resolved
+
+Grok reviewed this document at `2ae00b0` after matching the five
+baseline checks. Every correction below was verified against the source
+or by running it before being accepted.
+
+### Accepted, and the design changed
+
+| Correction | Verified how | Where it lands |
+| --- | --- | --- |
+| My planner `except` is at `:1073`, not `:1157` — that line is the Eisenhower rename | Read both lines | §0, corrected in place |
+| `isolation_level == ''`, so a nested `BEGIN` raises and `RELEASE` does not commit the outer transaction; durability is still `:1159` | Measured: `OperationalError: cannot start a transaction within a transaction` | §1 |
+| The savepoint must open **before the first detach** — one opened after that `UPDATE` cannot put the link back | Reasoning accepted | §1 |
+| Failure must use `ROLLBACK TO` then `RELEASE`. A **bare `ROLLBACK` would undo every migration open since `connect()`**, including the `goal_id` column add | Reasoning accepted | §1 |
+| Goal-linked writes must start **closed** and open only after the post-commit read-back matches. A flag that starts open and is closed on the failure path stays open on any path that forgets to set it | Accepted — this is the W-07b shape (a guard that is never reached) | §1 |
+| The refusal must **not** be stored in the database; the next launch retries the migration | Accepted | §1 |
+| An inverted `WHERE goal_id IS NULL` must be one of the incompatible-definition plants, and `PRAGMA index_list` **cannot see the predicate**; `CREATE UNIQUE INDEX IF NOT EXISTS` treats "name exists" as success | Accepted | §1 acceptance |
+| A `rowcount` of anything other than 1 or 0 — **including `-1`** — is a failure, not a duplicate | Accepted | §2 |
+| The "other constraint" plant must be a **`NOT NULL` failure**, not a second linked insert. A second linked insert returns `duplicate` by `rowcount` and never raises, so that plant could not fail. Also: `OperationalError` when the index is absent | Accepted — **this was a check that could not fail** | §2 acceptance |
+| A machine write updates **only the calendar value and its provenance flag** inside the snapshot. Replacing the whole snapshot would absorb a title the owner had already changed, and the next row switch would discard it silently | Accepted — a real hole in my §3 | §3 |
+| The handler's **first line** must return when the selected goal is already the one on the form. That is the loop breaker | Accepted | §3 |
+| §4 must assert the widget's own `bind()` result, not that the handler object is non-`None` — asserting non-`None` repeats the W-07b defect | Accepted — **this was a check that could not fail** | §4 |
+| The "draft detector" row in §5 already passes against shipped code; the real plants are the **two rows from §3** (edits to a saved goal, and a date-only draft) | Accepted — **a third check that could not fail** | §5 |
+| The tier seed must be inserted into the **old table before `init_study_db` runs**, and a gate reading `sqlite_master` for the new `CHECK` still passes an all-`HEAVY` copy | Accepted | §5 |
+| §5b's third row named the wrong oracle. Lines 79/115/129 read **assignments to `_user_typed`**, not a day. Line 115 was widened so a call to `_set_day_programmatically` passes **even if that helper stops clearing the flag** | Accepted — and that widening was mine, during WO-010 | §5b |
+| §6 must freeze **37 and the 13 paths as literals** for `67c0e00..925d365`, or the expected number is just the scanner's own output | Accepted — an oracle that restates its input | §6 |
+| §7's numbered list contradicted its own paragraph | Accepted; the list was wrong | §7, corrected |
+| `AGENTS.md` vs `Development-Workflow.md` is a real conflict but **not one of the six defects** — it is the proprietor's text | Accepted | §6, reclassified |
+
+### Where my measurement differs from the review
+
+Grok answered question 5 **"Yes"**: generate `<<ListboxSelect>>` on the
+unmapped listbox after `selection_set`, and the binding runs. It is
+right that the handler can be driven, and **my stated reason was wrong**
+— mapping is not the blocker. But its mechanism does not reproduce here,
+and the real cause is narrower. Measured on Python 3.13.5 / Tk, one
+listbox per root:
+
+| `exportselection` | action | handler fired |
+| --- | --- | --- |
+| `True` | `selection_set` only | **no** |
+| `True` | `event_generate` only, no selection | **no** |
+| `True` | `selection_set` **+** `event_generate` | **YES** |
+| `True` | synthetic `<Button-1>` | **no** |
+| `False` | all four of the above | **no** |
+
+Four frame arrangements — direct child of a withdrawn root, inside one
+packed frame, inside an **unpacked** frame, and inside a canvas
+`create_window` frame — **all fired** with `exportselection=True`. So
+mapping was never the discriminator, and I was wrong to name it.
+
+**The discriminator is `exportselection=False`**, which the Goals
+listbox ships (`:8857` and the panel's own listbox) because Law 6 and the
+owner's QA of 2026-07-25 require it. Two consequences:
+
+1. Grok's `<Button-1>` claim does not reproduce on this machine, in
+   either configuration.
+2. The fix is not to change the widget. The gate sets
+   `exportselection=True` on it **for the test only** and restores the
+   shipped value in a `finally`. **Verified end to end:** the
+   confirmation fired with its real text, the draft survived the
+   decline, and the widget returned to `exportselection=0`.
+
+So W-11's gate stops being structural, which is the outcome Grok was
+pushing for, by a different route than either of us first described.
+
+### The remaining disagreement, unchanged
+
+Grok could not find a behavioural reproduction of the four surviving
+Codex mutations (W-03, W-06, W-09, W-12) either, and supports reading
+them as **weak tests over correct behaviour**. It confirms the zone
+migration copies through `zones.sql_case()` and the calendar flag is
+cleared at `:28420` before the sync — **both verified here.** A failing
+scenario from Codex still changes this.
+
+### Score
+
+Grok found **three acceptance checks in this document that could not
+fail** (§2's other-constraint plant, §4's non-`None` assertion, §5's
+draft-detector row), plus a wrong oracle in §5b and a wrong line number
+in §0. That is the second review in a row to find unfalsifiable checks
+in a document written specifically to eliminate them. I am recording
+that pattern rather than explaining it away: **when I write an
+acceptance check, my default assumption should be that it cannot fail
+until I have watched it fail.**
