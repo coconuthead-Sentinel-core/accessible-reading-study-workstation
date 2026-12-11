@@ -402,8 +402,9 @@ error at least stops you.
   branch formatted both names on the false return, and the save handler's
   outer `except` presented that as a failed save. The Planner write was
   already skipped; the dialog was the defect.
-- **Fix and guard.** The decline path names the saved goal id, says the
-  Matrix carry did not land, and does not read the planner day. The three
+- **Fix and guard.** [`04c4feb`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/04c4feb)
+  names the saved goal id, says the Matrix carry did not land, and does
+  not read the planner day. The three
   success sentences are unchanged. `tests/test_goal_matrix_decline.py`
   clicks the real Save button against `temp_study_db()` and isolated
   sidecars. It failed on the original code with that dialog, then passed
