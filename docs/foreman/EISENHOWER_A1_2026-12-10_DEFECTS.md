@@ -253,3 +253,48 @@ earned on this floor, and the foreman failed to reach for it every time.
    reintroducing the defect and watching the gate **pass**.
 
 **Checking that a gate is green is not checking that it works.**
+
+---
+
+# FINAL — 2026-12-10, board clear of codeable work
+
+| ID | Defect | State |
+| --- | --- | --- |
+| **D-07** | Save never named the life area | ✅ **FIXED** `064f3c3` |
+| **D-08** | Calendar control echoed nothing before the press | ✅ **ECHO FIXED** `064f3c3`; layout half is UAT |
+| **D-09** | Three-slot editor hid a fourth measure, **and** a failed read offered to delete them all | ✅ **FIXED** `064f3c3` |
+| GATE-25 **M2** | `_lag_delete` with no call site | ✅ was already fixed (`:11608`) |
+| GATE-25 **M3** | Lead/Lag unregistered with the toolbar | ✅ was already fixed (`:1770`) |
+
+**Suite: 1252 / 0 failures / 0 errors / 0 skipped.** Gate exit 0.
+
+## Every codeable defect on this board is closed.
+
+What is left is not code:
+
+| ID | Item | Owner |
+| --- | --- | --- |
+| **D-04** | GATE-30 G1 — silent partial save | **Unreproduced.** No fix without a reproduction. Lead: the "48 orphaned `goal_checkins`" cannot come from a normal delete (`ON DELETE CASCADE`, pragma on), so they predate the cascade or came through a path without it — possibly the same incident |
+| **D-08** (half) | The control's vertical position | **Proprietor's UAT** |
+| **D-10** | Review-Delete observation | **Proprietor's answer** |
+| **D-11** | `antigravity/reader-sash-lifecycle` | Branch **kept** — unmerged work, 4 revision items |
+| — | Goals-page walk; delete-confirm read | **Proprietor's UAT** |
+
+## The register misquoted itself, twice in one day
+
+D-02's line numbers pointed at a commentary status line and a notes
+title. D-07 quoted a status string — `Saved goal: <title>` — that **does
+not exist in the file.** Both defects were real; both tickets described
+code that was not there. **The rule earned: a defect register is
+paperwork, and paperwork is checked against the source before a design
+is built on it.**
+
+## Five blind gates in one day
+
+The docstring text-scan · a helper looking up a name defined **six
+times** · `assertIn("Name", dumped)` where `ast.dump` always contains it
+· `winfo_y()` that is always 0 · `winfo_children()` returning unpacked
+widgets.
+
+**Every one found by reintroducing the defect and watching the gate
+pass. Not one by reading a green result.**

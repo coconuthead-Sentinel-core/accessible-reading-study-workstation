@@ -72,3 +72,23 @@ Read this first; it is short on purpose.
    public repository. You are not missing anything technical by not having
    it; if a fact matters to the code, it belongs in these files, and if it
    is not in these files, treat it as not yet established.
+
+10. **Trust `scripts/ci_test_gate.py`, not a bare `pytest` count.** Run
+    under pytest, `tests/test_rooms_smoke.py` reports **22 skipped**;
+    run under unittest — which is what the gate uses — the same file
+    reports `Ran 22 tests ... OK`. The 22 real-Tk room tests DO run.
+    This is a pytest-collection artifact and it predates batch 3. It
+    matters because those 22 are the most valuable tests in the suite
+    for any Tk change, and a skip count is exactly the signal this
+    shop built a gate to stop trusting. **Verified 2026-12-10 by
+    running the file under both runners.**
+
+11. **A real-Tk test must measure, not look.** `winfo_y()` is relative
+    to a widget's own parent, so it is 0 for anything in a packed
+    frame; a window's `winfo_height()` returns the height it was
+    *given*, never a clip; and `winfo_children()` returns widgets that
+    were never packed. All three produced a gate that passed on the
+    broken code. What works: `winfo_reqheight()` against the height in
+    `geometry()` for overflow, the widget's own `winfo_height()` for
+    starvation, and `winfo_manager()` to ask whether it is on screen at
+    all — each after `update_idletasks()`, because Tk defers layout.
