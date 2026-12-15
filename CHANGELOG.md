@@ -15,6 +15,7 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   and verification references.
 
 ### Fixed
+- **A saved Intention shows in the Idea Warehouse.** The warehouse lists the same sentence the planner stored, and the row says which day it was scheduled. A second save of that sentence does not add another row. The empty line stays for a warehouse that has no idea.
 - **The Intention card matches the form.** The planner stores the sentence the form previewed, including the time in the box, written as HH:MM. The time label uses that same style. A time that has already passed says, on the form, that no reminder will fire. The button and the window are both named Intention. The What box starts as this sitting’s saved task. A later day, and a day next week, are filed on the date in the box.
 - **Last session keeps the previous handoff until End session.** Typing this sitting’s notes no longer rewrites that box. When the handoff is saved, finished work leads the record, ahead of an older note.
 - **Idea Warehouse rows say what the letter means.** A row shows Must, Should, Nice, Delegate, or Eliminate beside its letter. The row button says **Schedule**, and after it is used it shows the day. The other button says **Done**. The sitting’s one primary task is named above the list.

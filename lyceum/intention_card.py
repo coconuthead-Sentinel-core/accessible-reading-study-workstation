@@ -15,6 +15,7 @@ Pseudocode
     the line is filed on the date in the box
     a later day this week shares this Monday
     a day next week has the next Monday
+    the warehouse lists that same sentence, marked scheduled on that day
 """
 from __future__ import annotations
 
@@ -66,6 +67,14 @@ def reminder_notice(day_iso: str, hhmm: str, now: datetime) -> str:
 def starting_what(primary_task: str) -> str:
     """The What box starts as this sitting's one saved task."""
     return (primary_task or "").strip()
+
+
+def warehouse_fields(sentence: str, day_iso: str) -> tuple[str, str, str]:
+    """(text, scheduled_day, status) the warehouse shows after Save.
+
+    The empty warehouse line stays reserved for a list that has no idea.
+    """
+    return (sentence or "").strip(), planner_day(day_iso), "scheduled"
 
 
 def planner_day(day_iso: str) -> str:

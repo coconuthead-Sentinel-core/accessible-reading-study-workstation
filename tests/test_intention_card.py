@@ -2,9 +2,11 @@
 import unittest
 from datetime import datetime
 
+from lyceum.ideas import schedule_button
 from lyceum.intention_card import (
     DEFAULT_TIME, FORM_NOTE, PAST_NOTICE, TIME_LABEL, WINDOW_NAME,
-    card_sentence, planner_day, reminder_notice, starting_what, week_start,
+    card_sentence, planner_day, reminder_notice, starting_what,
+    warehouse_fields, week_start,
 )
 
 
@@ -46,6 +48,14 @@ class IntentionCardTest(unittest.TestCase):
         self.assertEqual(WINDOW_NAME, "Intention")
         self.assertNotIn("New appointment", WINDOW_NAME)
         self.assertNotIn("likely", FORM_NOTE.lower())
+
+    def test_the_warehouse_lists_the_saved_sentence_and_its_day(self):
+        sentence, _ = card_sentence("read the plan", "2026-12-16", "09:00")
+        text, day, status = warehouse_fields(sentence, "2026-12-16")
+        self.assertEqual(text, sentence)
+        self.assertEqual(day, "2026-12-16")
+        self.assertEqual(status, "scheduled")
+        self.assertEqual(schedule_button(status, day), "Scheduled 2026-12-16")
 
     def test_a_later_day_and_next_week_keep_their_own_columns(self):
         self.assertEqual(planner_day("2026-12-16"), "2026-12-16")

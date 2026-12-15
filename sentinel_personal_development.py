@@ -42,13 +42,14 @@ from lyceum.dictation_guard import dedup_punctuation
 from lyceum.platform_dpi import enable_high_dpi_awareness
 from lyceum.handoff_view import fill_readonly
 from lyceum.flow_carry import (session_needs_handoff, ended_handoff_text,
-                               last_session_display)
+                               is_duplicate_task, last_session_display)
 from lyceum.focus_arrival import (default_focus_minutes, focus_controls,
                                   focus_greeting, focus_minute_choices)
 from lyceum.plan_tomorrow import advance_schedule_day, empty_day_sentence
 from lyceum.intention_card import (DEFAULT_TIME, FORM_NOTE, TIME_LABEL,
                                    WINDOW_NAME, card_sentence,
-                                   reminder_notice, starting_what)
+                                   reminder_notice, starting_what,
+                                   warehouse_fields)
 from lyceum.first_screen import (chip_action, chip_text, measures_button,
                                  purpose_heading, purpose_placeholder,
                                  purpose_prompt, purpose_saved_status,
@@ -29626,6 +29627,24 @@ class BookReader:
                     messagebox.showerror("Could not save", str(e))
                     return
 
+                # The room the person is standing in lists the same sentence.
+                w_text, w_day, w_status = warehouse_fields(sentence, dstr)
+                w_note = ""
+                try:
+                    existing = [r[0] for r in self._db_query(
+                        "SELECT text FROM master_tasks WHERE status!='done'")]
+                    if is_duplicate_task(existing, w_text):
+                        w_note = " Already listed in the warehouse."
+                    else:
+                        self._db_exec(
+                            "INSERT INTO master_tasks (text,priority,big_three,"
+                            "scheduled_day,status,created_at,updated_at) "
+                            "VALUES (?,'',0,?,?,?,?)",
+                            (w_text, w_day, w_status, now, now))
+                        w_note = f" Listed in the warehouse for {w_day}."
+                except Exception as e:
+                    w_note = f" The warehouse did not list it: {e}"
+
                 # Schedule the T-60/-30/-15 reminders (fail-soft: a scheduling
                 # hiccup must never lose the saved appointment).
                 rmsg = ""
@@ -29647,7 +29666,7 @@ class BookReader:
                 except Exception:
                     pass
                 _render()
-                self.set_status(f"📅 Saved to {dstr} {hhmm}.{rmsg}")
+                self.set_status(f"📅 Saved to {dstr} {hhmm}.{rmsg}{w_note}")
                 try:
                     d.destroy()
                 except tk.TclError:
