@@ -68,6 +68,38 @@ def _pack_line(func_name: str, receiver: str) -> int:
     raise AssertionError(f"{receiver}.pack(...) not found in {func_name}")
 
 
+class PurposeAndLeadMenuTest(unittest.TestCase):
+    """2026-12-15 walk. The purpose box and the lead-measure lines
+    had no mouse menu. The purpose line also ran past the edge."""
+
+    def test_the_purpose_prompt_wraps_and_has_a_mouse_menu(self):
+        if not os.path.exists(_APP):
+            self.skipTest("app file not found")
+        self.assertGreaterEqual(
+            _clipboard_menu_calls("_ask_text"), 1,
+            "The purpose prompt lost its right-click menu")
+        fn = _find_func("_ask_text")
+        attrs = {n.attr for n in ast.walk(fn) if isinstance(n, ast.Attribute)}
+        self.assertIn("WORD", attrs,
+                      "The purpose prompt is a single line again")
+        self.assertEqual(
+            _calls_in("_ask_text", "grab_set"), [],
+            "_ask_text took a grab again — the mouse menu cannot open")
+        purpose = _find_func("edit_major_purpose")
+        keywords = {kw.arg for call in ast.walk(purpose)
+                    if isinstance(call, ast.Call)
+                    for kw in call.keywords}
+        self.assertIn("multiline", keywords,
+                      "Edit purpose no longer asks for a wrapping box")
+
+    def test_each_lead_measure_line_has_a_mouse_menu(self):
+        if not os.path.exists(_APP):
+            self.skipTest("app file not found")
+        self.assertGreaterEqual(
+            _clipboard_menu_calls("_open_scoreboard_editor"), 1,
+            "A lead-measure line lost its right-click menu")
+
+
 class EntryDialogClipboardTest(unittest.TestCase):
     def test_glossary_entry_dialog_has_clipboard_menus(self):
         if not os.path.exists(_APP):

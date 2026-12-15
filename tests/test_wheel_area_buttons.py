@@ -161,18 +161,25 @@ class WheelAreaLabelTest(unittest.TestCase):
                       "Phase C regressed — the goals panel no longer "
                       "writes through the guarded planner insert, so a "
                       "re-saved goal can double today's list")
-        briefing_names = set()
+        # 2026-12-15: Phase D required a local import of
+        # session_briefing and count_do_items inside this builder.
+        # The first-screen batch moved Session setup onto today's one
+        # task. The requirement this gate defends is "the panel calls
+        # opening_task, leftover_line, and count_do_items", not "the
+        # builder imports session_briefing". Re-pointed, never relaxed.
+        # session_briefing stays tested in tests/test_flow_carry.py.
+        called = set()
         for node in ast.walk(_app_tree()):
             if isinstance(node, ast.FunctionDef) \
                     and node.name == "_build_session_start_panel":
                 for sub in ast.walk(node):
-                    if isinstance(sub, ast.ImportFrom) \
-                            and sub.module == "lyceum.flow_carry":
-                        briefing_names |= {a.name for a in sub.names}
-        for needed in ("session_briefing", "count_do_items"):
-            self.assertIn(needed, briefing_names,
-                          f"Phase D regressed — {needed} no longer "
-                          "feeds the Start room's loaded-plan briefing")
+                    if isinstance(sub, ast.Call) \
+                            and isinstance(sub.func, ast.Name):
+                        called.add(sub.func.id)
+        for needed in ("opening_task", "leftover_line", "count_do_items"):
+            self.assertIn(needed, called,
+                          f"Start room regressed — {needed} no longer "
+                          "feeds today's task or the leftover line")
 
     def test_mural_palette_visible_on_its_canvas(self):
         """G5i (owner QA 2026-07-26): the skyline rendered INVISIBLE on
