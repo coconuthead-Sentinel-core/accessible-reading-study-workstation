@@ -130,6 +130,21 @@ CREATE TABLE IF NOT EXISTS eisenhower (
     updated_at TEXT NOT NULL
 );
 
+-- Lines taken off the active march and Do Now counts. The row stays.
+CREATE TABLE IF NOT EXISTS archived_work (
+    id INTEGER PRIMARY KEY,
+    source TEXT NOT NULL,
+    source_id INTEGER,
+    body TEXT NOT NULL,
+    archived_at TEXT NOT NULL
+);
+
+-- Treasury doors the person has opened. The next-door line reads this.
+CREATE TABLE IF NOT EXISTS treasury_doors (
+    door TEXT PRIMARY KEY,
+    used_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS study_notes (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     body TEXT NOT NULL DEFAULT '',
@@ -249,7 +264,9 @@ CREATE TABLE IF NOT EXISTS planner_tasks (
     -- GATE-30 G3 / Law 8: which goal filed this row, when one did.
     -- NULL for a hand-typed planner task and for every row written
     -- before this column existed; those keep the title-based guard.
-    goal_id INTEGER DEFAULT NULL
+    goal_id INTEGER DEFAULT NULL,
+    -- NULL = still on the active day. Set = archived, row kept.
+    archived_at TEXT DEFAULT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_planner_day ON planner_tasks(day);
 -- NOTE: idx_planner_goal_day is created in init_study_db(), AFTER the
@@ -1252,6 +1269,15 @@ def init_study_db() -> None:
                 # number the owner reads.
                 con.execute("UPDATE matrix_task_log SET quadrant='later' "
                             "WHERE quadrant='eliminate'")
+        except sqlite3.Error:
+            pass
+        # Active planner rows hide when archived_at is set. The row stays.
+        try:
+            have = {r[1] for r in con.execute(
+                "PRAGMA table_info(planner_tasks)").fetchall()}
+            if "archived_at" not in have:
+                con.execute("ALTER TABLE planner_tasks "
+                            "ADD COLUMN archived_at TEXT DEFAULT NULL")
         except sqlite3.Error:
             pass
         con.commit()

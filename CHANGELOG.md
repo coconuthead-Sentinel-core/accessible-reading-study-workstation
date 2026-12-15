@@ -15,6 +15,11 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   and verification references.
 
 ### Fixed
+- **Leftover march and Do Now lines can be archived.** **Archive leftover work** copies the open Do Now lines and today’s open planner tasks onto an archive record, then both counts are read again. The rows stay. Checked lines stay in Do Now.
+- **Begin Session puts the saved task first.** That sentence is the first Do Now line, and a repeated open line appears once. This sitting’s notes stay in their own box. The matrix says planning is next. The header counts say finished this block, finished today, and most finished in one day.
+- **The Why caption reads “your Why.”** The planning-door line is those words, at a readable size. Planning names Ideas as the next door. The other doors stay.
+- **Daily 10 Goals keeps the saved lines.** The heading counts lines and does not say streak. One line does not mark the day finished. A new day shows the last saved list. The instruction does not ask for a rewrite from memory.
+- **Treasury names one next door.** The board says which door is next and which doors were already opened. Each door says what it opens. Audit opens only when that button is pressed.
 - **A saved Intention shows in the Idea Warehouse.** The warehouse lists the same sentence the planner stored, and the row says which day it was scheduled. A second save of that sentence does not add another row. The empty line stays for a warehouse that has no idea.
 - **The Intention card matches the form.** The planner stores the sentence the form previewed, including the time in the box, written as HH:MM. The time label uses that same style. A time that has already passed says, on the form, that no reminder will fire. The button and the window are both named Intention. The What box starts as this sitting’s saved task. A later day, and a day next week, are filed on the date in the box.
 - **Last session keeps the previous handoff until End session.** Typing this sitting’s notes no longer rewrites that box. When the handoff is saved, finished work leads the record, ahead of an older note.

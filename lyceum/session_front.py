@@ -1,0 +1,57 @@
+"""Begin Session puts the one saved task in front.
+
+Older Do Now lines stay after it. The same line is not copied.
+This sitting's notes are not written into the box.
+
+Pseudocode
+    if there is no saved task, the box is unchanged
+    drop a second copy of any open line
+    drop open lines that are that same task
+    put one unchecked line of that task first
+"""
+from __future__ import annotations
+
+PLANNING_NEXT = "Planning is next."
+
+
+def _item_text(line: str) -> str:
+    s = (line or "").strip()
+    if s.startswith("[ ]") or s.startswith("[x]") or s.startswith("[X]"):
+        s = s[3:]
+    elif s.startswith("•"):
+        s = s[1:]
+    return " ".join(s.lower().split())
+
+
+def front_do_now(body: str, primary: str) -> str:
+    """The Do Now body after Begin Session."""
+    text = body or ""
+    primary = (primary or "").strip()
+    if not primary:
+        return text.rstrip("\n")
+    key = " ".join(primary.lower().split())
+    kept: list[str] = []
+    seen: set[str] = set()
+    for ln in text.splitlines():
+        s = ln.strip()
+        if s.startswith("[ ]") or s.startswith("•"):
+            item = _item_text(ln)
+            if item == key or item in seen:
+                continue
+            seen.add(item)
+        kept.append(ln)
+    while kept and not kept[0].strip():
+        kept.pop(0)
+    front = f"[ ] {primary}"
+    if not kept:
+        return front
+    return front + "\n" + "\n".join(kept).rstrip("\n")
+
+
+def matrix_ticker(block_n: int, today_n: int, best_n: int,
+                  running: bool) -> str:
+    """Words for the three matrix counts. Each number says what it counts."""
+    state = "Running" if running else "Not running"
+    return (f"{state}. Finished this block: {block_n}. "
+            f"Finished today: {today_n}. "
+            f"Most finished in one day: {best_n}.")
