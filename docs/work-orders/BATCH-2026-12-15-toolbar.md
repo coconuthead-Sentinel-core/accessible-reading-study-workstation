@@ -47,9 +47,13 @@ models were originally installed is still a fact only the owner has.
 The docked toolbar’s voice control showed **Windows: Microsoft David
 Desktop**. Quality was Accurate, the read scope was Entire text, the
 highlight was Yellow, and the speed was Normal. The two open-source
-voices were not on the control. The voice menu was not opened on this
-pass, so this note does not say whether **⚠ Neural voices not
-installed** is inside the list.
+voices were not on the control.
+
+The owner then opened the voice menu. The notice in that list is
+**⚠ Neural voices not installed**. The December 4 code fix is doing
+what it was written to do: the absence is in the menu, where he looks.
+The voice files are still not on the machine, so there is still no
+Piper voice to pick.
 
 **Pass.** The voice menu lists the two Piper voices by name, and Read
 speaks with the one the owner picks. Microsoft voices may stay in the

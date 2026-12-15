@@ -1042,7 +1042,9 @@ the microphone still works. The correction above stands: Piper reads,
 Whisper is the microphone. The two model names are still unrecorded.
 The installer still defaults to `en_US-amy-medium` alone. Filed as
 [Batch 2026-12-15](work-orders/BATCH-2026-12-15-toolbar.md), item B27.
-The voice menu was not opened, so the warning row was not rechecked.
+The owner then opened the voice menu. It shows **⚠ Neural voices not
+installed**. The code half of this gate is still doing its job. The
+voice files are still absent.
 
 **Two blind gates were found and fixed in this block.** One asserted the
 warning entry's *name* appeared in the file — it still appears in
