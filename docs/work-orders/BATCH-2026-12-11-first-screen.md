@@ -379,6 +379,35 @@ The instruction still says to write ten from memory.
 fully readable. The heading does not say “streak,” and one line does
 not mark the whole day done.
 
+## Purpose banner — 2026-12-14 test
+
+The owner said this sentence was only a test. It is not a request to
+build a paperwork workflow.
+
+The banner showed the whole sentence: “Build and test one Sentinel
+paperwork workflow I can show a hiring manager to demonstrate how I
+design and verify software.” The line wraps. Nothing is cut off.
+**Edit** is a word and is fully visible.
+
+### B20 — The purpose box asks for two things
+
+The heading is “STATE YOUR PURPOSE — NAME YOUR GOAL.” One box is
+doing two jobs. The sentence on screen is a purpose. It has no date.
+
+Edit opens a prompt that says to state a purpose and name a goal, and
+to make it specific and dated. The example in that prompt is a dated
+degree. The save accepts the sentence anyway. The banner then shows
+it as the completed purpose. The person cannot tell which rule is
+real.
+
+The mark at the start of the heading is a shield character drawn as
+part of the title. At this size it is easy to read as an information
+button. It is not a separate control, and it has no words.
+
+**Pass.** The heading names one thing: the purpose. The whole sentence
+stays visible. Edit stays a word. A date is asked for only when the
+sentence is a dated goal.
+
 ## Not this batch
 
 A helper the person can talk to was not on the first screen. The line
@@ -393,5 +422,6 @@ It is not a defect in this batch.
 
 B1 is the data the next sitting loses. B5 and B6 are text the user
 cannot read. B2, B3, and B4 are the first screen saying one thing.
-B7 waits on the owner. One sitting of coding is one of those groups,
+B7 waits on the owner. B20 is the purpose banner from the
+2026-12-14 test. One sitting of coding is one of those groups,
 not all of them.
