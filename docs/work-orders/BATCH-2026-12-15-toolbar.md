@@ -128,3 +128,30 @@ read the end of it while you are still editing it.
 **Pass.** Before OK, the purpose box shows the whole sentence,
 including “changed.”, wrapped inside the box. After OK, the banner
 still shows that whole sentence, and the date remains on the strip.
+
+## B30 — The lead-measure lines need a mouse menu
+
+About 4:40 AM America/Chicago the owner opened the scoreboard gear.
+The strip still read **0/3 — win the day**. The three chips still
+ended in an ellipsis. The book tip still ended at “Librar.” A close
+view of the control was only the gear. Those are B3, B4, B5, and B6
+from the first-screen batch, still on this copy. The gear does need
+words. The merged copy names that button **Daily lead measures**.
+This walk is still on the older scoreboard.
+
+The gear opened **Daily lead measures**. The three lines held the
+hospice-packet sentences from the last practice. The owner cleared
+them. Each line is a one-line entry. Right-click does not open a
+menu. Copy and paste are Control-C and Control-V. Clearing is
+Backspace. The room works. The owner asked for a small upgrade, not
+a new design: right-click **Cut**, **Copy**, **Paste**, **Select
+all**, and **Clear**. The three lines, the instruction, and the Save
+button stay where they are.
+
+An empty line retires that measure. The next batch does not treat a
+cleared box as a blank form that is safe to save.
+
+**Pass.** Right-click on each lead-measure line opens Cut, Copy,
+Paste, Select all, and Clear. Select all, then Clear, empties that
+line. Control-C, Control-V, and Backspace still work. The room’s
+layout is the one the owner already uses.
