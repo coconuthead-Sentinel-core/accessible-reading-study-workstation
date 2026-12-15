@@ -173,3 +173,21 @@ strip still cuts them.
 Paste, Select all, and Clear. Select all, then Clear, empties that
 line. Control-C, Control-V, and Backspace still work. The room’s
 layout is the one the owner already uses.
+
+## B31 — Last session still leads with the hospice packet
+
+About 4:54 AM America/Chicago the owner opened **Session setup**.
+**Last session** is a read-only box. It led with the mock packet
+SYN-HOSPICE-001 and its three checks. Under that, **Next task** was
+“Pull the live install to 4a64d40 and walk the first-screen fixes,
+writing down any line that still fails.” **Blocker** was None.
+
+**One primary task for this session** held that same pull sentence.
+It stays. This copy is still the older first screen, so the pull has
+not happened, and the walk is the work of this sitting.
+
+**Session notes** held the same hospice packet. On this copy, Last
+session is built from the notes first, and editing the notes refreshes
+that box. The merged copy waits until End session and leads with the
+finished-work sentence. The hospice packet is the previous practice.
+This sitting’s notes replace it. The primary task is not cleared.
