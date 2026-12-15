@@ -42,6 +42,8 @@ from lyceum.dictation_guard import dedup_punctuation
 from lyceum.platform_dpi import enable_high_dpi_awareness
 from lyceum.handoff_view import fill_readonly
 from lyceum.flow_carry import session_needs_handoff
+from lyceum.focus_arrival import (default_focus_minutes, focus_controls,
+                                  focus_greeting, focus_minute_choices)
 from lyceum.select_all import select_all
 from lyceum import room_signs
 from lyceum.pomo_clock import deadline_for, remaining_seconds
@@ -30712,6 +30714,8 @@ class BookReader:
         self._dnd_active = False
         skip_set: set = set()
         state = {"id": None}
+        started = {"v": False}
+        running = {"v": False}
 
         # DND banner across the top.
         dnd_var = tk.StringVar(value="")
@@ -30769,6 +30773,8 @@ class BookReader:
                     f"{int(getattr(self, '_focus_block_minutes', 0))} min")
             elif was:
                 dnd_var.set("")
+            running["v"] = False
+            _show_focus_bar()
 
         def _tick_block():
             if self._focus_block_remaining <= 0:
@@ -30794,6 +30800,9 @@ class BookReader:
             except tk.TclError:
                 pass
             self.set_status(f"⏲ {mins}-minute focus block started — DND on.")
+            started["v"] = True
+            running["v"] = True
+            _show_focus_bar()
             _tick_block()
 
         def _load():
@@ -30805,8 +30814,6 @@ class BookReader:
                 mantra.pack_forget()
                 state["id"] = None
                 return
-            if not mantra.winfo_ismapped():
-                mantra.pack(pady=(0, 6))
             tid, txt, pri, bt = t
             state["id"] = tid
             try:
@@ -30820,6 +30827,7 @@ class BookReader:
             task_var.set(txt)
 
         def _done():
+            started["v"] = False
             if state["id"] is not None:
                 self._db_exec(
                     "UPDATE master_tasks SET status='done', updated_at=? "
@@ -30851,13 +30859,9 @@ class BookReader:
         bar.pack(fill=tk.X)
         inner = tk.Frame(bar, bg=FBG)
         inner.pack()
-        focus_block_options = (
-            ("5", 5), ("10", 10), ("15", 15), ("20", 20),
-            ("25", 25), ("30", 30), ("45", 45), ("1 hr", 60),
-            ("2 hr", 120),
-        )
+        focus_block_options = focus_minute_choices()
         focus_block_by_label = {label: mins for label, mins in focus_block_options}
-        focus_block_var = tk.StringVar(value="30")
+        focus_block_var = tk.StringVar(value=default_focus_minutes())
 
         def _start_selected_block():
             _start_block(focus_block_by_label.get(focus_block_var.get(), 30))
@@ -30867,19 +30871,34 @@ class BookReader:
                              font=("Segoe UI", 11, "bold"), bg=color, fg=_ink(color),
                              activebackground=color, relief=tk.FLAT, padx=14,
                              pady=7, cursor="hand2", borderwidth=0)
-        _fbtn("✓ Done", _done, ACCENT_GREEN).pack(side=tk.LEFT, padx=4)
         focus_menu = tk.OptionMenu(
             inner, focus_block_var, *(label for label, _mins in focus_block_options))
         _style_optionmenu(focus_menu)
         focus_menu.configure(width=7, padx=10, pady=6)
-        focus_menu.pack(side=tk.LEFT, padx=4)
-        _fbtn("▶ Start", _start_selected_block,
-              ACCENT_CYAN).pack(side=tk.LEFT, padx=4)
-        _fbtn("⏹ End block", lambda: _end_block(silent=False),
-              ACCENT_SLATE).pack(side=tk.LEFT, padx=4)
-        _fbtn("✕ Exit", _close, ACCENT_RED).pack(side=tk.LEFT, padx=4)
+        control_widgets = {
+            "minutes": focus_menu,
+            "start": _fbtn("▶ Start", _start_selected_block, ACCENT_CYAN),
+            "end_block": _fbtn("⏹ End block", lambda: _end_block(silent=False),
+                               ACCENT_SLATE),
+            "done": _fbtn("✓ Done", _done, ACCENT_GREEN),
+            "exit": _fbtn("✕ Exit", _close, ACCENT_RED),
+        }
+
+        def _show_focus_bar():
+            greeting = focus_greeting(running["v"])
+            if greeting:
+                mantra.configure(text=greeting)
+                if not mantra.winfo_ismapped():
+                    mantra.pack(pady=(0, 6))
+            else:
+                mantra.pack_forget()
+            for widget in control_widgets.values():
+                widget.pack_forget()
+            for key in focus_controls(started["v"]):
+                control_widgets[key].pack(side=tk.LEFT, padx=4)
 
         _load()
+        _show_focus_bar()
 
     # ---- 5-4-3-2-1 Momentum button (Mel Robbins / Tracy "Do it now!") --
     def launch_momentum(self) -> None:

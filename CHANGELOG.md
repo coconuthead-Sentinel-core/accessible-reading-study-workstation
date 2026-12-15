@@ -15,6 +15,7 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   and verification references.
 
 ### Fixed
+- **Focus opens on the named task.** Before a block is started, the bar is the minute choice, **Start**, and **Exit**. **Done** and **End block** appear after **Start**, and **Done** stays to the right of **Start**. The minute choice reads **30 min**. "Do it now!" shows while the clock is running.
 - **Goals Save when the Matrix carry does not land.** A new goal was
   already stored, then the dialog said it could not be saved, because
   the status text read a planner day that is only chosen after the
