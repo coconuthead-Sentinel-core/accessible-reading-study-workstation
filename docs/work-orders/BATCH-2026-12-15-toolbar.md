@@ -73,3 +73,34 @@ the machine, the menu says they are not installed and names
 No download in this walk. The four lines still have to be agreed
 before anyone runs the installer or edits it. The owner has already
 said the pair is one female voice and one male voice.
+
+## B28 — The purpose box has no right-click menu
+
+About 4:27 AM America/Chicago the owner opened **Edit** on the purpose
+banner. The window title was **The Sentinel challenges you**. The
+instruction still asked for one dated aim and gave the example “Earn
+my Computer Science Degree by 2028.” That is the purpose box from
+before the first-screen fix. The merged copy titles this box **State
+your purpose** and shortens the instruction. This walk is on the older
+box until the live install is the merged commit.
+
+Inside that box, the mouse cannot copy or paste. Right-click does not
+open a menu. Control-C and Control-V work. The owner wants the mouse:
+right-click **Copy**, right-click **Paste**, **Select all**, **Clear**,
+and **Cut** after Select all.
+
+The box is a one-line entry built by `_ask_text`. That builder does not
+attach `_attach_clipboard_menu`. Other fields already get Cut, Copy,
+Paste, Select all, and Clear from that menu. The same builder also
+opens other short prompts, including a new system, a new plan, and a
+target date. The owner asked for this purpose box. The next batch says
+whether the menu is added here only, or on every box that builder
+opens, before any code.
+
+The sentence in the box, as shown, began “A test the Sentinel…” The
+Q from “QA” was not in the field.
+
+**Pass.** Right-click in the purpose box opens Cut, Copy, Paste,
+Select all, and Clear. Select all, then Cut, removes the sentence.
+Control-C and Control-V still work. The purpose that remains on the
+banner is the full sentence, including the Q.
