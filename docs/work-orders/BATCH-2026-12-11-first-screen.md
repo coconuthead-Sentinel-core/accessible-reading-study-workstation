@@ -75,6 +75,9 @@ panel already says to track what the person controls, not a result.
 Show the three activity names and how many are finished. Do not greet
 the sitting with “win.”
 
+On 2026-12-14, after three new activities were saved and none were
+marked done, the strip still read **0/3 — win the day**.
+
 **Pass.** The first screen names the three activities and a finished
 count, and the word “win” is not the score.
 
@@ -86,13 +89,18 @@ never says it is required. If reading those three activities is part
 of starting, the first screen says so in a sentence, and the control
 has a label.
 
+On 2026-12-14 the gear did open **Daily lead measures**. A close view
+of the control is still only the gear. The window it opens is labeled.
+The button is not.
+
 **Pass.** A person who has not seen the gear before can tell, from
 words on the first screen, what to open and why.
 
 ### B5 — The book tip is cut off
 
 The tip on the first screen ends at “appear in the Librar.” The rest
-of the sentence is past the edge of the window.
+of the sentence is past the edge of the window. The same cut was still
+there on the 2026-12-14 scoreboard crop.
 
 **Pass.** The whole tip is readable at the window size used on
 2026-12-11, or the tip is not on this screen.
@@ -103,6 +111,12 @@ Before the edit, the chip showed “Studied / coded 20 …” while the
 editor showed “Studied / coded 20 min.” The new, longer sentences
 were confirmed in the editor after restart. They were not rechecked
 on the chips.
+
+On 2026-12-14 the editor held three full sentences and Save put three
+chips on the strip. The chips read “Draft a mock packet…”, “Write 3
+pass checks…”, and “Save the test plan …”. The strip keeps the first
+19 characters and an ellipsis. The words after the dash — the outline,
+the three checks, and where to pick up — stay in the editor.
 
 **Pass.** Each chip shows the full activity sentence, or the chip
 makes the missing words reachable without guessing.
@@ -408,6 +422,49 @@ button. It is not a separate control, and it has no words.
 stays visible. Edit stays a word. A date is asked for only when the
 sentence is a dated goal.
 
+## Scoreboard — 2026-12-14 mock test
+
+The owner said this was a mock test. The three sentences are test
+data. They are not a request to build a hospice-packet tool.
+
+The path worked. The gear opened **Daily lead measures**. The three
+boxes were filled. **Save** kept them. The strip then showed three
+chips. **Cancel** and **Save** are both labeled and were on screen.
+The editor’s own instruction matches the sentences: two or three
+activities the person controls, not a result such as a weight.
+
+### B21 — Show the next activity, and count what is finished
+
+The three saved activities are a sequence:
+
+1. Draft a mock packet — outline one synthetic hospice packet and
+   leave out one required document.
+2. Write 3 pass checks — the incomplete packet is blocked, the
+   approved packet gets a receipt that opens the saved record, and a
+   retry creates no duplicate.
+3. Save the test plan — keep the packet outline and the three checks
+   together so the next sitting can pick up.
+
+The strip shows three cut-off titles at once, each with the word
+“tap” and a check mark. The check mark is easy to read as a menu.
+Clicking the chip marks that activity done for today. The chip does
+not say so. Nothing on the strip says the first unfinished sentence
+is the one to do next.
+
+When this item is authorized, the strip leads with that first
+unfinished activity, in full, including the words after the dash.
+The other two stay visible as later work. The score is a count of
+how many are finished, such as 0 of 3. The gear’s button carries the
+words of the window it opens. Mark-done is a labeled control, and
+after it is used the count moves and the next unfinished sentence
+leads. A count of days an activity was done may stay on the record.
+The strip does not turn a missed day into a streak to protect, and
+it does not greet the sitting with “win.”
+
+**Pass.** Save still round-trips the three sentences. On the strip, a
+person can read the next activity and mark it done without reopening
+the gear. The score is a finished count.
+
 ## Not this batch
 
 A helper the person can talk to was not on the first screen. The line
@@ -423,5 +480,6 @@ It is not a defect in this batch.
 B1 is the data the next sitting loses. B5 and B6 are text the user
 cannot read. B2, B3, and B4 are the first screen saying one thing.
 B7 waits on the owner. B20 is the purpose banner from the
-2026-12-14 test. One sitting of coding is one of those groups,
-not all of them.
+2026-12-14 test. B21 is the scoreboard strip from that same test:
+lead with the next activity, label the gear, and count finished
+work. One sitting of coding is one of those groups, not all of them.
