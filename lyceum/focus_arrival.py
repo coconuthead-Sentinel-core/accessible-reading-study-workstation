@@ -1,0 +1,59 @@
+"""Focus arrival — B26.
+
+The room opens to name one carried task. The person is not yet
+running the block.
+
+Pseudocode
+    if a block has been started
+        offer minutes, Start, End block, Done, Exit
+        Done is listed after Start
+        while the clock is running, the line is "Do it now!"
+    else
+        offer minutes, Start, Exit
+        the greeting line is empty
+    the minute choices say "min" or "hr", and the default is "30 min"
+"""
+from __future__ import annotations
+
+_MINUTE_CHOICES = (
+    ("5 min", 5),
+    ("10 min", 10),
+    ("15 min", 15),
+    ("20 min", 20),
+    ("25 min", 25),
+    ("30 min", 30),
+    ("45 min", 45),
+    ("1 hr", 60),
+    ("2 hr", 120),
+)
+
+_NAMING = ("minutes", "start", "exit")
+_STARTED = ("minutes", "start", "end_block", "done", "exit")
+
+
+def focus_minute_choices() -> tuple[tuple[str, int], ...]:
+    """Labels and lengths for the focus block. The default label says minutes."""
+    return _MINUTE_CHOICES
+
+
+def default_focus_minutes() -> str:
+    return "30 min"
+
+
+def focus_controls(started: bool) -> tuple[str, ...]:
+    """Controls on the Focus bar.
+
+    Before a block has been started, the actions are Start and Exit.
+    After that, End block and Done are available, and Done is not
+    listed ahead of Start.
+    """
+    if started:
+        return _STARTED
+    return _NAMING
+
+
+def focus_greeting(block_running: bool) -> str:
+    """The urging line. It is empty while the task is only being named."""
+    if block_running:
+        return "Do it now!"
+    return ""

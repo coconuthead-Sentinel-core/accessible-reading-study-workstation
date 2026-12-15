@@ -1,0 +1,15 @@
+---
+description: Owner's standing rule for the Sentinel check-in and what assistants may learn from other games
+alwaysApply: true
+---
+
+# Sentinel game rule
+
+Read `docs/wiki/Sentinel-Game-Rule.md` before a check-in change, a game-like change, or a QA walk. Do not write code from a walk unless the owner authorizes that sprint.
+
+- The person does not sit alone. A local model, a platform model, or both walks with them, and someone else checks the work.
+- The small local model is about 700 words in and 200 words back. Memory is one short shared reference, not a longer prompt.
+- A daily check-in is a light next step on real work and a count of what was finished. A missed day stays on the record. Nothing is taken away.
+- Do not copy another game's art, names, text, characters, or source. Do not add a resident, a hunger bar, an opponent, a pet, or a punishment for absence.
+- Before code, write the intent, the Sentinel fact, what will not be built, and the behavior. Stop until the owner agrees.
+- The first screen must show a helper, one shared reference, one small next step, and a reference that survives closing the app.

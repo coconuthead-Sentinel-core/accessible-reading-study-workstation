@@ -48,5 +48,19 @@ class BannerCountsTest(unittest.TestCase):
         self.assertEqual((open_a, big_open), (2, 2))
 
 
+class RowWordsTest(unittest.TestCase):
+    def test_letters_show_their_meaning(self):
+        self.assertEqual(ideas.priority_word("A"), "Must")
+        self.assertEqual(ideas.priority_word("E"), "Eliminate")
+        self.assertEqual(ideas.priority_word(""), "")
+
+    def test_schedule_and_done_are_different_words(self):
+        self.assertEqual(ideas.schedule_button("open", ""), "Schedule")
+        self.assertEqual(ideas.schedule_button("scheduled", "2026-12-16"),
+                         "Scheduled 2026-12-16")
+        self.assertEqual(ideas.done_button(), "Done")
+        self.assertNotEqual(ideas.schedule_button("open", ""), ideas.done_button())
+
+
 if __name__ == "__main__":
     unittest.main()

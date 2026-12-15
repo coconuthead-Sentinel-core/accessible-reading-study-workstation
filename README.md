@@ -48,6 +48,14 @@ Summary of the standing guardrails, set by the owner:
    criteria, lifecycle target) and a blueprint before any code; scope changes
    are explicit logged decisions, never drift. This project's baseline lives
    in [`docs/SCOPE.md`](docs/SCOPE.md).
+6. **The sentinel walks with the person.** Per the
+   [Sentinel game rule](docs/wiki/Sentinel-Game-Rule.md): a local model, a
+   platform model, or both is the helper; someone else checks the work; the
+   small model keeps one short shared reference (about 700 words in, 200
+   back); the daily check-in is a light next step and a count of finished
+   work; a missed day is not a punishment. Other games are studied for
+   intent only. Their art, names, text, and source stay theirs. A QA walk
+   writes down what fails and does not write code until the owner says so.
 
 ## Engineering & SDLC status
 

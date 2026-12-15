@@ -41,7 +41,29 @@ from lyceum.dictation_commands import apply_dictation_commands
 from lyceum.dictation_guard import dedup_punctuation
 from lyceum.platform_dpi import enable_high_dpi_awareness
 from lyceum.handoff_view import fill_readonly
-from lyceum.flow_carry import session_needs_handoff
+from lyceum.flow_carry import (session_needs_handoff, ended_handoff_text,
+                               count_do_items, is_duplicate_task,
+                               last_session_display)
+from lyceum.focus_arrival import (default_focus_minutes, focus_controls,
+                                  focus_greeting, focus_minute_choices)
+from lyceum.archive_counts import (ARCHIVE_BUTTON, archive_status,
+                                   open_planner_ids, split_do_now)
+from lyceum.plan_tomorrow import advance_schedule_day, empty_day_sentence
+from lyceum.session_front import (PLANNING_NEXT, do_now_count_label,
+                                  front_do_now, leftover_line, matrix_ticker,
+                                  opening_task, treasury_is_peer)
+from lyceum.ten_goals_view import (GOALS_INSTRUCTION, filled_line_count,
+                                   goals_heading, reference_text)
+from lyceum.treasury_board import (DOORS, WHY_CAPTION, board_line,
+                                   set_aside_figure)
+from lyceum.intention_card import (CALENDAR_LABEL, DEFAULT_TIME, FORM_NOTE,
+                                   TIME_LABEL, WINDOW_NAME, card_sentence,
+                                   reminder_notice, starting_what,
+                                   warehouse_fields)
+from lyceum.first_screen import (chip_action, chip_text, measures_button,
+                                 purpose_heading, purpose_placeholder,
+                                 purpose_prompt, purpose_saved_status,
+                                 score_line)
 from lyceum.select_all import select_all
 from lyceum import room_signs
 from lyceum.pomo_clock import deadline_for, remaining_seconds
@@ -874,7 +896,7 @@ class BookReader:
         # game's opening challenge. (Concept remains Hill's Definite
         # Chief Aim / Tracy's Major Definite Purpose; the UI wears the
         # Sentinel voice.)
-        tk.Label(mdp_left, text="🛡 STATE YOUR PURPOSE — NAME YOUR GOAL",
+        tk.Label(mdp_left, text=purpose_heading(),
                  bg=MDP_BG, fg="#a5b4fc", font=("Segoe UI", 8, "bold")).pack(anchor="w")
         self._mdp_var = tk.StringVar()
         self._mdp_label = tk.Label(
@@ -1147,9 +1169,11 @@ class BookReader:
                   "to save just that part to your 📚 Library. (Nothing gets lost — saved files appear in the Library.)  "
                   "Use the scrollbar on the right (or PgUp/PgDn) to pan the dashboard if your screen is short."),
             anchor=tk.W, font=("Segoe UI", 10), padx=12, pady=6,
-            bg=BG_DARK, fg=FG_MUTED,
+            bg=BG_DARK, fg=FG_MUTED, justify=tk.LEFT, wraplength=640,
         )
         hint.pack(fill=tk.X)
+        hint.bind("<Configure>", lambda e: hint.configure(
+            wraplength=max(1, e.width - 24)))
 
         # ---- State -----------------------------------------------------
         self.current_file: str | None = None
@@ -4367,16 +4391,8 @@ class BookReader:
 
     @staticmethod
     def _format_handoff_message(data: dict) -> str:
-        """Render the spec's one-liner handoff format:
-        'Last session: X. Next task: Y. Blocker: Z.'"""
-        # Prefer the free-form session notes the user recorded; fall back to
-        # the Session-End wizard's "tasks completed" if notes are empty.
-        last = (data.get("session_notes") or data.get("tasks_completed")
-                or "").strip() or "(no notes)"
-        nxt  = (data.get("next_session_primary_task")
-                or data.get("session_primary_task") or "").strip() or "(none specified)"
-        blk  = (data.get("blockers") or "").strip() or "no"
-        return f"Last session: {last}\nNext task: {nxt}\nBlocker: {blk}"
+        """The record written when a session ends. Finished work leads."""
+        return ended_handoff_text(data)
 
     def _maybe_auto_start_wizard(self) -> None:
         """No-op now. The Session Start panel is embedded at the bottom of the
@@ -10204,9 +10220,7 @@ class BookReader:
         if not hasattr(self, "_mdp_var"):
             return
         txt = self._mdp_get()
-        display = (txt if txt else
-                   "⚔ Halt! State your purpose. Name your goal — "
-                   "then enter.")
+        display = txt if txt else purpose_placeholder()
         self._mdp_var.set(display)
         self._mdp_label.configure(fg="#fef9c3" if txt else "#a5b4fc")
         self._refresh_dash_scroll()
@@ -10216,10 +10230,8 @@ class BookReader:
         Hill's Definite Chief Aim / Tracy's Major Definite Purpose)."""
         cur = self._mdp_get()
         val = self._ask_text(
-            "🛡 The Sentinel challenges you",
-            "State your purpose. Name your goal — the ONE aim that "
-            "organizes everything. Make it specific and dated, e.g. "
-            "“Earn my Computer Science Degree by 2028.” Then enter.", cur)
+            "State your purpose",
+            purpose_prompt(), cur)
         if val is None:
             return
         st = self._load_handoff_state() or {}
@@ -10229,7 +10241,7 @@ class BookReader:
             return
         self._mdp_refresh()
         if val.strip():
-            self.set_status("⭐ North Star set. Let it pull every day forward.")
+            self.set_status(purpose_saved_status())
 
     # ---- V2MOM "Why" engine (Sinek / Robbins goal intake) -------------
     @staticmethod
@@ -10614,21 +10626,6 @@ class BookReader:
                 pass
             return False
 
-    def _ten_goals_streak(self):
-        dates = set(self._ten_goals_dates())
-        if not dates:
-            return 0
-        d = date.today()
-        if d.isoformat() not in dates:
-            d = d - timedelta(days=1)
-            if d.isoformat() not in dates:
-                return 0
-        streak = 0
-        while d.isoformat() in dates:
-            streak += 1
-            d -= timedelta(days=1)
-        return streak
-
     def _flash_ten_goals_button(self, times=6):
         btn = getattr(self, "_ten_goals_btn", None)
         if btn is None:
@@ -10653,17 +10650,14 @@ class BookReader:
         try:
             if self._ten_goals_done_today():
                 return
-            self.set_status("✍ Morning ritual: open 📋 Planning → 10 Goals and "
-                            "write your top 10 in the present tense.")
+            self.set_status("Open Planning, then 10 Goals. "
+                            "The saved lines are there to edit.")
             self._flash_ten_goals_button()
         except Exception:
             pass
 
     def open_ten_goals(self):
-        """Brian Tracy's daily exercise: every morning, rewrite your top 10
-        goals FROM MEMORY in the present tense, as if already true. Writing them
-        daily drives them into the subconscious; what you remember reveals what
-        matters most."""
+        """Show the saved goal lines. The person adds or edits one."""
         try:
             self._init_study_db()
         except Exception:
@@ -10701,8 +10695,8 @@ class BookReader:
         head = tk.Frame(win, bg=BG_PANEL, padx=14, pady=10); head.pack(fill=tk.X)
         tk.Label(head, text="✍ Daily 10 Goals", bg=BG_PANEL, fg=FG_TEXT,
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
-        streak_var = tk.StringVar()
-        tk.Label(head, textvariable=streak_var, bg=BG_PANEL, fg=ACCENT_AMBER,
+        heading_var = tk.StringVar()
+        tk.Label(head, textvariable=heading_var, bg=BG_PANEL, fg=FG_TEXT,
                  font=("Segoe UI", 11, "bold")).pack(side=tk.LEFT, padx=(12, 0))
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
@@ -10710,10 +10704,8 @@ class BookReader:
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
-        tk.Label(win, text="From memory, write your top 10 goals in the PRESENT "
-                 "TENSE — as if already true.  e.g. “I earn $80,000 as a software "
-                 "engineer.”  “I weigh 175 lbs and feel strong.”", bg=BG_DARK,
-                 fg=FG_MUTED, font=("Segoe UI", 9, "italic"), wraplength=w - 40,
+        tk.Label(win, text=GOALS_INSTRUCTION, bg=BG_DARK,
+                 fg=FG_TEXT, font=("Segoe UI", 11), wraplength=w - 40,
                  justify=tk.LEFT, padx=14).pack(fill=tk.X, pady=(6, 4))
 
         # bottom save row reserved first
@@ -10752,17 +10744,24 @@ class BookReader:
 
         # prefill today's saved goals (same-day editing) — blank on a fresh day
         existing_today = self._ten_goals_today()
-        if existing_today:
-            lines = existing_today.split("\n")
+        previous = ""
+        if not (existing_today or "").strip():
+            try:
+                prev_rows = self._db_query(
+                    "SELECT goals FROM goal_journal WHERE entry_date<? "
+                    "AND TRIM(goals)<>'' ORDER BY entry_date DESC LIMIT 1",
+                    (date.today().isoformat(),))
+                previous = prev_rows[0][0] if prev_rows else ""
+            except Exception:
+                previous = ""
+        shown = reference_text(existing_today, previous)
+        if shown.strip():
+            lines = shown.split("\n")
             for i, ln in enumerate(lines[:10]):
-                # strip a leading "I " if present so the prefix label isn't doubled
                 entries[i][0].set(ln[2:] if ln.startswith("I ") else ln)
 
-        def _refresh_streak():
-            s = self._ten_goals_streak()
-            done = " ✓ done today" if self._ten_goals_done_today() else ""
-            streak_var.set((f"🔥 {s}-day streak" if s else "Start your streak today")
-                           + done)
+        def _refresh_heading(text):
+            heading_var.set(goals_heading(filled_line_count(text)))
 
         def _save():
             lines = []
@@ -10771,19 +10770,16 @@ class BookReader:
                 if v:
                     lines.append("I " + v)
             if not lines:
-                messagebox.showinfo("10 Goals",
-                                    "Write at least one goal in the present tense.",
+                messagebox.showinfo("10 Goals", "Add one line first.",
                                     parent=win)
                 return
-            if not self._ten_goals_save("\n".join(lines)):
+            saved_text = "\n".join(lines)
+            if not self._ten_goals_save(saved_text):
                 return
-            _refresh_streak()
-            # Confirm INSIDE this window — the main status bar is hidden
-            # behind it, so a save with no visible change reads as broken.
+            _refresh_heading(saved_text)
             n = len(lines)
-            saved_var.set(f"✓ Saved {n} goal{'s' if n != 1 else ''} for today")
-            self.set_status(f"✍ {n} goals written into your "
-                            "subconscious. See you tomorrow.")
+            saved_var.set(f"✓ Saved {n} line{'s' if n != 1 else ''}")
+            self.set_status(f"✍ Saved {n} line{'s' if n != 1 else ''}.")
             win.after(1600, _close)
         # 💾 restored: the sweep orphaned _save — the 10 goals could be
         # written but never recorded, so the streak never counted. Enter
@@ -10799,7 +10795,7 @@ class BookReader:
                   ).pack(side=tk.RIGHT)
         entries[9][1].bind("<Return>", lambda _e: _save())
 
-        _refresh_streak()
+        _refresh_heading(shown)
         entries[0][1].focus_set()
 
     # ---- Job Readiness audit (real-world job self-examination) --------
@@ -11692,10 +11688,8 @@ class BookReader:
                          font=("Segoe UI", 11, "bold"), wraplength=w - 250,
                          justify=tk.LEFT, anchor=tk.W).pack(side=tk.LEFT, padx=(6, 0),
                                                             fill=tk.X, expand=True)
-                streak = self._lead_measure_streak(mid)
-                if streak:
-                    tk.Label(row, text=f"🔥 {streak}d", bg=rb, fg=ACCENT_AMBER,
-                             font=("Segoe UI", 9, "bold")).pack(side=tk.RIGHT)
+                # A finished-day count stays in the record. The row does not
+                # show a streak to protect.
             if not measures:
                 tk.Label(lead_rows, text="No lead measures yet — ⚙ Edit leads to "
                          "add the daily activities you control.", bg="#052e1a",
@@ -11704,12 +11698,8 @@ class BookReader:
             d = len(done & {m[0] for m in measures}); t = len(measures)
             if t == 0:
                 win_var.set("")
-            elif d == t:
-                win_var.set(f"🏆 WINNING {d}/{t}")
-            elif d > 0:
-                win_var.set(f"▲ {d}/{t}")
             else:
-                win_var.set(f"○ {d}/{t}")
+                win_var.set(score_line(d, t))
 
         def _upd(lid):
             # GATE-25 M1: ask for a measurement with the right widget and
@@ -13081,9 +13071,9 @@ class BookReader:
             st = self._load_handoff_state() or {}
             if st.get("vision_last_watched", "") == date.today().isoformat():
                 return
-            self.set_status("🌤 Watch your Vision Board before your shift — see "
-                            "the life you're building, vividly.")
-            self._flash_vision_button()
+            # B2 / B11: the first screen does not send the person to
+            # Vision before the one purpose is the task. The door stays.
+            return
         except Exception:
             pass
 
@@ -14678,9 +14668,9 @@ class BookReader:
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
-        tk.Label(win, text="All your planning tools in one place — pick one to "
-                 "open it.", bg=BG_DARK, fg=FG_MUTED,
-                 font=("Segoe UI", 9, "italic"), padx=14).pack(
+        tk.Label(win, text="Next door: Ideas. Capture a task there.",
+                 bg=BG_DARK, fg=FG_TEXT,
+                 font=("Segoe UI", 11), padx=14).pack(
                      fill=tk.X, pady=(6, 6))
 
         tools = [
@@ -14690,8 +14680,7 @@ class BookReader:
              "5-4-3-2-1 momentum to start"),
             ("🎯 Focus", self.open_focus_mode, ACCENT_PURPLE,
              "Single-task focus mode"),
-            ("🧭 Why", self.open_v2mom, ACCENT_CYAN,
-             "V2MOM goal — your Why"),
+            ("🧭 Why", self.open_v2mom, ACCENT_CYAN, WHY_CAPTION),
             ("✍ 10 Goals", self.open_ten_goals, ACCENT_PINK,
              "Daily 10-goal writing"),
             ("🪜 Systems", self.open_systems, ACCENT_TEAL,
@@ -14723,8 +14712,8 @@ class BookReader:
                       font=("Segoe UI", 12, "bold"), bg=color, fg=_ink(color),
                       activebackground=color, relief=tk.FLAT, pady=8,
                       cursor="hand2", borderwidth=0).pack(fill=tk.X)
-            tk.Label(cell, text=desc, bg=BG_PANEL, fg=FG_MUTED,
-                     font=("Segoe UI", 8), wraplength=w // 2 - 50,
+            tk.Label(cell, text=desc, bg=BG_PANEL, fg=FG_TEXT,
+                     font=("Segoe UI", 12), wraplength=w // 2 - 50,
                      justify=tk.CENTER).pack(pady=(4, 0))
 
     # ---- Track hub (all the tracking tools in one panel) --------------
@@ -14808,6 +14797,45 @@ class BookReader:
                      font=("Segoe UI", 8), wraplength=w // 2 - 50,
                      justify=tk.CENTER).pack(pady=(4, 0))
 
+    def _ideas_opened(self) -> bool:
+        try:
+            rows = self._db_query(
+                "SELECT 1 FROM planning_doors WHERE door='ideas' LIMIT 1")
+            return bool(rows)
+        except Exception:
+            return False
+
+    def _mark_ideas_opened(self) -> None:
+        try:
+            self._db_exec(
+                "INSERT INTO planning_doors (door, used_at) VALUES ('ideas', ?) "
+                "ON CONFLICT(door) DO UPDATE SET used_at=excluded.used_at",
+                (datetime.now().isoformat(),))
+        except Exception as e:
+            self.set_status(f"Could not record Ideas: {e}")
+        self._show_treasury_door()
+
+    def _show_treasury_door(self) -> None:
+        """Treasury is a peer button only after Ideas has been opened."""
+        button = getattr(self, "_treasury_btn", None)
+        waiting = getattr(self, "_treasury_wait", None)
+        if button is None:
+            return
+        offer = treasury_is_peer(self._ideas_opened())
+        try:
+            if offer:
+                if waiting is not None and waiting.winfo_manager():
+                    waiting.pack_forget()
+                if not button.winfo_manager():
+                    button.pack(side=tk.LEFT, padx=(0, 4))
+            else:
+                if button.winfo_manager():
+                    button.pack_forget()
+                if waiting is not None and not waiting.winfo_manager():
+                    waiting.pack(side=tk.LEFT, padx=(0, 4))
+        except tk.TclError:
+            pass
+
     # ---- Money panel (every money tool in one panel) ------------------
     def open_money_panel(self):
         """One panel that holds every money tool, grouped Build / Invest /
@@ -14851,31 +14879,77 @@ class BookReader:
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
-        groups = [
-            ("BUILD", [
-                ("💵 Money Hub", self.open_money_hub, ACCENT_GOLD),
-                ("💰 Pay First", self.open_pay_yourself_first, ACCENT_EMERALD),
-                ("📈 Save More", self.open_save_more_tomorrow, ACCENT_TEAL),
-                ("🌱 Compound", self.open_compound_simulator, ACCENT_LIME),
-                ("🔋 Run Rate", self.open_run_rate, ACCENT_CYAN),
-                ("🪣 Dream Bucket", self.open_dream_buckets, ACCENT_PINK),
-            ]),
-            ("INVEST", [
-                ("📊 Net Worth", self.open_net_worth, ACCENT_INDIGO),
-                ("🧺 Allocate", self.open_asset_buckets, ACCENT_PURPLE),
-                ("🌦 All Seasons", self.open_all_seasons, ACCENT_SKY),
-                ("🏁 Critical Mass", self.open_critical_mass, ACCENT_GOLD),
-            ]),
-            ("SPEND", [
-                ("🛡 Core Four", self.open_core_four, ACCENT_GREEN),
-                ("☕ Latte", self.open_latte_factor, ACCENT_AMBER),
-                ("⏳ Wishlist", self.open_wishlist, ACCENT_INDIGO),
-                ("⌛ Time Cost", self.open_time_money, ACCENT_PURPLE),
-                ("🔍 Audit", self.open_subscription_audit, ACCENT_RED),
-                ("📒 Spending", self.open_expense_tracker, ACCENT_GOLD),
-                ("🔎 Fees", self.open_fee_checker, ACCENT_INDIGO),
-            ]),
-        ]
+        _openers = {
+            "money_hub": self.open_money_hub,
+            "pay_first": self.open_pay_yourself_first,
+            "save_more": self.open_save_more_tomorrow,
+            "compound": self.open_compound_simulator,
+            "run_rate": self.open_run_rate,
+            "dream_bucket": self.open_dream_buckets,
+            "net_worth": self.open_net_worth,
+            "allocate": self.open_asset_buckets,
+            "all_seasons": self.open_all_seasons,
+            "critical_mass": self.open_critical_mass,
+            "core_four": self.open_core_four,
+            "latte": self.open_latte_factor,
+            "wishlist": self.open_wishlist,
+            "time_cost": self.open_time_money,
+            "audit": self.open_subscription_audit,
+            "spending": self.open_expense_tracker,
+            "fees": self.open_fee_checker,
+        }
+        _colors = {
+            "money_hub": ACCENT_GOLD, "pay_first": ACCENT_EMERALD,
+            "save_more": ACCENT_TEAL, "compound": ACCENT_LIME,
+            "run_rate": ACCENT_CYAN, "dream_bucket": ACCENT_PINK,
+            "net_worth": ACCENT_INDIGO, "allocate": ACCENT_PURPLE,
+            "all_seasons": ACCENT_SKY, "critical_mass": ACCENT_GOLD,
+            "core_four": ACCENT_GREEN, "latte": ACCENT_AMBER,
+            "wishlist": ACCENT_INDIGO, "time_cost": ACCENT_PURPLE,
+            "audit": ACCENT_RED, "spending": ACCENT_GOLD,
+            "fees": ACCENT_INDIGO,
+        }
+        board_var = tk.StringVar()
+
+        def _used_doors():
+            try:
+                return {row[0] for row in self._db_query(
+                    "SELECT door FROM treasury_doors")}
+            except Exception:
+                return set()
+
+        def _refresh_board():
+            board_var.set(board_line(_used_doors()))
+
+        def _open_door(key):
+            def run():
+                try:
+                    self._db_exec(
+                        "INSERT INTO treasury_doors (door, used_at) "
+                        "VALUES (?, ?) ON CONFLICT(door) DO UPDATE "
+                        "SET used_at=excluded.used_at",
+                        (key, datetime.now().isoformat()))
+                except Exception as e:
+                    self.set_status(f"Could not record {key}: {e}")
+                _openers[key]()
+                _refresh_board()
+            return run
+
+        _refresh_board()
+        try:
+            figure = set_aside_figure(self._fi_balance())
+        except Exception:
+            figure = ""
+        if figure:
+            tk.Label(win, text=figure, bg=BG_DARK, fg=FG_TEXT,
+                     font=("Segoe UI", 13, "bold"), padx=14).pack(
+                         fill=tk.X, pady=(8, 0))
+        tk.Label(win, textvariable=board_var, bg=BG_DARK, fg=FG_TEXT,
+                 font=("Segoe UI", 11), wraplength=w - 40, justify=tk.LEFT,
+                 padx=14).pack(fill=tk.X, pady=(8, 2))
+        groups = []
+        for title in ("BUILD", "INVEST", "SPEND"):
+            groups.append((title, [d for d in DOORS if d.group == title]))
 
         outer = tk.Frame(win, bg=BG_DARK); outer.pack(fill=tk.BOTH, expand=True,
                                                       padx=12, pady=6)
@@ -14905,13 +14979,18 @@ class BookReader:
             grid = tk.Frame(body, bg=BG_DARK); grid.pack(fill=tk.X)
             for c in range(cols):
                 grid.columnconfigure(c, weight=1, uniform="money")
-            for i, (label, opener, color) in enumerate(tools):
+            for i, door in enumerate(tools):
                 r, c = divmod(i, cols)
-                tk.Button(grid, text=label, command=opener,
+                cell = tk.Frame(grid, bg=BG_DARK)
+                cell.grid(row=r, column=c, sticky="nsew", padx=4, pady=4)
+                color = _colors[door.key]
+                tk.Button(cell, text=door.name, command=_open_door(door.key),
                           font=("Segoe UI", 11, "bold"), bg=color, fg=_ink(color),
                           activebackground=color, relief=tk.FLAT, pady=8,
-                          cursor="hand2", borderwidth=0).grid(
-                              row=r, column=c, sticky="nsew", padx=4, pady=4)
+                          cursor="hand2", borderwidth=0).pack(fill=tk.X)
+                tk.Label(cell, text=door.opens, bg=BG_DARK, fg=FG_TEXT,
+                         font=("Segoe UI", 10), wraplength=220,
+                         justify=tk.LEFT).pack(fill=tk.X, pady=4)
 
     # ---- Session Start wizard ------------------------------------------
     @staticmethod
@@ -15081,6 +15160,11 @@ class BookReader:
                     ss_hooks["briefing"]()
                 except Exception:
                     pass
+            if key == "start" and ss_hooks.get("summary"):
+                try:
+                    ss_hooks["summary"]()
+                except Exception:
+                    pass
 
         def _show_goals():
             if ss_frames["goals"].winfo_manager() == "pack":
@@ -15146,11 +15230,15 @@ class BookReader:
         self._planning_btn.pack(side=tk.LEFT, padx=(8, 4))
         self._ideas_btn = self._ten_goals_btn = self._vision_btn = \
             self._planning_btn
-        tk.Button(_doors, text="💰 Treasury", command=self.open_money_panel,
-                  font=("Segoe UI", 9, "bold"), bg=BG_INPUT, fg=FG_TEXT,
-                  activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
-                  relief=tk.FLAT, padx=8, pady=3, cursor="hand2",
-                  borderwidth=0).pack(side=tk.LEFT, padx=(0, 4))
+        self._treasury_btn = tk.Button(
+            _doors, text="💰 Treasury", command=self.open_money_panel,
+            font=("Segoe UI", 9, "bold"), bg=BG_INPUT, fg=FG_TEXT,
+            activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+            relief=tk.FLAT, padx=8, pady=3, cursor="hand2", borderwidth=0)
+        self._treasury_wait = tk.Label(
+            _doors, text="Treasury follows Ideas.", bg=BG_DARK, fg=FG_MUTED,
+            font=("Segoe UI", 9))
+        self._show_treasury_door()
 
         start_body = tk.Frame(ss_frames["start"], bg=BG_DARK, padx=18, pady=12)
         start_body.pack(fill=tk.BOTH, expand=True)
@@ -15160,20 +15248,26 @@ class BookReader:
         if not inline:
             setup_canvas, body = self._session_scroll_form(form_area)
 
-        # Show today's planner tasks and Do Now count when setup opens.
+        # Today's task is the one sentence. The old counts are leftover.
         _brief_var = tk.StringVar()
+        _left_var = tk.StringVar()
+        _task_source = {"text": ""}
+        tk.Label(body, text="Today's task", bg=BG_DARK, fg=FG_MUTED,
+                 font=("Segoe UI", 10, "bold")).pack(anchor="w")
         tk.Label(body, textvariable=_brief_var, bg=BG_PANEL, fg=FG_TEXT,
-                 font=("Segoe UI", 10), justify=tk.LEFT, anchor="w",
+                 font=("Segoe UI", 12), justify=tk.LEFT, anchor="w",
                  padx=12, pady=8, wraplength=620
-                 ).pack(fill=tk.X, pady=(0, 8))
+                 ).pack(fill=tk.X, pady=(0, 4))
+        tk.Label(body, textvariable=_left_var, bg=BG_DARK, fg=FG_MUTED,
+                 font=("Segoe UI", 10), justify=tk.LEFT, anchor="w",
+                 wraplength=620).pack(fill=tk.X, pady=(0, 8))
 
         def _refresh_briefing():
-            from lyceum.flow_carry import session_briefing, count_do_items
             today = date.today().strftime("%Y-%m-%d")
             try:
                 tasks = self._db_query(
                     "SELECT title, done FROM planner_tasks WHERE day=? "
-                    "ORDER BY sort_order", (today,))
+                    "AND archived_at IS NULL ORDER BY sort_order", (today,))
             except Exception:
                 tasks = []
             try:
@@ -15182,9 +15276,79 @@ class BookReader:
                 do_n = count_do_items(rows[0][0] if rows else "")
             except Exception:
                 do_n = 0
-            _brief_var.set(session_briefing(tasks, do_n))
+            open_n = sum(1 for _title, done in tasks if not done)
+            task = _task_source["text"]
+            if not task:
+                saved = self._load_handoff_state() or {}
+                task = (saved.get("session_primary_task")
+                        or saved.get("next_session_primary_task") or "")
+            _brief_var.set(opening_task(task))
+            _left_var.set(leftover_line(open_n, do_n))
         ss_hooks["briefing"] = _refresh_briefing
         _refresh_briefing()
+
+        def _archive_leftover():
+            today_iso = date.today().strftime("%Y-%m-%d")
+            now_iso = datetime.now().isoformat()
+            try:
+                rows = self._db_query(
+                    "SELECT body FROM eisenhower WHERE quadrant='do'")
+                body = rows[0][0] if rows else ""
+            except Exception as e:
+                self.set_status(f"Could not read Do Now: {e}")
+                return
+            kept, gone = split_do_now(body)
+            try:
+                open_rows = self._db_query(
+                    "SELECT id, title FROM planner_tasks WHERE day=? "
+                    "AND done=0 AND archived_at IS NULL", (today_iso,))
+            except Exception as e:
+                self.set_status(f"Could not read today's planner: {e}")
+                return
+            ids = open_planner_ids([(row[0], 0) for row in open_rows])
+            try:
+                for line in gone:
+                    self._db_exec(
+                        "INSERT INTO archived_work "
+                        "(source, source_id, body, archived_at) "
+                        "VALUES ('do_now', NULL, ?, ?)", (line, now_iso))
+                for tid, title in open_rows:
+                    self._db_exec(
+                        "INSERT INTO archived_work "
+                        "(source, source_id, body, archived_at) "
+                        "VALUES ('planner', ?, ?, ?)",
+                        (tid, title or "", now_iso))
+                    self._db_exec(
+                        "UPDATE planner_tasks SET archived_at=?, updated_at=? "
+                        "WHERE id=?", (now_iso, now_iso, tid))
+                self._db_exec(
+                    "INSERT OR REPLACE INTO eisenhower "
+                    "(quadrant, body, updated_at) VALUES ('do', ?, ?)",
+                    (kept, now_iso))
+            except Exception as e:
+                self.set_status(f"Could not archive: {e}")
+                return
+            widget = (getattr(self, "_eisenhower_widgets", {}) or {}).get("do")
+            if widget is not None:
+                try:
+                    widget.delete("1.0", tk.END)
+                    if kept:
+                        widget.insert("1.0", kept)
+                    widget.edit_modified(False)
+                except tk.TclError:
+                    pass
+            try:
+                self._refresh_tab_planner()
+            except Exception:
+                pass
+            _refresh_briefing()
+            self.set_status(archive_status(len(gone), len(ids)))
+
+        tk.Button(body, text=ARCHIVE_BUTTON, command=_archive_leftover,
+                  font=("Segoe UI", 10, "bold"), bg=BG_INPUT, fg=FG_TEXT,
+                  activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+                  relief=tk.FLAT, padx=12, pady=6, cursor="hand2",
+                  borderwidth=0).pack(anchor="w", pady=(0, 8))
 
         fields = body
         if not inline:
@@ -15216,7 +15380,7 @@ class BookReader:
         summary_box.configure(yscrollcommand=summary_scroll.set)
         summary_scroll.pack(side=tk.RIGHT, fill=tk.Y)
         summary_box.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        fill_readonly(summary_box, self._format_handoff_message(state or {}))
+        fill_readonly(summary_box, last_session_display(state or {}))
         self._attach_clipboard_menu(summary_box, track_for_mic=False)
         # Enroll in the 🔊 Read aim registry (owner QA bug 7, 2026-07-21:
         # Read spoke the notes box but not this one — the bug-5 rebuild
@@ -15228,10 +15392,12 @@ class BookReader:
 
         def _refresh_summary():
             try:
-                fill_readonly(summary_box, self._format_handoff_message(
+                fill_readonly(summary_box, last_session_display(
                     self._load_handoff_state() or {}))
             except tk.TclError:
                 pass
+        self._refresh_last_session = _refresh_summary
+        ss_hooks["summary"] = _refresh_summary
 
         # (Per-field 🎤 dictation buttons removed with the mic feature.)
         self._session_start_mic_btns = []
@@ -15242,10 +15408,6 @@ class BookReader:
         tk.Label(pt_head, text="One primary task for this session",
                  bg=BG_DARK, fg=FG_TEXT, font=("Segoe UI", 11, "bold")
                  ).pack(side=tk.LEFT)
-        tk.Label(fields,
-                 text="(The Sentinel spec is strict — pick ONE focus.)",
-                 bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9, "italic")
-                 ).pack(anchor=tk.W)
         primary_task_var = tk.StringVar()
         if state and state.get("next_session_primary_task"):
             primary_task_var.set(state["next_session_primary_task"])
@@ -15296,10 +15458,8 @@ class BookReader:
         except tk.TclError:
             pass
 
-        # Auto-save BOTH the primary task and the session notes as you record
-        # them (debounced ~0.8s) and refresh the "Last session" box live — so
-        # whatever you put in EITHER field shows up there and is waiting for
-        # you at the next session start.
+        # Auto-save the primary task and the session notes (debounced).
+        # Last session stays the previous handoff until End session saves.
         _save_after = {"id": None}
 
         def _save_session_fields():
@@ -15308,7 +15468,6 @@ class BookReader:
             cur["session_primary_task"] = primary_task_var.get().strip()
             cur["session_notes"] = notes_text.get("1.0", tk.END).strip()
             self._save_handoff_state(cur)
-            _refresh_summary()
 
         def _schedule_save(*_):
             if _save_after["id"] is not None:
@@ -15325,7 +15484,12 @@ class BookReader:
                 pass
             _schedule_save()
         notes_text.bind("<<Modified>>", _notes_modified, add="+")
+        def _sync_opening_task(*_):
+            _task_source["text"] = primary_task_var.get()
+            _brief_var.set(opening_task(_task_source["text"]))
         primary_task_var.trace_add("write", _schedule_save)
+        primary_task_var.trace_add("write", _sync_opening_task)
+        _sync_opening_task()
 
         # Keep the action row visible while the form grows or scrolls.
         btn_row = tk.Frame(start_body, bg=BG_DARK)
@@ -15356,34 +15520,36 @@ class BookReader:
                                      parent=parent.winfo_toplevel())
                 return
             self._refresh_session_end_button(cur)
-            _refresh_summary()
-            
+
             task = primary or "(none)"
-            self.set_status(f"🎯 Session started — {task}")
-            
+            new_body = None
+            try:
+                do_rows = self._db_query(
+                    "SELECT body FROM eisenhower WHERE quadrant='do'")
+                do_body = do_rows[0][0] if do_rows else ""
+                new_body = front_do_now(do_body, primary)
+                self._db_exec(
+                    "INSERT OR REPLACE INTO eisenhower "
+                    "(quadrant, body, updated_at) VALUES ('do', ?, ?)",
+                    (new_body, datetime.now().isoformat()))
+            except Exception as e:
+                self.set_status(
+                    f"Session started — {task}. Do Now was not updated: {e}")
+                new_body = None
+
             if dismiss is not None:
                 dismiss()
-                
+
             try:
                 self.open_study_workspace()
                 self._show_study_tab("matrix")
-                
+
                 do_now_widget = (getattr(self, "_eisenhower_widgets", {}) or {}).get("do")
-                if do_now_widget is not None:
-                    insert_text = ""
-                    if primary:
-                        insert_text += f"\n[ ] {primary}\n"
-                    if notes:
-                        insert_text += f"{notes}\n"
-                        
-                    if insert_text:
-                        do_now_widget.insert(tk.END, insert_text)
-                        
-                        try:
-                            do_now_widget.edit_modified(True)
-                            self._save_eisenhower_quadrant("do")
-                        except Exception:
-                            pass
+                if do_now_widget is not None and new_body is not None:
+                    do_now_widget.delete("1.0", tk.END)
+                    if new_body:
+                        do_now_widget.insert("1.0", new_body)
+                    do_now_widget.edit_modified(False)
                     do_now_widget.focus_set()
                 
                 try:
@@ -15392,7 +15558,10 @@ class BookReader:
                 except ValueError:
                     duration = 25
                 self._start_timer(duration_min=duration)
-                
+                if new_body is not None:
+                    self.set_status(
+                        f"🎯 Session started — {task}. {PLANNING_NEXT}")
+
             except Exception as e:
                 print(f"Error starting session: {e}")
 
@@ -15547,6 +15716,9 @@ class BookReader:
                                      parent=win)
                 return
             self._refresh_session_end_button(data)
+            refresh = getattr(self, "_refresh_last_session", None)
+            if refresh is not None:
+                refresh()
             nxt = next_task_var.get().strip() or "(none)"
             self.set_status(f"⏹ Handoff saved — next task: {nxt}")
             _close()
@@ -26557,7 +26729,8 @@ class BookReader:
             try:
                 rows = self._db_query(
                     "SELECT id, title, minutes, done FROM planner_tasks "
-                    "WHERE day=? ORDER BY done, sort_order, id", (dstr,))
+                    "WHERE day=? AND archived_at IS NULL "
+                    "ORDER BY done, sort_order, id", (dstr,))
             except Exception:
                 rows = []
             self._planner_records[dstr] = rows
@@ -26660,7 +26833,8 @@ class BookReader:
                 return 0, "duplicate"
         elif is_duplicate_task(
                 [r[0] for r in self._db_query(
-                    "SELECT title FROM planner_tasks WHERE day=?", (dstr,))],
+                    "SELECT title FROM planner_tasks WHERE day=? "
+                    "AND archived_at IS NULL", (dstr,))],
                 clean):
             return 0, "duplicate"
         nxt = self._db_query(
@@ -29193,6 +29367,7 @@ class BookReader:
         moment it occurs to you (so nothing rides on memory), tag it A-E by
         consequence, mark your Big Three for today, and schedule items onto
         the Planner calendar. Lives on the dashboard top bar."""
+        self._mark_ideas_opened()
         existing = getattr(self, "_idea_win", None)
         if existing is not None:
             try:
@@ -29239,6 +29414,13 @@ class BookReader:
         tk.Label(head, text="Capture everything — never trust a task to memory.",
                  bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 10)
                  ).pack(side=tk.LEFT, padx=(12, 0))
+        _primary = ((self._load_handoff_state() or {}).get("session_primary_task")
+                    or "").strip()
+        if _primary:
+            tk.Label(win, text=f"This sitting: {_primary}", bg=BG_DARK,
+                     fg=FG_TEXT, font=("Segoe UI", 10), wraplength=680,
+                     justify=tk.LEFT, anchor=tk.W, padx=14).pack(
+                         fill=tk.X, pady=(6, 0))
 
         # ---- rapid capture row ----
         cap = tk.Frame(win, bg=BG_DARK, padx=12, pady=8)
@@ -29288,24 +29470,37 @@ class BookReader:
                  ).pack(side=tk.LEFT, padx=(6, 8))
 
         def _plan_tomorrow():
-            tmr = date.today() + timedelta(days=1)
-            day_var.set(tmr.strftime("%Y-%m-%d"))
-            banner.set("🌙 Planning tomorrow — hit 📅 on the tasks for "
-                       f"{tmr.strftime('%a %b %d')}. A minute planning saves ten.")
-            self.set_status("🌙 Plan-tomorrow mode — 📅 schedules onto tomorrow.")
+            new_iso, message = advance_schedule_day(day_var.get(), date.today())
+            try:
+                filed = self._db_query(
+                    "SELECT COUNT(*) FROM master_tasks "
+                    "WHERE scheduled_day=? AND status!='done'", (new_iso,))[0][0]
+            except Exception:
+                filed = 0
+            day_var.set(new_iso)
+            banner.set(message + empty_day_sentence(filed))
+            self.set_status(message)
         tk.Button(ctl, text="🌙 Plan tomorrow", command=_plan_tomorrow,
                   font=("Segoe UI", 9, "bold"), bg=ACCENT_PURPLE, fg=_ink(ACCENT_PURPLE),
                   activebackground=ACCENT_PURPLE, relief=tk.FLAT, padx=8, pady=2,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(0, 8))
-        tk.Button(ctl, text="🎯 Intention", command=lambda: _intention(),
+        tk.Button(ctl, text=WINDOW_NAME, command=lambda: _intention(),
                   font=("Segoe UI", 9, "bold"), bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
                   activebackground=ACCENT_CYAN, relief=tk.FLAT, padx=8, pady=2,
-                  cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(0, 14))
+                  cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
+        tk.Label(ctl, text=CALENDAR_LABEL, bg=BG_DARK, fg=FG_TEXT,
+                 font=("Segoe UI", 10)).pack(side=tk.LEFT, padx=(6, 14))
         tk.Label(ctl, text="A·must  B·should  C·nice  D·delegate  E·eliminate",
-                 bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 8)).pack(side=tk.LEFT)
+                 bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 10)).pack(side=tk.LEFT)
         banner = tk.StringVar(value="")
-        tk.Label(ctl, textvariable=banner, bg=BG_DARK, fg="#f87171",
-                 font=("Segoe UI", 9, "bold")).pack(side=tk.RIGHT)
+        banner_row = tk.Frame(win, bg=BG_DARK, padx=12)
+        banner_row.pack(fill=tk.X, pady=(4, 0))
+        banner_lbl = tk.Label(banner_row, textvariable=banner, bg=BG_DARK,
+                              fg="#f87171", font=("Segoe UI", 10, "bold"),
+                              justify=tk.LEFT, anchor=tk.W, wraplength=640)
+        banner_lbl.pack(anchor="w", fill=tk.X)
+        banner_lbl.bind("<Configure>", lambda e: banner_lbl.configure(
+            wraplength=max(1, e.width)))
 
         # ---- scrollable task list ----
         outer = tk.Frame(win, bg=BG_DARK, padx=12, pady=8)
@@ -29405,17 +29600,20 @@ class BookReader:
             pm.configure(width=2, font=("Segoe UI", 10, "bold"), bg=pcolor,
                          fg=_ink(pcolor), highlightbackground=pcolor)
             pm.pack(side=tk.LEFT, padx=(0, 6))
+            tk.Label(rf, text=_ideas.priority_word(pri), bg=BG_PANEL,
+                     fg=FG_TEXT, font=("Segoe UI", 9, "bold")).pack(
+                         side=tk.LEFT, padx=(0, 6))
             tk.Button(rf, text="⭐" if bt else "☆",
                       command=lambda t=tid, c=bt, bo=big_open: _toggle_big(t, c, bo),
                       font=("Segoe UI", 11), bg=BG_PANEL,
                       fg=ACCENT_AMBER if bt else FG_MUTED, activebackground=BG_PANEL,
                       relief=tk.FLAT, bd=0, cursor="hand2").pack(side=tk.LEFT, padx=(0, 6))
             # (🗑 Big-Three task delete removed — Delete/Remove widgets were taken out.)
-            tk.Button(rf, text="✓", command=lambda t=tid: _done(t),
+            tk.Button(rf, text=_ideas.done_button(), command=lambda t=tid: _done(t),
                       font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=ACCENT_GREEN,
                       activebackground=BG_PANEL, relief=tk.FLAT, bd=0,
                       cursor="hand2").pack(side=tk.RIGHT, padx=(4, 0))
-            sched_txt = f"📅 {sd}" if st == "scheduled" else "📅 Add"
+            sched_txt = _ideas.schedule_button(st, sd)
             tk.Button(rf, text=sched_txt,
                       command=lambda t=tid, x=txt: _schedule(t, x),
                       font=("Segoe UI", 9, "bold"), bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
@@ -29453,13 +29651,9 @@ class BookReader:
             return _util.parse_clock_time(s)
 
         def _intention():
-            """Appointment / implementation-intention builder (James Clear):
-            naming WHO, WHERE and an exact TIME makes follow-through far more
-            likely. Saves an appointment, mirrors it onto the 🗓 Planner for
-            that day, and schedules T-60/-30/-15 min light-teal reminders that
-            fire even when the app is closed."""
+            """Book the preview sentence onto the named calendar day."""
             d = tk.Toplevel(win)
-            d.title("🎯 New appointment / intention")
+            d.title(WINDOW_NAME)
             d.configure(bg=BG_DARK)
             self._fit_dialog(d, 470, 430)
             try:
@@ -29481,10 +29675,9 @@ class BookReader:
             # ---- header (top) ----
             hd = tk.Frame(d, bg=BG_DARK)
             hd.pack(side=tk.TOP, fill=tk.X)
-            tk.Label(hd, text="🎯 New appointment", bg=BG_DARK, fg=FG_TEXT,
+            tk.Label(hd, text=WINDOW_NAME, bg=BG_DARK, fg=FG_TEXT,
                      font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=14, pady=(12, 0))
-            tk.Label(hd, text="Naming WHO, WHERE and an exact time makes you far "
-                     "more likely to follow through — and lets us remind you.",
+            tk.Label(hd, text=FORM_NOTE,
                      bg=BG_DARK, fg=FG_MUTED, wraplength=dw - 40, justify=tk.LEFT,
                      font=("Segoe UI", 9)).pack(anchor="w", padx=14)
 
@@ -29496,10 +29689,10 @@ class BookReader:
             body = tk.Frame(d, bg=BG_DARK)
             body.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
 
-            bvar = tk.StringVar()       # behavior / what
+            bvar = tk.StringVar(value=starting_what(_primary))
             date_var = tk.StringVar(value=(day_var.get().strip()
                                            or date.today().strftime("%Y-%m-%d")))
-            time_var = tk.StringVar(value="09:00")
+            time_var = tk.StringVar(value=DEFAULT_TIME)
             who_var = tk.StringVar()
             loc_var = tk.StringVar()
 
@@ -29525,7 +29718,7 @@ class BookReader:
                      insertbackground=FG_TEXT, relief=tk.FLAT, font=("Segoe UI", 11)
                      ).pack(anchor="w", ipady=3)
             tcol = tk.Frame(dt_row, bg=BG_DARK); tcol.pack(side=tk.LEFT, padx=(16, 0))
-            tk.Label(tcol, text="Time (e.g. 2:30 PM)", bg=BG_DARK, fg=FG_TEXT,
+            tk.Label(tcol, text=TIME_LABEL, bg=BG_DARK, fg=FG_TEXT,
                      font=("Segoe UI", 10, "bold")).pack(anchor="w")
             tk.Entry(tcol, textvariable=time_var, width=12, bg=BG_INPUT, fg=FG_TEXT,
                      insertbackground=FG_TEXT, relief=tk.FLAT, font=("Segoe UI", 11)
@@ -29538,19 +29731,21 @@ class BookReader:
             tk.Label(body, textvariable=preview, bg=BG_DARK, fg=ACCENT_CYAN,
                      wraplength=dw - 40, justify=tk.LEFT,
                      font=("Segoe UI", 10, "italic")).pack(anchor="w", padx=14, pady=(12, 0))
+            notice = tk.StringVar()
+            tk.Label(body, textvariable=notice, bg=BG_DARK, fg=ACCENT_AMBER,
+                     wraplength=dw - 40, justify=tk.LEFT,
+                     font=("Segoe UI", 10)).pack(anchor="w", padx=14, pady=(6, 0))
 
             def _upd(*_):
-                hhmm = _parse_time(time_var.get())
-                when_txt = (f"{date_var.get().strip()} at "
-                            f"{hhmm or time_var.get().strip() or '___'}")
-                who = who_var.get().strip(); where = loc_var.get().strip()
-                tail = ""
-                if where:
-                    tail += f" in {where}"
-                if who:
-                    tail += f" (with {who})"
-                preview.set(f"“I will {bvar.get().strip() or '___'}{tail}, "
-                            f"on {when_txt}.”")
+                sentence, hhmm = card_sentence(
+                    bvar.get(), date_var.get(), time_var.get(),
+                    who_var.get(), loc_var.get())
+                preview.set(f"“{sentence}”")
+                if hhmm:
+                    notice.set(reminder_notice(
+                        date_var.get().strip(), hhmm, datetime.now()))
+                else:
+                    notice.set("")
             for v in (bvar, time_var, date_var, who_var, loc_var):
                 v.trace_add("write", _upd)
             _upd()
@@ -29578,13 +29773,11 @@ class BookReader:
                 when_dt = f"{dstr} {hhmm}"
                 who = who_var.get().strip(); where = loc_var.get().strip()
                 now = datetime.now().isoformat()
+                sentence, _hhmm = card_sentence(
+                    what, dstr, hhmm, who, where)
 
-                # Mirror onto the day-level Planner so it shows on the calendar.
-                label = f"⏰ {hhmm} · {what}"
-                if who:
-                    label += f" — {who}"
-                if where:
-                    label += f" @ {where}"
+                # The planner card is the preview sentence, on the date in the box.
+                label = sentence
                 try:
                     # QA-18: was a bare INSERT. An appointment carries a
                     # planner_id, so a refused row must not orphan the
@@ -29607,6 +29800,24 @@ class BookReader:
                     messagebox.showerror("Could not save", str(e))
                     return
 
+                # The room the person is standing in lists the same sentence.
+                w_text, w_day, w_status = warehouse_fields(sentence, dstr)
+                w_note = ""
+                try:
+                    existing = [r[0] for r in self._db_query(
+                        "SELECT text FROM master_tasks WHERE status!='done'")]
+                    if is_duplicate_task(existing, w_text):
+                        w_note = " Already listed in the warehouse."
+                    else:
+                        self._db_exec(
+                            "INSERT INTO master_tasks (text,priority,big_three,"
+                            "scheduled_day,status,created_at,updated_at) "
+                            "VALUES (?,'',0,?,?,?,?)",
+                            (w_text, w_day, w_status, now, now))
+                        w_note = f" Listed in the warehouse for {w_day}."
+                except Exception as e:
+                    w_note = f" The warehouse did not list it: {e}"
+
                 # Schedule the T-60/-30/-15 reminders (fail-soft: a scheduling
                 # hiccup must never lose the saved appointment).
                 rmsg = ""
@@ -29628,7 +29839,7 @@ class BookReader:
                 except Exception:
                     pass
                 _render()
-                self.set_status(f"📅 Saved to {dstr} {hhmm}.{rmsg}")
+                self.set_status(f"📅 Saved to {dstr} {hhmm}.{rmsg}{w_note}")
                 try:
                     d.destroy()
                 except tk.TclError:
@@ -29676,7 +29887,9 @@ class BookReader:
 
         bar = tk.Frame(parent, bg=BG_DARK, padx=12, pady=4)
         bar.pack(fill=tk.X)
-        left = tk.Frame(bar, bg=BG_DARK)
+        header = tk.Frame(bar, bg=BG_DARK)
+        header.pack(fill=tk.X)
+        left = tk.Frame(header, bg=BG_DARK)
         left.pack(side=tk.LEFT)
         tk.Label(left, text="🏆 Scoreboard", bg=BG_DARK, fg=FG_TEXT,
                  font=("Segoe UI", 11, "bold")).pack(side=tk.LEFT)
@@ -29684,14 +29897,13 @@ class BookReader:
             left, textvariable=self._scoreboard_summary_var, bg=BG_DARK,
             fg=FG_MUTED, font=("Segoe UI", 11, "bold"))
         self._scoreboard_summary_lbl.pack(side=tk.LEFT, padx=(10, 0))
-        tk.Button(bar, text="⚙", command=self._open_scoreboard_editor,
+        tk.Button(header, text=measures_button(), command=self._open_scoreboard_editor,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
                   activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                   relief=tk.FLAT, padx=8, pady=2, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
         self._scoreboard_cards_frame = tk.Frame(bar, bg=BG_DARK)
-        self._scoreboard_cards_frame.pack(side=tk.LEFT, fill=tk.X, expand=True,
-                                          padx=(16, 0))
+        self._scoreboard_cards_frame.pack(fill=tk.X, pady=(4, 0))
         self._seed_default_lead_measures()
         self._refresh_scoreboard()
 
@@ -29714,22 +29926,6 @@ class BookReader:
                     "created_at,updated_at) VALUES (?,?,1,?,?)", (t, i, now, now))
             except Exception:
                 pass
-
-    def _lead_measure_streak(self, mid: int) -> int:
-        """Consecutive days (ending today) this measure was checked off."""
-        try:
-            rows = self._db_query(
-                "SELECT day FROM lead_measure_marks WHERE measure_id=? AND done=1",
-                (mid,))
-        except Exception:
-            return 0
-        days = {r[0] for r in rows}
-        streak = 0
-        d = date.today()
-        while d.strftime("%Y-%m-%d") in days:
-            streak += 1
-            d -= timedelta(days=1)
-        return streak
 
     def _refresh_scoreboard(self) -> None:
         frame = getattr(self, "_scoreboard_cards_frame", None)
@@ -29757,50 +29953,38 @@ class BookReader:
         except Exception:
             done_ids = set()
         done = 0
-        for mid, text in measures:
+        ordered = [row for row in measures if row[0] not in done_ids]
+        ordered.extend(row for row in measures if row[0] in done_ids)
+        for mid, text in ordered:
             is_done = mid in done_ids
             if is_done:
                 done += 1
-            card = self._scoreboard_card(frame, mid, text, is_done,
-                                         self._lead_measure_streak(mid))
+            card = self._scoreboard_card(frame, mid, text, is_done)
             self._scoreboard_card_by_id[mid] = card
         total = len(measures)
         lbl = getattr(self, "_scoreboard_summary_lbl", None)
-        if total == 0:
-            self._scoreboard_summary_var.set("Add lead measures →")
-            if lbl is not None:
-                lbl.configure(fg=FG_MUTED)
-        elif done == total:
-            self._scoreboard_summary_var.set(f"🏆 WINNING  {done}/{total}")
-            if lbl is not None:
-                lbl.configure(fg="#22c55e")
-        elif done > 0:
-            self._scoreboard_summary_var.set(f"▲ {done}/{total} — keep going")
-            if lbl is not None:
-                lbl.configure(fg=ACCENT_AMBER)
-        else:
-            self._scoreboard_summary_var.set(f"○ {done}/{total} — win the day")
-            if lbl is not None:
-                lbl.configure(fg=FG_MUTED)
+        self._scoreboard_summary_var.set(score_line(done, total))
+        if lbl is not None:
+            lbl.configure(fg="#22c55e" if total and done == total else FG_MUTED)
 
-    def _scoreboard_card(self, frame, mid, text, is_done, streak):
+    def _scoreboard_card(self, frame, mid, text, is_done):
         bg = ACCENT_GREEN if is_done else BG_INPUT
         fg = "white" if is_done else FG_TEXT
-        # Keep each card compact so all 2-3 fit the strip without clipping:
-        # tighter padding, smaller font, and truncate long measure text.
-        disp = text if len(text) <= 20 else text[:19] + "…"
+        disp = chip_text(text)
         card = tk.Frame(frame, bg=bg, padx=6, pady=2, cursor="hand2",
                         highlightthickness=1,
                         highlightbackground="#22c55e" if is_done else "#334155")
-        card.pack(side=tk.LEFT, padx=3)
+        card.pack(fill=tk.X, pady=2)
         mark = "✓" if is_done else "○"
         top = tk.Label(card, text=f"{mark} {disp}", bg=bg, fg=fg,
-                       font=("Segoe UI", 9, "bold"))
-        top.pack(anchor="w")
-        sub = tk.Label(card,
-                       text=(f"🔥 {streak}d" if streak else "tap ✓"),
+                       font=("Segoe UI", 9, "bold"), justify=tk.LEFT,
+                       anchor=tk.W, wraplength=640)
+        top.pack(anchor="w", fill=tk.X)
+        card.bind("<Configure>", lambda e, lbl=top: lbl.configure(
+            wraplength=max(1, e.width - 16)))
+        sub = tk.Label(card, text=chip_action(is_done),
                        bg=bg, fg=("#dcfce7" if is_done else FG_MUTED),
-                       font=("Segoe UI", 7))
+                       font=("Segoe UI", 9))
         sub.pack(anchor="w")
         for wdg in (card, top, sub):
             wdg.bind("<Button-1>", lambda _e, m=mid: self._toggle_lead_measure(m))
@@ -29843,7 +30027,7 @@ class BookReader:
                 return
         except tk.TclError:
             return
-        self.set_status("✅ Lead measure done — that's a win. Keep the streak alive!")
+        self.set_status("Lead measure marked done.")
 
         def _pulse(n):
             try:
@@ -30712,6 +30896,8 @@ class BookReader:
         self._dnd_active = False
         skip_set: set = set()
         state = {"id": None}
+        started = {"v": False}
+        running = {"v": False}
 
         # DND banner across the top.
         dnd_var = tk.StringVar(value="")
@@ -30769,6 +30955,8 @@ class BookReader:
                     f"{int(getattr(self, '_focus_block_minutes', 0))} min")
             elif was:
                 dnd_var.set("")
+            running["v"] = False
+            _show_focus_bar()
 
         def _tick_block():
             if self._focus_block_remaining <= 0:
@@ -30794,6 +30982,9 @@ class BookReader:
             except tk.TclError:
                 pass
             self.set_status(f"⏲ {mins}-minute focus block started — DND on.")
+            started["v"] = True
+            running["v"] = True
+            _show_focus_bar()
             _tick_block()
 
         def _load():
@@ -30805,8 +30996,6 @@ class BookReader:
                 mantra.pack_forget()
                 state["id"] = None
                 return
-            if not mantra.winfo_ismapped():
-                mantra.pack(pady=(0, 6))
             tid, txt, pri, bt = t
             state["id"] = tid
             try:
@@ -30820,6 +31009,7 @@ class BookReader:
             task_var.set(txt)
 
         def _done():
+            started["v"] = False
             if state["id"] is not None:
                 self._db_exec(
                     "UPDATE master_tasks SET status='done', updated_at=? "
@@ -30851,13 +31041,9 @@ class BookReader:
         bar.pack(fill=tk.X)
         inner = tk.Frame(bar, bg=FBG)
         inner.pack()
-        focus_block_options = (
-            ("5", 5), ("10", 10), ("15", 15), ("20", 20),
-            ("25", 25), ("30", 30), ("45", 45), ("1 hr", 60),
-            ("2 hr", 120),
-        )
+        focus_block_options = focus_minute_choices()
         focus_block_by_label = {label: mins for label, mins in focus_block_options}
-        focus_block_var = tk.StringVar(value="30")
+        focus_block_var = tk.StringVar(value=default_focus_minutes())
 
         def _start_selected_block():
             _start_block(focus_block_by_label.get(focus_block_var.get(), 30))
@@ -30867,19 +31053,34 @@ class BookReader:
                              font=("Segoe UI", 11, "bold"), bg=color, fg=_ink(color),
                              activebackground=color, relief=tk.FLAT, padx=14,
                              pady=7, cursor="hand2", borderwidth=0)
-        _fbtn("✓ Done", _done, ACCENT_GREEN).pack(side=tk.LEFT, padx=4)
         focus_menu = tk.OptionMenu(
             inner, focus_block_var, *(label for label, _mins in focus_block_options))
         _style_optionmenu(focus_menu)
         focus_menu.configure(width=7, padx=10, pady=6)
-        focus_menu.pack(side=tk.LEFT, padx=4)
-        _fbtn("▶ Start", _start_selected_block,
-              ACCENT_CYAN).pack(side=tk.LEFT, padx=4)
-        _fbtn("⏹ End block", lambda: _end_block(silent=False),
-              ACCENT_SLATE).pack(side=tk.LEFT, padx=4)
-        _fbtn("✕ Exit", _close, ACCENT_RED).pack(side=tk.LEFT, padx=4)
+        control_widgets = {
+            "minutes": focus_menu,
+            "start": _fbtn("▶ Start", _start_selected_block, ACCENT_CYAN),
+            "end_block": _fbtn("⏹ End block", lambda: _end_block(silent=False),
+                               ACCENT_SLATE),
+            "done": _fbtn("✓ Done", _done, ACCENT_GREEN),
+            "exit": _fbtn("✕ Exit", _close, ACCENT_RED),
+        }
+
+        def _show_focus_bar():
+            greeting = focus_greeting(running["v"])
+            if greeting:
+                mantra.configure(text=greeting)
+                if not mantra.winfo_ismapped():
+                    mantra.pack(pady=(0, 6))
+            else:
+                mantra.pack_forget()
+            for widget in control_widgets.values():
+                widget.pack_forget()
+            for key in focus_controls(started["v"]):
+                control_widgets[key].pack(side=tk.LEFT, padx=4)
 
         _load()
+        _show_focus_bar()
 
     # ---- 5-4-3-2-1 Momentum button (Mel Robbins / Tracy "Do it now!") --
     def launch_momentum(self) -> None:
@@ -31223,6 +31424,8 @@ class BookReader:
         tk.Label(head, text="Sort what matters into four boxes.",
                  bg=BG_PANEL, fg=FG_MUTED,
                  font=("Segoe UI", 10)).pack(side=tk.LEFT, padx=(12, 0))
+        tk.Label(head, text=PLANNING_NEXT, bg=BG_PANEL, fg=FG_TEXT,
+                 font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT, padx=(12, 0))
 
         # Controls toolbar — its own full-width row, evenly spaced so it
         # reads as one clean, flush strip.
@@ -31661,10 +31864,9 @@ class BookReader:
             )[0][0]
         except Exception:
             this_block = today_n = best = 0
-        running = "🟢" if self._matrix_pomodoro_id is not None else "⚪"
-        self._matrix_ticker_var.set(
-            f"{running} block: {this_block}   ·   today: {today_n}   "
-            f"·   🏆 best: {best}")
+        self._matrix_ticker_var.set(matrix_ticker(
+            this_block, today_n, best,
+            self._matrix_pomodoro_id is not None))
 
     def _matrix_pomodoro_summary(self, completions, new_best):
         win = tk.Toplevel(self.root)
@@ -31936,6 +32138,11 @@ class BookReader:
                  font=("Segoe UI", 11, "bold")).pack(side=tk.LEFT)
         tk.Label(header_bar, text=subtitle, bg=color, fg=hfg,
                  font=("Segoe UI", 9)).pack(side=tk.LEFT, padx=(8, 0))
+        if key == "do":
+            self._do_now_count_var = tk.StringVar(value=do_now_count_label(0))
+            tk.Label(header_bar, textvariable=self._do_now_count_var,
+                     bg=color, fg=hfg, font=("Segoe UI", 10, "bold")
+                     ).pack(side=tk.RIGHT)
 
         # Editor + its own chunky slider (compact box).
         holder = tk.Frame(cell, bg=BG_DARK)
@@ -32332,6 +32539,10 @@ class BookReader:
                 if body:
                     widget.insert("1.0", body)
                 widget.edit_modified(False)
+                if key == "do":
+                    var = getattr(self, "_do_now_count_var", None)
+                    if var is not None:
+                        var.set(do_now_count_label(count_do_items(body)))
             except tk.TclError:
                 continue
 
@@ -32344,6 +32555,11 @@ class BookReader:
             if not widget.edit_modified():
                 return
             widget.edit_modified(False)
+            if key == "do":
+                var = getattr(self, "_do_now_count_var", None)
+                if var is not None:
+                    var.set(do_now_count_label(
+                        count_do_items(widget.get("1.0", tk.END))))
         except tk.TclError:
             return
         prev = self._eisenhower_save_after_ids.get(key)

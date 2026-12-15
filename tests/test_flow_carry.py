@@ -7,7 +7,8 @@ import unittest
 
 from lyceum.flow_carry import (next_action, planner_task_title,
                                is_duplicate_task, count_do_items,
-                               session_briefing, session_needs_handoff)
+                               session_briefing, session_needs_handoff,
+                               ended_handoff_text, last_session_display)
 
 
 class SessionHandoffTest(unittest.TestCase):
@@ -151,6 +152,28 @@ class SessionBriefingTest(unittest.TestCase):
         out = session_briefing([("", 0), ("  ", 1), ("real", 0)], 0)
         self.assertIn("1 open task:", out)
         self.assertIn("▫ real", out)
+
+
+class HandoffTextTest(unittest.TestCase):
+    def test_completed_work_leads_over_older_notes(self):
+        text = ended_handoff_text({
+            "session_notes": "dashboard and make sure that it is fully tested.",
+            "tasks_completed": "Opened the first screen and wrote down what failed.",
+            "next_session_primary_task": "Check the scoreboard.",
+            "blockers": "none",
+        })
+        self.assertIn("Opened the first screen", text)
+        self.assertNotIn("dashboard and make sure", text.split("Next task:")[0])
+
+    def test_saved_handoff_stays_while_new_notes_are_typed(self):
+        saved = "Last session: older work.\nNext task: older task.\nBlocker: none"
+        shown = last_session_display({
+            "handoff_message": saved,
+            "session_notes": "brand new notes",
+            "session_primary_task": "brand new task",
+        })
+        self.assertEqual(shown, saved)
+        self.assertNotIn("brand new", shown)
 
 
 if __name__ == "__main__":

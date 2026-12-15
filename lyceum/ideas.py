@@ -20,6 +20,31 @@ def order_tasks(rows, priority_rank):
         r[0]))                             # stable by id
 
 
+_PRIORITY_WORDS = {
+    "A": "Must",
+    "B": "Should",
+    "C": "Nice",
+    "D": "Delegate",
+    "E": "Eliminate",
+}
+
+
+def priority_word(letter: str) -> str:
+    """The meaning of an ABCDE letter, shown on the row."""
+    return _PRIORITY_WORDS.get((letter or "").strip(), "")
+
+
+def schedule_button(status: str, day: str) -> str:
+    """The row control that files a task on the schedule day."""
+    if status == "scheduled" and (day or "").strip():
+        return f"Scheduled {day.strip()}"
+    return "Schedule"
+
+
+def done_button() -> str:
+    return "Done"
+
+
 def banner_counts(rows):
     """(open_a, big_open): number of open 'A'-priority tasks and open Big-Three
     tasks — drives the 'do those first' banner."""
