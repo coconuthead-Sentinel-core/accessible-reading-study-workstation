@@ -19,18 +19,25 @@ laptop.
 At this check, GitHub `main` is
 [`4a64d408`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/4a64d408771d6423f43eecfeacd27d1b7ae3adc3).
 [#56](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/pull/56)
-is open from `cursor/toolbar-voice-batch-note-182f` at
-`844a2a4729267983e61ba27f86f64a5e0b29d35e`. It wraps the purpose box,
+is open from `cursor/toolbar-voice-batch-note-182f`, now at
+`80e95e19a0a65a3dc0cda2bf26343346559ad994`. It wraps the purpose box,
 adds its mouse menu and one on each lead-measure line, and names Piper
 Amy and Ryan in the installer. The voice model files are not in Git.
 
-CI on the PR tip ran 1,341 tests on each of Python 3.11 and 3.13, with
-one failure per run: `test_wheel_navigation_color_and_goal_carry`. The
-latest CI run on `main` also failed that same test on both Python
-versions (1,331 tests per run), so the failure predates this PR. The
-owner has not decided whether to accept the PR with that known failure
-or require it to be fixed first. **Do not merge PR #56 until the owner
-decides.**
+At about 9:30 AM America/Chicago, the owner decided PR #56 must wait
+until the Start-room test matches Session setup. Commit
+[`b006bfd`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/b006bfd0a64ed9f7238ecb2c7b60955525277055)
+updates the test, and the current PR tip includes that change. GitHub
+checks on the current tip are in progress. The previous PR tip failed
+`test_wheel_navigation_color_and_goal_carry` on both Python 3.11 and
+3.13; `main` also had that failure before the PR update. PR #56 remains
+open and must not be merged yet. **After GitHub reports PR #56 green,
+wait for the owner to ask for the merge.**
+
+After that merge, pull the live install, run `scripts/install_tts.ps1`,
+restart, and check the purpose box, lead-measure mouse menu, and voice
+menu. These are post-merge owner-requested verification steps, not yet
+performed.
 
 Preserve `antigravity/reader-sash-lifecycle` at
 `9110a1afd5a866972199bdedfbfa34d3663f60ba` and
