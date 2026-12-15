@@ -151,6 +151,15 @@ button stay where they are.
 An empty line retires that measure. The next batch does not treat a
 cleared box as a blank form that is safe to save.
 
+About 4:45 AM America/Chicago the owner saved three lines. The status
+said **Scoreboard updated.** Line 1 was the walk sentence. Lines 2
+and 3 were the same sentence, the gear-and-score check. The third
+sentence, about filing the failure and leaving the room unchanged,
+was not in line 3. The chips read “Walk one dashboard …”, “Check the
+gear, the…”, and “Check the gear, the…”. The score still said
+**0/3 — win the day**. The gear was still only a gear. The tip still
+ended at “Librar.” Save stored the lines. The strip still cuts them.
+
 **Pass.** Right-click on each lead-measure line opens Cut, Copy,
 Paste, Select all, and Clear. Select all, then Clear, empties that
 line. Control-C, Control-V, and Backspace still work. The room’s
