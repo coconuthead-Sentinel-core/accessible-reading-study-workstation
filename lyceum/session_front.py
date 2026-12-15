@@ -14,6 +14,31 @@ from __future__ import annotations
 PLANNING_NEXT = "Planning is next. Open Ideas."
 
 
+def opening_task(primary: str) -> str:
+    """The one sentence a person can point to as today's task."""
+    text = (primary or "").strip()
+    if text:
+        return text
+    return "Name one task for this sitting."
+
+
+def leftover_line(open_tasks: int, do_lines: int) -> str:
+    """The two old counts, named as leftover. Empty when both are zero."""
+    if open_tasks <= 0 and do_lines <= 0:
+        return ""
+    task_word = "task" if open_tasks == 1 else "tasks"
+    line_word = "line" if do_lines == 1 else "lines"
+    return (f"Leftover, not today's task: {open_tasks} open planner "
+            f"{task_word}, {do_lines} Do Now {line_word}.")
+
+
+def do_now_count_label(line_count: int) -> str:
+    """The number beside the Do Now lines. It counts those lines."""
+    n = max(0, int(line_count))
+    word = "line" if n == 1 else "lines"
+    return f"{n} {word}"
+
+
 def treasury_is_peer(ideas_opened: bool) -> bool:
     """Treasury is a peer button only after Ideas has been opened."""
     return bool(ideas_opened)

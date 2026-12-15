@@ -42,14 +42,16 @@ from lyceum.dictation_guard import dedup_punctuation
 from lyceum.platform_dpi import enable_high_dpi_awareness
 from lyceum.handoff_view import fill_readonly
 from lyceum.flow_carry import (session_needs_handoff, ended_handoff_text,
-                               is_duplicate_task, last_session_display)
+                               count_do_items, is_duplicate_task,
+                               last_session_display)
 from lyceum.focus_arrival import (default_focus_minutes, focus_controls,
                                   focus_greeting, focus_minute_choices)
 from lyceum.archive_counts import (ARCHIVE_BUTTON, archive_status,
                                    open_planner_ids, split_do_now)
 from lyceum.plan_tomorrow import advance_schedule_day, empty_day_sentence
-from lyceum.session_front import (PLANNING_NEXT, front_do_now, matrix_ticker,
-                                  treasury_is_peer)
+from lyceum.session_front import (PLANNING_NEXT, do_now_count_label,
+                                  front_do_now, leftover_line, matrix_ticker,
+                                  opening_task, treasury_is_peer)
 from lyceum.ten_goals_view import (GOALS_INSTRUCTION, filled_line_count,
                                    goals_heading, reference_text)
 from lyceum.treasury_board import (DOORS, WHY_CAPTION, board_line,
@@ -11686,10 +11688,8 @@ class BookReader:
                          font=("Segoe UI", 11, "bold"), wraplength=w - 250,
                          justify=tk.LEFT, anchor=tk.W).pack(side=tk.LEFT, padx=(6, 0),
                                                             fill=tk.X, expand=True)
-                streak = self._lead_measure_streak(mid)
-                if streak:
-                    tk.Label(row, text=f"🔥 {streak}d", bg=rb, fg=ACCENT_AMBER,
-                             font=("Segoe UI", 9, "bold")).pack(side=tk.RIGHT)
+                # A finished-day count stays in the record. The row does not
+                # show a streak to protect.
             if not measures:
                 tk.Label(lead_rows, text="No lead measures yet — ⚙ Edit leads to "
                          "add the daily activities you control.", bg="#052e1a",
@@ -15248,15 +15248,21 @@ class BookReader:
         if not inline:
             setup_canvas, body = self._session_scroll_form(form_area)
 
-        # Show today's planner tasks and Do Now count when setup opens.
+        # Today's task is the one sentence. The old counts are leftover.
         _brief_var = tk.StringVar()
+        _left_var = tk.StringVar()
+        _task_source = {"text": ""}
+        tk.Label(body, text="Today's task", bg=BG_DARK, fg=FG_MUTED,
+                 font=("Segoe UI", 10, "bold")).pack(anchor="w")
         tk.Label(body, textvariable=_brief_var, bg=BG_PANEL, fg=FG_TEXT,
-                 font=("Segoe UI", 10), justify=tk.LEFT, anchor="w",
+                 font=("Segoe UI", 12), justify=tk.LEFT, anchor="w",
                  padx=12, pady=8, wraplength=620
-                 ).pack(fill=tk.X, pady=(0, 8))
+                 ).pack(fill=tk.X, pady=(0, 4))
+        tk.Label(body, textvariable=_left_var, bg=BG_DARK, fg=FG_MUTED,
+                 font=("Segoe UI", 10), justify=tk.LEFT, anchor="w",
+                 wraplength=620).pack(fill=tk.X, pady=(0, 8))
 
         def _refresh_briefing():
-            from lyceum.flow_carry import session_briefing, count_do_items
             today = date.today().strftime("%Y-%m-%d")
             try:
                 tasks = self._db_query(
@@ -15270,7 +15276,14 @@ class BookReader:
                 do_n = count_do_items(rows[0][0] if rows else "")
             except Exception:
                 do_n = 0
-            _brief_var.set(session_briefing(tasks, do_n))
+            open_n = sum(1 for _title, done in tasks if not done)
+            task = _task_source["text"]
+            if not task:
+                saved = self._load_handoff_state() or {}
+                task = (saved.get("session_primary_task")
+                        or saved.get("next_session_primary_task") or "")
+            _brief_var.set(opening_task(task))
+            _left_var.set(leftover_line(open_n, do_n))
         ss_hooks["briefing"] = _refresh_briefing
         _refresh_briefing()
 
@@ -15395,10 +15408,6 @@ class BookReader:
         tk.Label(pt_head, text="One primary task for this session",
                  bg=BG_DARK, fg=FG_TEXT, font=("Segoe UI", 11, "bold")
                  ).pack(side=tk.LEFT)
-        tk.Label(fields,
-                 text="(The Sentinel spec is strict — pick ONE focus.)",
-                 bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9, "italic")
-                 ).pack(anchor=tk.W)
         primary_task_var = tk.StringVar()
         if state and state.get("next_session_primary_task"):
             primary_task_var.set(state["next_session_primary_task"])
@@ -15475,7 +15484,12 @@ class BookReader:
                 pass
             _schedule_save()
         notes_text.bind("<<Modified>>", _notes_modified, add="+")
+        def _sync_opening_task(*_):
+            _task_source["text"] = primary_task_var.get()
+            _brief_var.set(opening_task(_task_source["text"]))
         primary_task_var.trace_add("write", _schedule_save)
+        primary_task_var.trace_add("write", _sync_opening_task)
+        _sync_opening_task()
 
         # Keep the action row visible while the form grows or scrolls.
         btn_row = tk.Frame(start_body, bg=BG_DARK)
@@ -29913,22 +29927,6 @@ class BookReader:
             except Exception:
                 pass
 
-    def _lead_measure_streak(self, mid: int) -> int:
-        """Consecutive days (ending today) this measure was checked off."""
-        try:
-            rows = self._db_query(
-                "SELECT day FROM lead_measure_marks WHERE measure_id=? AND done=1",
-                (mid,))
-        except Exception:
-            return 0
-        days = {r[0] for r in rows}
-        streak = 0
-        d = date.today()
-        while d.strftime("%Y-%m-%d") in days:
-            streak += 1
-            d -= timedelta(days=1)
-        return streak
-
     def _refresh_scoreboard(self) -> None:
         frame = getattr(self, "_scoreboard_cards_frame", None)
         if frame is None:
@@ -32140,6 +32138,11 @@ class BookReader:
                  font=("Segoe UI", 11, "bold")).pack(side=tk.LEFT)
         tk.Label(header_bar, text=subtitle, bg=color, fg=hfg,
                  font=("Segoe UI", 9)).pack(side=tk.LEFT, padx=(8, 0))
+        if key == "do":
+            self._do_now_count_var = tk.StringVar(value=do_now_count_label(0))
+            tk.Label(header_bar, textvariable=self._do_now_count_var,
+                     bg=color, fg=hfg, font=("Segoe UI", 10, "bold")
+                     ).pack(side=tk.RIGHT)
 
         # Editor + its own chunky slider (compact box).
         holder = tk.Frame(cell, bg=BG_DARK)
@@ -32536,6 +32539,10 @@ class BookReader:
                 if body:
                     widget.insert("1.0", body)
                 widget.edit_modified(False)
+                if key == "do":
+                    var = getattr(self, "_do_now_count_var", None)
+                    if var is not None:
+                        var.set(do_now_count_label(count_do_items(body)))
             except tk.TclError:
                 continue
 
@@ -32548,6 +32555,11 @@ class BookReader:
             if not widget.edit_modified():
                 return
             widget.edit_modified(False)
+            if key == "do":
+                var = getattr(self, "_do_now_count_var", None)
+                if var is not None:
+                    var.set(do_now_count_label(
+                        count_do_items(widget.get("1.0", tk.END))))
         except tk.TclError:
             return
         prev = self._eisenhower_save_after_ids.get(key)

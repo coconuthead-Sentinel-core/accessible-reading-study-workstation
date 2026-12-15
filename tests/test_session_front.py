@@ -2,7 +2,8 @@
 import unittest
 
 from lyceum.session_front import (
-    PLANNING_NEXT, front_do_now, matrix_ticker, treasury_is_peer,
+    PLANNING_NEXT, do_now_count_label, front_do_now, leftover_line,
+    matrix_ticker, opening_task, treasury_is_peer,
 )
 
 
@@ -37,5 +38,12 @@ class SessionFrontTest(unittest.TestCase):
         self.assertIn("Not running", line)
         self.assertIn("Planning is next", PLANNING_NEXT)
         self.assertIn("Ideas", PLANNING_NEXT)
+        self.assertEqual(opening_task("Show the march count"),
+                         "Show the march count")
+        self.assertEqual(opening_task("  "), "Name one task for this sitting.")
+        self.assertIn("not today's task", leftover_line(0, 16))
+        self.assertEqual(leftover_line(0, 0), "")
+        self.assertEqual(do_now_count_label(16), "16 lines")
+        self.assertEqual(do_now_count_label(1), "1 line")
         self.assertFalse(treasury_is_peer(False))
         self.assertTrue(treasury_is_peer(True))
