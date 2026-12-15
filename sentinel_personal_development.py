@@ -44,6 +44,10 @@ from lyceum.handoff_view import fill_readonly
 from lyceum.flow_carry import session_needs_handoff
 from lyceum.focus_arrival import (default_focus_minutes, focus_controls,
                                   focus_greeting, focus_minute_choices)
+from lyceum.first_screen import (chip_action, chip_text, measures_button,
+                                 purpose_heading, purpose_placeholder,
+                                 purpose_prompt, purpose_saved_status,
+                                 score_line)
 from lyceum.select_all import select_all
 from lyceum import room_signs
 from lyceum.pomo_clock import deadline_for, remaining_seconds
@@ -876,7 +880,7 @@ class BookReader:
         # game's opening challenge. (Concept remains Hill's Definite
         # Chief Aim / Tracy's Major Definite Purpose; the UI wears the
         # Sentinel voice.)
-        tk.Label(mdp_left, text="🛡 STATE YOUR PURPOSE — NAME YOUR GOAL",
+        tk.Label(mdp_left, text=purpose_heading(),
                  bg=MDP_BG, fg="#a5b4fc", font=("Segoe UI", 8, "bold")).pack(anchor="w")
         self._mdp_var = tk.StringVar()
         self._mdp_label = tk.Label(
@@ -1149,9 +1153,11 @@ class BookReader:
                   "to save just that part to your 📚 Library. (Nothing gets lost — saved files appear in the Library.)  "
                   "Use the scrollbar on the right (or PgUp/PgDn) to pan the dashboard if your screen is short."),
             anchor=tk.W, font=("Segoe UI", 10), padx=12, pady=6,
-            bg=BG_DARK, fg=FG_MUTED,
+            bg=BG_DARK, fg=FG_MUTED, justify=tk.LEFT, wraplength=640,
         )
         hint.pack(fill=tk.X)
+        hint.bind("<Configure>", lambda e: hint.configure(
+            wraplength=max(1, e.width - 24)))
 
         # ---- State -----------------------------------------------------
         self.current_file: str | None = None
@@ -10206,9 +10212,7 @@ class BookReader:
         if not hasattr(self, "_mdp_var"):
             return
         txt = self._mdp_get()
-        display = (txt if txt else
-                   "⚔ Halt! State your purpose. Name your goal — "
-                   "then enter.")
+        display = txt if txt else purpose_placeholder()
         self._mdp_var.set(display)
         self._mdp_label.configure(fg="#fef9c3" if txt else "#a5b4fc")
         self._refresh_dash_scroll()
@@ -10218,10 +10222,8 @@ class BookReader:
         Hill's Definite Chief Aim / Tracy's Major Definite Purpose)."""
         cur = self._mdp_get()
         val = self._ask_text(
-            "🛡 The Sentinel challenges you",
-            "State your purpose. Name your goal — the ONE aim that "
-            "organizes everything. Make it specific and dated, e.g. "
-            "“Earn my Computer Science Degree by 2028.” Then enter.", cur)
+            "State your purpose",
+            purpose_prompt(), cur)
         if val is None:
             return
         st = self._load_handoff_state() or {}
@@ -10231,7 +10233,7 @@ class BookReader:
             return
         self._mdp_refresh()
         if val.strip():
-            self.set_status("⭐ North Star set. Let it pull every day forward.")
+            self.set_status(purpose_saved_status())
 
     # ---- V2MOM "Why" engine (Sinek / Robbins goal intake) -------------
     @staticmethod
@@ -11706,12 +11708,8 @@ class BookReader:
             d = len(done & {m[0] for m in measures}); t = len(measures)
             if t == 0:
                 win_var.set("")
-            elif d == t:
-                win_var.set(f"🏆 WINNING {d}/{t}")
-            elif d > 0:
-                win_var.set(f"▲ {d}/{t}")
             else:
-                win_var.set(f"○ {d}/{t}")
+                win_var.set(score_line(d, t))
 
         def _upd(lid):
             # GATE-25 M1: ask for a measurement with the right widget and
@@ -13083,9 +13081,9 @@ class BookReader:
             st = self._load_handoff_state() or {}
             if st.get("vision_last_watched", "") == date.today().isoformat():
                 return
-            self.set_status("🌤 Watch your Vision Board before your shift — see "
-                            "the life you're building, vividly.")
-            self._flash_vision_button()
+            # B2 / B11: the first screen does not send the person to
+            # Vision before the one purpose is the task. The door stays.
+            return
         except Exception:
             pass
 
@@ -29678,7 +29676,9 @@ class BookReader:
 
         bar = tk.Frame(parent, bg=BG_DARK, padx=12, pady=4)
         bar.pack(fill=tk.X)
-        left = tk.Frame(bar, bg=BG_DARK)
+        header = tk.Frame(bar, bg=BG_DARK)
+        header.pack(fill=tk.X)
+        left = tk.Frame(header, bg=BG_DARK)
         left.pack(side=tk.LEFT)
         tk.Label(left, text="🏆 Scoreboard", bg=BG_DARK, fg=FG_TEXT,
                  font=("Segoe UI", 11, "bold")).pack(side=tk.LEFT)
@@ -29686,14 +29686,13 @@ class BookReader:
             left, textvariable=self._scoreboard_summary_var, bg=BG_DARK,
             fg=FG_MUTED, font=("Segoe UI", 11, "bold"))
         self._scoreboard_summary_lbl.pack(side=tk.LEFT, padx=(10, 0))
-        tk.Button(bar, text="⚙", command=self._open_scoreboard_editor,
+        tk.Button(header, text=measures_button(), command=self._open_scoreboard_editor,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
                   activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                   relief=tk.FLAT, padx=8, pady=2, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
         self._scoreboard_cards_frame = tk.Frame(bar, bg=BG_DARK)
-        self._scoreboard_cards_frame.pack(side=tk.LEFT, fill=tk.X, expand=True,
-                                          padx=(16, 0))
+        self._scoreboard_cards_frame.pack(fill=tk.X, pady=(4, 0))
         self._seed_default_lead_measures()
         self._refresh_scoreboard()
 
@@ -29759,50 +29758,38 @@ class BookReader:
         except Exception:
             done_ids = set()
         done = 0
-        for mid, text in measures:
+        ordered = [row for row in measures if row[0] not in done_ids]
+        ordered.extend(row for row in measures if row[0] in done_ids)
+        for mid, text in ordered:
             is_done = mid in done_ids
             if is_done:
                 done += 1
-            card = self._scoreboard_card(frame, mid, text, is_done,
-                                         self._lead_measure_streak(mid))
+            card = self._scoreboard_card(frame, mid, text, is_done)
             self._scoreboard_card_by_id[mid] = card
         total = len(measures)
         lbl = getattr(self, "_scoreboard_summary_lbl", None)
-        if total == 0:
-            self._scoreboard_summary_var.set("Add lead measures →")
-            if lbl is not None:
-                lbl.configure(fg=FG_MUTED)
-        elif done == total:
-            self._scoreboard_summary_var.set(f"🏆 WINNING  {done}/{total}")
-            if lbl is not None:
-                lbl.configure(fg="#22c55e")
-        elif done > 0:
-            self._scoreboard_summary_var.set(f"▲ {done}/{total} — keep going")
-            if lbl is not None:
-                lbl.configure(fg=ACCENT_AMBER)
-        else:
-            self._scoreboard_summary_var.set(f"○ {done}/{total} — win the day")
-            if lbl is not None:
-                lbl.configure(fg=FG_MUTED)
+        self._scoreboard_summary_var.set(score_line(done, total))
+        if lbl is not None:
+            lbl.configure(fg="#22c55e" if total and done == total else FG_MUTED)
 
-    def _scoreboard_card(self, frame, mid, text, is_done, streak):
+    def _scoreboard_card(self, frame, mid, text, is_done):
         bg = ACCENT_GREEN if is_done else BG_INPUT
         fg = "white" if is_done else FG_TEXT
-        # Keep each card compact so all 2-3 fit the strip without clipping:
-        # tighter padding, smaller font, and truncate long measure text.
-        disp = text if len(text) <= 20 else text[:19] + "…"
+        disp = chip_text(text)
         card = tk.Frame(frame, bg=bg, padx=6, pady=2, cursor="hand2",
                         highlightthickness=1,
                         highlightbackground="#22c55e" if is_done else "#334155")
-        card.pack(side=tk.LEFT, padx=3)
+        card.pack(fill=tk.X, pady=2)
         mark = "✓" if is_done else "○"
         top = tk.Label(card, text=f"{mark} {disp}", bg=bg, fg=fg,
-                       font=("Segoe UI", 9, "bold"))
-        top.pack(anchor="w")
-        sub = tk.Label(card,
-                       text=(f"🔥 {streak}d" if streak else "tap ✓"),
+                       font=("Segoe UI", 9, "bold"), justify=tk.LEFT,
+                       anchor=tk.W, wraplength=640)
+        top.pack(anchor="w", fill=tk.X)
+        card.bind("<Configure>", lambda e, lbl=top: lbl.configure(
+            wraplength=max(1, e.width - 16)))
+        sub = tk.Label(card, text=chip_action(is_done),
                        bg=bg, fg=("#dcfce7" if is_done else FG_MUTED),
-                       font=("Segoe UI", 7))
+                       font=("Segoe UI", 9))
         sub.pack(anchor="w")
         for wdg in (card, top, sub):
             wdg.bind("<Button-1>", lambda _e, m=mid: self._toggle_lead_measure(m))
@@ -29845,7 +29832,7 @@ class BookReader:
                 return
         except tk.TclError:
             return
-        self.set_status("✅ Lead measure done — that's a win. Keep the streak alive!")
+        self.set_status("Lead measure marked done.")
 
         def _pulse(n):
             try:
