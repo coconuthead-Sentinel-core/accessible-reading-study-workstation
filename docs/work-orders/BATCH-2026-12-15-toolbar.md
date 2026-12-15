@@ -191,3 +191,20 @@ session is built from the notes first, and editing the notes refreshes
 that box. The merged copy waits until End session and leads with the
 finished-work sentence. The hospice packet is the previous practice.
 This sitting’s notes replace it. The primary task is not cleared.
+
+## Session setup — checked at 5:00 AM
+
+The owner cleared **Session notes**, then pasted this sitting’s
+record. Right-click, copy, paste, and clear work in this section.
+The notes wrap. **One primary task** stayed the pull sentence. After
+the clear, **Last session** showed the finished-work handoff: the
+first-screen batch is closed on GitHub, main is 4a64d40, and the
+blocker is None. After the paste, **Last session** changed to the new
+notes, and the next-task line and Blocker: None stayed under them.
+
+That rewrite is B22. It is already on the first-screen batch. This
+section does not add a mouse-menu item. The same screen still shows
+“Today’s march — 0 open tasks” and “Do Now holds 18 items,” then
+“The Sentinel walks with you — Begin when ready.” Those three lines
+are the older briefing. The one-task line from the merged copy is
+not on this screen, so the pull to 4a64d40 is still open.
