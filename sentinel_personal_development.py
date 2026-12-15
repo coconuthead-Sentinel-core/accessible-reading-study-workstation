@@ -44,6 +44,7 @@ from lyceum.handoff_view import fill_readonly
 from lyceum.flow_carry import session_needs_handoff
 from lyceum.focus_arrival import (default_focus_minutes, focus_controls,
                                   focus_greeting, focus_minute_choices)
+from lyceum.plan_tomorrow import advance_schedule_day, empty_day_sentence
 from lyceum.first_screen import (chip_action, chip_text, measures_button,
                                  purpose_heading, purpose_placeholder,
                                  purpose_prompt, purpose_saved_status,
@@ -29288,11 +29289,16 @@ class BookReader:
                  ).pack(side=tk.LEFT, padx=(6, 8))
 
         def _plan_tomorrow():
-            tmr = date.today() + timedelta(days=1)
-            day_var.set(tmr.strftime("%Y-%m-%d"))
-            banner.set("🌙 Planning tomorrow — hit 📅 on the tasks for "
-                       f"{tmr.strftime('%a %b %d')}. A minute planning saves ten.")
-            self.set_status("🌙 Plan-tomorrow mode — 📅 schedules onto tomorrow.")
+            new_iso, message = advance_schedule_day(day_var.get(), date.today())
+            try:
+                filed = self._db_query(
+                    "SELECT COUNT(*) FROM master_tasks "
+                    "WHERE scheduled_day=? AND status!='done'", (new_iso,))[0][0]
+            except Exception:
+                filed = 0
+            day_var.set(new_iso)
+            banner.set(message + empty_day_sentence(filed))
+            self.set_status(message)
         tk.Button(ctl, text="🌙 Plan tomorrow", command=_plan_tomorrow,
                   font=("Segoe UI", 9, "bold"), bg=ACCENT_PURPLE, fg=_ink(ACCENT_PURPLE),
                   activebackground=ACCENT_PURPLE, relief=tk.FLAT, padx=8, pady=2,
@@ -29302,10 +29308,16 @@ class BookReader:
                   activebackground=ACCENT_CYAN, relief=tk.FLAT, padx=8, pady=2,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(0, 14))
         tk.Label(ctl, text="A·must  B·should  C·nice  D·delegate  E·eliminate",
-                 bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 8)).pack(side=tk.LEFT)
+                 bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 10)).pack(side=tk.LEFT)
         banner = tk.StringVar(value="")
-        tk.Label(ctl, textvariable=banner, bg=BG_DARK, fg="#f87171",
-                 font=("Segoe UI", 9, "bold")).pack(side=tk.RIGHT)
+        banner_row = tk.Frame(win, bg=BG_DARK, padx=12)
+        banner_row.pack(fill=tk.X, pady=(4, 0))
+        banner_lbl = tk.Label(banner_row, textvariable=banner, bg=BG_DARK,
+                              fg="#f87171", font=("Segoe UI", 10, "bold"),
+                              justify=tk.LEFT, anchor=tk.W, wraplength=640)
+        banner_lbl.pack(anchor="w", fill=tk.X)
+        banner_lbl.bind("<Configure>", lambda e: banner_lbl.configure(
+            wraplength=max(1, e.width)))
 
         # ---- scrollable task list ----
         outer = tk.Frame(win, bg=BG_DARK, padx=12, pady=8)
