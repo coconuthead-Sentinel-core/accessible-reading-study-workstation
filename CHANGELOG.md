@@ -15,6 +15,7 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   and verification references.
 
 ### Fixed
+- **The Start-room gate follows today's task.** `test_wheel_navigation_color_and_goal_carry` looks inside the session-start builder for calls to `opening_task`, `leftover_line`, and `count_do_items`. It no longer looks for a local import of `session_briefing`. The panel itself is unchanged. `session_briefing` stays covered by `tests/test_flow_carry.py`.
 - **The purpose box wraps, and the mouse menu is on that box and on each lead measure.** Right-click offers Cut, Copy, Paste, Select all, and Clear. The purpose sentence stays inside the box. An empty lead line still retires that measure when Save is pressed. The installer asks for Piper Amy and Piper Ryan. The voice files are not in git. The live install gets them when `scripts/install_tts.ps1` is run there.
 - **Leftover march and Do Now lines can be archived.** **Archive leftover work** copies the open Do Now lines and today’s open planner tasks onto an archive record, then both counts are read again. The rows stay. Checked lines stay in Do Now.
 - **Begin Session puts the saved task first.** That sentence is the first Do Now line, and a repeated open line appears once. This sitting’s notes stay in their own box. The matrix says planning is next. The header counts say finished this block, finished today, and most finished in one day.

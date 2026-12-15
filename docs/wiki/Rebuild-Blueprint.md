@@ -371,6 +371,13 @@ IN a separate Session Start window, put the task and notes before the handoff
     and scroll the form above the fixed timer and action row
 WHEN Session setup is selected
     SHOW the existing form and keep the timer state
+    SHOW Today's task from opening_task of the saved primary task
+    SHOW the leftover line from leftover_line of the open planner
+        tasks and count_do_items of the Do Now body
+    An empty task says "Name one task for this sitting."
+    Both leftover counts at zero leave that line empty
+    session_briefing stays in the kernel. This panel does not call it.
+    The wheel gate looks for those three calls inside the builder
 WHEN Begin Session is pressed
     WRITE the new start, task, and notes using atomic file replacement
     IF saved, show End session, open Do Now, and start the chosen duration

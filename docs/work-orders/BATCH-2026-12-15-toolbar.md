@@ -229,3 +229,21 @@ the next room.
    sentence stays inside the box. The installer writes
    en_US-amy-medium and en_US-ryan-medium. Ryan is the male file
    already named in the 2026-12-04 note.
+
+## The red test — decided at 9:30 AM
+
+About 9:30 AM America/Chicago the owner said pull request 56 waits
+until `test_wheel_navigation_color_and_goal_carry` is updated. The
+GitHub record in pull request 57 still says that decision was open,
+because that note was filed from the 8:25 AM scope decision.
+
+1. Intent. Point the Start-room gate at the opening task and leftover
+   line the first-screen batch already shows.
+2. Sentinel fact. Session setup leads with today's one primary task
+   and the leftover count.
+3. Not built. No change to the session panel, no merge of pull
+   request 56, and no new briefing paragraph.
+4. Behavior. The test looks inside the session-start builder for
+   calls to opening_task, leftover_line, and count_do_items. It stops
+   requiring a local import of session_briefing. The wheel color and
+   goal-carry checks stay as they are.
