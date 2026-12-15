@@ -1040,15 +1040,19 @@ control showed **Windows: Microsoft David Desktop**. The owner again
 did not think the reading voices were named Piper, and he confirmed
 the microphone still works. The correction above stands: Piper reads,
 Whisper is the microphone. The two model names are still unrecorded.
-The installer still defaults to `en_US-amy-medium` alone. Filed as
+The installer used to default to `en_US-amy-medium` alone. Filed as
 [Batch 2026-12-15](work-orders/BATCH-2026-12-15-toolbar.md), item B27.
+The owner authorized the repair the same morning. The voice list now
+lives in `lyceum/tts_voices.py`. With no `-Voice` argument the script
+fetches Amy and Ryan, and each file's URL is built from its own id.
+This session did not download the models. They land when the script
+is run on the live install.
 The owner then opened the voice menu. It shows **⚠ Neural voices not
 installed**. The code half of this gate is still doing its job. The
-voice files are still absent. The same morning he asked that the next
-batch install both a female voice and a male voice. Amy remains the
-female voice the installer already names. The male model file is
-still unnamed. Ryan remains the example from this note, not a new
-choice.
+voice files are still absent until the script runs on the live
+install. The same morning he asked for both a female voice and a
+male voice. Amy remains the female file. Ryan is the male file this
+note already named, and the installer now fetches that pair.
 
 **Two blind gates were found and fixed in this block.** One asserted the
 warning entry's *name* appeared in the file — it still appears in

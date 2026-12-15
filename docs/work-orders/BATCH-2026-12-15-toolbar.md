@@ -1,8 +1,10 @@
 # Batch 2026-12-15 — floating toolbar, found by using the app
 
-**Status.** Identification only. The owner has not authorized code.
-This file is the next batch after the first-screen walk. Do not start
-from this file alone.
+**Status.** The owner authorized the code on 2026-12-15, about
+5:05 AM America/Chicago. B28, B29, and B30 are coded. B27's installer
+now names Amy and Ryan. The voice files are still fetched on the live
+install, not from this session. B22 was already on main and was not
+recoded.
 
 **Walk.** 2026-12-15, about 4:14 AM America/Chicago. The handoff from
 the first session was already saved. The owner started with the docked
@@ -208,3 +210,22 @@ section does not add a mouse-menu item. The same screen still shows
 “The Sentinel walks with you — Begin when ready.” Those three lines
 are the older briefing. The one-task line from the merged copy is
 not on this screen, so the pull to 4a64d40 is still open.
+
+## Authorized the same morning
+
+The owner asked for the defects from this walk to be coded before
+the next room.
+
+1. Intent. The purpose box wraps and takes a mouse menu, each lead
+   line takes that menu, and the installer fetches one female Piper
+   voice and one male Piper voice.
+2. Sentinel fact. The purpose and the three lead measures are the
+   owner's sentences, and the toolbar is what reads them back.
+3. Not built. No new room, no new scoreboard, no voice the paperwork
+   does not name, and no download onto the live install from this
+   session. Last session was not recoded. That fix is already on main.
+4. Behavior. Right-click on the purpose box and on each lead line
+   offers Cut, Copy, Paste, Select all, and Clear. The purpose
+   sentence stays inside the box. The installer writes
+   en_US-amy-medium and en_US-ryan-medium. Ryan is the male file
+   already named in the 2026-12-04 note.

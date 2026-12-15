@@ -355,6 +355,15 @@ existing session and snapshot records.
 ```text
 OPEN Session setup with the handoff and session fields
 SHOW the purpose text at rest with Edit beside it
+WHEN Edit is pressed
+    OPEN a box that wraps the sentence
+    OFFER Cut, Copy, Paste, Select all, and Clear on right-click
+    ON OK, save the sentence and say Purpose saved
+WHEN Daily lead measures is open
+    OFFER that same mouse menu on each line
+    An empty line still retires that measure on Save
+THE toolbar reads with Piper Amy and Piper Ryan when those files are installed
+    The installer fetches both. The files are not stored in git
 MARK the selected embedded page
 SHOW End session when the saved start has no matching finish
     A legacy finish older than the start belongs to the previous session
