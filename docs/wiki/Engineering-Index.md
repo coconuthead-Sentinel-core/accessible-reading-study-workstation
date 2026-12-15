@@ -3,6 +3,7 @@
 Start here when designing a change, checking a fix, or seeing a symptom again.
 The owner's standing check-in rule is the [Sentinel game rule](Sentinel-Game-Rule.md).
 The first-screen walk of 2026-12-11 is [Batch 2026-12-11](../work-orders/BATCH-2026-12-11-first-screen.md). Identification only. Code waits for the owner.
+The toolbar walk of 2026-12-15 is [Batch 2026-12-15](../work-orders/BATCH-2026-12-15-toolbar.md). Its first item is the missing Piper voices, a recurrence of GATE-04. Identification only. Code waits for the owner.
 The [Sentinel Change Record skill](../../.claude/skills/sentinel-change-record/SKILL.md)
 describes how to update the records. The [repository workflow](Development-Workflow.md#1-the-four-stations-and-the-golden-rule)
 identifies all four stations.
