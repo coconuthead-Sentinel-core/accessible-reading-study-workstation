@@ -41,7 +41,8 @@ from lyceum.dictation_commands import apply_dictation_commands
 from lyceum.dictation_guard import dedup_punctuation
 from lyceum.platform_dpi import enable_high_dpi_awareness
 from lyceum.handoff_view import fill_readonly
-from lyceum.flow_carry import session_needs_handoff
+from lyceum.flow_carry import (session_needs_handoff, ended_handoff_text,
+                               last_session_display)
 from lyceum.focus_arrival import (default_focus_minutes, focus_controls,
                                   focus_greeting, focus_minute_choices)
 from lyceum.plan_tomorrow import advance_schedule_day, empty_day_sentence
@@ -4376,16 +4377,8 @@ class BookReader:
 
     @staticmethod
     def _format_handoff_message(data: dict) -> str:
-        """Render the spec's one-liner handoff format:
-        'Last session: X. Next task: Y. Blocker: Z.'"""
-        # Prefer the free-form session notes the user recorded; fall back to
-        # the Session-End wizard's "tasks completed" if notes are empty.
-        last = (data.get("session_notes") or data.get("tasks_completed")
-                or "").strip() or "(no notes)"
-        nxt  = (data.get("next_session_primary_task")
-                or data.get("session_primary_task") or "").strip() or "(none specified)"
-        blk  = (data.get("blockers") or "").strip() or "no"
-        return f"Last session: {last}\nNext task: {nxt}\nBlocker: {blk}"
+        """The record written when a session ends. Finished work leads."""
+        return ended_handoff_text(data)
 
     def _maybe_auto_start_wizard(self) -> None:
         """No-op now. The Session Start panel is embedded at the bottom of the
@@ -15082,6 +15075,11 @@ class BookReader:
                     ss_hooks["briefing"]()
                 except Exception:
                     pass
+            if key == "start" and ss_hooks.get("summary"):
+                try:
+                    ss_hooks["summary"]()
+                except Exception:
+                    pass
 
         def _show_goals():
             if ss_frames["goals"].winfo_manager() == "pack":
@@ -15217,7 +15215,7 @@ class BookReader:
         summary_box.configure(yscrollcommand=summary_scroll.set)
         summary_scroll.pack(side=tk.RIGHT, fill=tk.Y)
         summary_box.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        fill_readonly(summary_box, self._format_handoff_message(state or {}))
+        fill_readonly(summary_box, last_session_display(state or {}))
         self._attach_clipboard_menu(summary_box, track_for_mic=False)
         # Enroll in the 🔊 Read aim registry (owner QA bug 7, 2026-07-21:
         # Read spoke the notes box but not this one — the bug-5 rebuild
@@ -15229,10 +15227,12 @@ class BookReader:
 
         def _refresh_summary():
             try:
-                fill_readonly(summary_box, self._format_handoff_message(
+                fill_readonly(summary_box, last_session_display(
                     self._load_handoff_state() or {}))
             except tk.TclError:
                 pass
+        self._refresh_last_session = _refresh_summary
+        ss_hooks["summary"] = _refresh_summary
 
         # (Per-field 🎤 dictation buttons removed with the mic feature.)
         self._session_start_mic_btns = []
@@ -15297,10 +15297,8 @@ class BookReader:
         except tk.TclError:
             pass
 
-        # Auto-save BOTH the primary task and the session notes as you record
-        # them (debounced ~0.8s) and refresh the "Last session" box live — so
-        # whatever you put in EITHER field shows up there and is waiting for
-        # you at the next session start.
+        # Auto-save the primary task and the session notes (debounced).
+        # Last session stays the previous handoff until End session saves.
         _save_after = {"id": None}
 
         def _save_session_fields():
@@ -15309,7 +15307,6 @@ class BookReader:
             cur["session_primary_task"] = primary_task_var.get().strip()
             cur["session_notes"] = notes_text.get("1.0", tk.END).strip()
             self._save_handoff_state(cur)
-            _refresh_summary()
 
         def _schedule_save(*_):
             if _save_after["id"] is not None:
@@ -15357,8 +15354,7 @@ class BookReader:
                                      parent=parent.winfo_toplevel())
                 return
             self._refresh_session_end_button(cur)
-            _refresh_summary()
-            
+
             task = primary or "(none)"
             self.set_status(f"🎯 Session started — {task}")
             
@@ -15548,6 +15544,9 @@ class BookReader:
                                      parent=win)
                 return
             self._refresh_session_end_button(data)
+            refresh = getattr(self, "_refresh_last_session", None)
+            if refresh is not None:
+                refresh()
             nxt = next_task_var.get().strip() or "(none)"
             self.set_status(f"⏹ Handoff saved — next task: {nxt}")
             _close()

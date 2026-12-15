@@ -24,6 +24,31 @@ def session_needs_handoff(state: dict | None) -> bool:
         return False
 
 
+def ended_handoff_text(data: dict | None) -> str:
+    """The record written when a session ends.
+
+    Finished work leads. Session notes fill that line only when no
+    completed-work sentence was saved. The next task is the one named
+    for the next sitting, then this sitting's primary task.
+    """
+    data = data if isinstance(data, dict) else {}
+    last = (data.get("tasks_completed") or data.get("session_notes")
+            or "").strip() or "(no notes)"
+    nxt = (data.get("next_session_primary_task")
+           or data.get("session_primary_task") or "").strip() or "(none specified)"
+    blk = (data.get("blockers") or "").strip() or "no"
+    return f"Last session: {last}\nNext task: {nxt}\nBlocker: {blk}"
+
+
+def last_session_display(data: dict | None) -> str:
+    """What Session setup shows. A saved handoff stays until the next end."""
+    data = data if isinstance(data, dict) else {}
+    saved = (data.get("handoff_message") or "").strip()
+    if saved:
+        return saved
+    return ended_handoff_text(data)
+
+
 def next_action(title: str, action_plan: str = "") -> tuple[str, bool]:
     """What a freshly saved goal carries into the Do-Now quadrant.
 
