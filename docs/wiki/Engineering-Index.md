@@ -3,7 +3,7 @@
 Start here when designing a change, checking a fix, or seeing a symptom again.
 The owner's standing check-in rule is the [Sentinel game rule](Sentinel-Game-Rule.md).
 The first-screen walk of 2026-12-11 is [Batch 2026-12-11](../work-orders/BATCH-2026-12-11-first-screen.md). Identification only. Code waits for the owner.
-The toolbar walk of 2026-12-15 is [Batch 2026-12-15](../work-orders/BATCH-2026-12-15-toolbar.md). The owner authorized the code the same morning. B28 and B29: the purpose box wraps and has a right-click Cut, Copy, Paste, Select all, and Clear. B30: each Daily lead measures line has that menu, and an empty line still retires the measure on Save. B27: the installer fetches Piper Amy and Piper Ryan. Ryan is the male file named in the 2026-12-04 note. The files are not downloaded by this change. B31 is the already-merged B22 behavior and was not recoded. On December 15, about 9:30 AM America/Chicago, the owner decided pull request 56 stays open until `test_wheel_navigation_color_and_goal_carry` matches Session setup. That gate now looks for `opening_task`, `leftover_line`, and `count_do_items`. Owner screen check pending.
+The toolbar walk of 2026-12-15 is [Batch 2026-12-15](../work-orders/BATCH-2026-12-15-toolbar.md). The owner authorized the code the same morning. B28 and B29: the purpose box wraps and has a right-click Cut, Copy, Paste, Select all, and Clear. B30: each Daily lead measures line has that menu, and an empty line still retires the measure on Save. B27: the installer fetches Piper Amy and Piper Ryan. Ryan is the male file named in the 2026-12-04 note. The files are not downloaded by this change. B31 is the already-merged B22 behavior and was not recoded. On December 15, about 9:30 AM America/Chicago, the owner required pull request 56 to wait until `test_wheel_navigation_color_and_goal_carry` matched Session setup. That gate now looks for `opening_task`, `leftover_line`, and `count_do_items`. Both CI checks passed (Python 3.13 at 9:46 AM and 3.11 at 9:50 AM America/Chicago); PR #56 was merged into `main` as `8383d515612d6c76ffb91fa6c523ba90ab7bbb17` at 9:54 AM. Owner screen check pending.
 The [Sentinel Change Record skill](../../.claude/skills/sentinel-change-record/SKILL.md)
 describes how to update the records. The [repository workflow](Development-Workflow.md#1-the-four-stations-and-the-golden-rule)
 identifies all four stations.
@@ -17,10 +17,10 @@ console) is set aside: do not code it or file its defects here. The local
 console will not be picked up again until the owner adds memory to the
 laptop.
 
-At this check, GitHub `main` is
+At the 8:25 AM check, GitHub `main` was
 [`4a64d408`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/4a64d408771d6423f43eecfeacd27d1b7ae3adc3).
 [#56](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/pull/56)
-is open from `cursor/toolbar-voice-batch-note-182f`, now at
+was open from `cursor/toolbar-voice-batch-note-182f`, later updated to
 `80e95e19a0a65a3dc0cda2bf26343346559ad994`. It wraps the purpose box,
 adds its mouse menu and one on each lead-measure line, and names Piper
 Amy and Ryan in the installer. The voice model files are not in Git.
@@ -28,17 +28,15 @@ Amy and Ryan in the installer. The voice model files are not in Git.
 At about 9:30 AM America/Chicago, the owner decided PR #56 must wait
 until the Start-room test matches Session setup. Commit
 [`b006bfd`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/b006bfd0a64ed9f7238ecb2c7b60955525277055)
-updates the test, and the current PR tip includes that change. GitHub
-checks on the current tip are in progress. The previous PR tip failed
-`test_wheel_navigation_color_and_goal_carry` on both Python 3.11 and
-3.13; `main` also had that failure before the PR update. PR #56 remains
-open and must not be merged yet. **After GitHub reports PR #56 green,
-wait for the owner to ask for the merge.**
+updates the test. The Python 3.13 check passed at 9:46 AM and the
+Python 3.11 check passed at 9:50 AM America/Chicago. PR #56 was merged
+at 9:54 AM America/Chicago as
+[`8383d51`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/8383d515612d6c76ffb91fa6c523ba90ab7bbb17).
 
-After that merge, pull the live install, run `scripts/install_tts.ps1`,
+After the merge, pull the live install, run `scripts/install_tts.ps1`,
 restart, and check the purpose box, lead-measure mouse menu, and voice
-menu. These are post-merge owner-requested verification steps, not yet
-performed.
+menu. These post-merge owner-requested verification steps remain
+pending.
 
 Preserve `antigravity/reader-sash-lifecycle` at
 `9110a1afd5a866972199bdedfbfa34d3663f60ba` and
@@ -62,7 +60,7 @@ Preserve `antigravity/reader-sash-lifecycle` at
 
 | Change | Source commit | Design and verification |
 | --- | --- | --- |
-| The Start-room gate follows today's task. The session panel is unchanged. | [`b006bfd`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/b006bfd0a64ed9f7238ecb2c7b60955525277055) | [Session and Wheel rules](Rebuild-Blueprint.md#session-and-wheel-rules). `tests/test_wheel_area_buttons.py`: `Ran 12 tests` OK, including `test_wheel_navigation_color_and_goal_carry`. Removing every `opening_task` call makes that gate fail. `tests/test_flow_carry.py` and `tests/test_session_front.py`: `Ran 32 tests` OK. Owner screen check pending. Pull request 56 is still open. |
+| The Start-room gate follows today's task. The session panel is unchanged. | [`b006bfd`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/b006bfd0a64ed9f7238ecb2c7b60955525277055) | [Session and Wheel rules](Rebuild-Blueprint.md#session-and-wheel-rules). `tests/test_wheel_area_buttons.py`: `Ran 12 tests` OK, including `test_wheel_navigation_color_and_goal_carry`. Removing every `opening_task` call makes that gate fail. `tests/test_flow_carry.py` and `tests/test_session_front.py`: `Ran 32 tests` OK. CI passed on Python 3.11 and 3.13 on PR #56. Owner screen check pending. PR #56 merged as [`8383d51`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/8383d515612d6c76ffb91fa6c523ba90ab7bbb17). |
 | The purpose box wraps and takes a mouse menu. Each lead-measure line takes that menu. The installer fetches Piper Amy and Piper Ryan. | [`7306d8a`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/7306d8a) | [Front door](Rebuild-Blueprint.md#session-and-wheel-rules). `tests/test_tts_voices.py` and `tests/test_clipboard_wiring.py`: `Ran 19 tests` OK. The voice files were not downloaded. Owner screen check pending. |
 | A declined Matrix carry no longer reports that the new goal failed to save | [`04c4feb`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/04c4feb) | [Matrix decline](Rebuild-Blueprint.md#12-the-front-door--guided-session-flow-proprietors-design-2026-07-26). `tests/test_goal_matrix_decline.py` drives the real Save button on `temp_study_db()` with isolated sidecars. Before the fix: 1 failure, dialog `Could not save goal` / `cannot access local variable 'today' where it is not associated with a value`. After the fix: `Ran 2 tests in 44.914s` OK. The success case still writes the Matrix body and one planner row. Owner screen check pending. |
 | City Gates became static rating labels | [`0ecb8d8`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/0ecb8d8) | [Session and Wheel rules](Rebuild-Blueprint.md#session-and-wheel-rules). [Gate widget check](../../tests/test_wheel_area_buttons.py) verifies labels are static. |
