@@ -465,6 +465,67 @@ it does not greet the sitting with “win.”
 person can read the next activity and mark it done without reopening
 the gear. The score is a finished count.
 
+## Session setup — 2026-12-14 mock test
+
+The owner said this was a mock test. The hospice packet is test data.
+It is not a request to build a paperwork product. Session setup is in
+scope: one local handoff the next sitting can read. A clinical claim
+is out of scope, and this screen does not make one.
+
+### What passed
+
+**Session setup** is the selected tab. The label is readable, and the
+date reads Monday · December 14, 2026. **One primary task for this
+session** shows the whole sentence: “Save a test plan for one
+synthetic hospice paperwork handoff.” The line under it says to pick
+one focus. **Session notes** show the whole procedure: mock packet
+SYN-HOSPICE-001, the missing certification form, the three checks, and
+the line that the Pomodoro is complete when the outline and the three
+checks are saved together. That same procedure is the **Last session**
+paragraph, so the notes did save into the handoff record.
+
+### B22 — Last session mixes this sitting with an older task
+
+The same **Last session** box then says:
+
+Next task: “Show the march count and the Do Now count on the first
+screen, and write down whether they are the same pile.”
+
+Blocker: “The first screen shows 0 open tasks and 16 Do Now items at
+the same time, so the next step is not one step. End Session was
+opened before those two counts were checked.”
+
+Those two lines are the December 11 handoff. The primary-task box on
+this screen is the hospice test plan. The notes are the packet
+procedure. The record a person would resume from is three different
+jobs.
+
+Session setup writes the sentence into this session’s primary task and
+writes the notes into the handoff. The **Next task** line still
+prefers the previous session’s next task, so the new sentence never
+replaces it. The blocker is never updated from this screen, so the old
+blocker stays under the new notes. The box is labeled **Last session**
+while the notes paragraph rewrites itself as you type. The previous
+notes do not stay put, and the previous next task does. That is not
+one immutable record of where to pick up.
+
+When this item is authorized, **Last session** stays the previous
+handoff until End session saves a new one. The one primary task on
+this screen is the only next task in the record for this sitting. The
+blocker stays with the session it came from, so it does not read as a
+blocker of the new notes. One resume reads as one task plus the notes
+for that task.
+
+**Pass.** The primary task and the notes still save. **Last session**
+shows that same primary task as its next task, and the blocker belongs
+to the same sitting as the notes. The previous handoff stays readable
+until this session ends.
+
+The band between **Session Start** and the date is a sky drawing. It
+is not a control and it does not measure the session. On screen it
+reads as an empty progress bar. A later pass on this room draws it so
+it is not mistaken for a meter, or leaves it off this header.
+
 ## Not this batch
 
 A helper the person can talk to was not on the first screen. The line
@@ -482,4 +543,6 @@ cannot read. B2, B3, and B4 are the first screen saying one thing.
 B7 waits on the owner. B20 is the purpose banner from the
 2026-12-14 test. B21 is the scoreboard strip from that same test:
 lead with the next activity, label the gear, and count finished
-work. One sitting of coding is one of those groups, not all of them.
+work. B22 is Session setup from that test: one primary task, notes
+that save, and a Last session record that still matches them.
+One sitting of coding is one of those groups, not all of them.
