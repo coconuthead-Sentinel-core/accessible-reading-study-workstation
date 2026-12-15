@@ -1,0 +1,397 @@
+# Batch 2026-12-11 — first screen, found by using the app
+
+**Status.** Identification only. The owner has not authorized code.
+A later coding assistant may take one item at a time. Do not start
+from this file alone.
+
+**Walk.** 2026-12-11, owner driving the live app, Grok writing down
+what the screen showed. Compared with the
+[Sentinel game rule](../wiki/Sentinel-Game-Rule.md). No other game’s
+art, names, text, characters, or source is to be copied.
+
+**Classroom check, already on a campus.** Tracy Fullerton, *Game
+Design Workshop*, is the required text for Queen’s CISC 226, Deree
+ITC 4035, and International University of Sarajevo VA404: play, name
+the objective, and make the feedback match the action. Tony Gaddis,
+*Starting Out with Python*, Chapter 13, is the GUI chapter assigned
+in courses such as Boston University CS 201: a label says what the
+control does, and the text is actually visible.
+
+Before any item is coded, write the four lines the game rule requires
+and wait for the owner: the intent, the Sentinel fact, what will not
+be built, and the behavior in our words.
+
+## Already proven — do not rebuild
+
+- The purpose box took the sentence “QA-test Sentinel one screen at a
+  time, and write down what fails before anything is changed.” It
+  showed the whole sentence. After a full shutdown and reopen, the
+  same sentence was still there.
+- The gear on the scoreboard opens **Daily lead measures**. These
+  three sentences were typed, saved, and still there after a full
+  shutdown: “Check one Sentinel screen and write down what fails.”
+  “Read the next note on the first screen before moving on.”
+  “Restart Sentinel and confirm the last save is still there.”
+- From the end-of-session form, the next-task sentence and the blocker
+  sentence came back on screen. **One primary task for this session**
+  showed that next-task sentence under “pick ONE focus.”
+
+## Items for a later coding assistant
+
+### B1 — Finished work disappears from the handoff
+
+The end-of-session form has a box, **Tasks completed this session.**
+We filled it. After save, **Last session** and **Session notes** both
+still showed the older line “dashboard and make sure that it is fully
+tested.” **Tasks remaining** had no line of its own.
+
+The screen asks for finished work and then shows an older note. The
+sentence that was just saved as completed work should be the one the
+user sees. The leftover dashboard sentence should not stand in for it.
+
+**Pass.** Save a new completed-work sentence, shut the app down, reopen,
+and read that same sentence on the first screen. The older dashboard
+line is no longer in its place.
+
+### B2 — The first screen has more than one objective
+
+At the same time the screen showed the purpose, “0/3 — win the day,”
+“Watch your Vision Board before your shift,” a book tip, “Today’s
+march — 0 open tasks,” and “Do Now holds 16 items.” The handoff
+already tells the user to pick one focus.
+
+The first screen’s objective is that one saved sentence. The other
+instructions wait until that task is the thing on screen.
+
+**Pass.** After a restart, a person can point to one sentence and say
+it is today’s task, without a second instruction competing with it.
+
+### B3 — The score speaks as a contest before anything is done
+
+The scoreboard read **0/3 — win the day** while the three activities
+were still undone. The activities themselves are the right idea: the
+panel already says to track what the person controls, not a result.
+
+Show the three activity names and how many are finished. Do not greet
+the sitting with “win.”
+
+**Pass.** The first screen names the three activities and a finished
+count, and the word “win” is not the score.
+
+### B4 — The gear does not say what it opens
+
+The control that opens Daily lead measures is a gear with no words.
+The first screen never says to open it before going on. The panel
+never says it is required. If reading those three activities is part
+of starting, the first screen says so in a sentence, and the control
+has a label.
+
+**Pass.** A person who has not seen the gear before can tell, from
+words on the first screen, what to open and why.
+
+### B5 — The book tip is cut off
+
+The tip on the first screen ends at “appear in the Librar.” The rest
+of the sentence is past the edge of the window.
+
+**Pass.** The whole tip is readable at the window size used on
+2026-12-11, or the tip is not on this screen.
+
+### B6 — A scoreboard chip hides the end of the activity
+
+Before the edit, the chip showed “Studied / coded 20 …” while the
+editor showed “Studied / coded 20 min.” The new, longer sentences
+were confirmed in the editor after restart. They were not rechecked
+on the chips.
+
+**Pass.** Each chip shows the full activity sentence, or the chip
+makes the missing words reachable without guessing.
+
+### B7 — Two counts on one panel are unexplained
+
+The first screen showed “Today’s march — 0 open tasks” and “Do Now
+holds 16 items” together. No button was pressed to chase them, so
+this item is not yet a change. A coding assistant does not pick a
+meaning for the two numbers. The owner shows which pile is today’s
+work first.
+
+**Pass.** One count is on screen, and a person can say what it counts.
+
+## Begin Session and the planning rooms — same walk
+
+The owner moved to the bottom of the screen. The timer showed 25
+minutes. The owner states that control steps through 10, 15, 20, 25,
+and on up to 60. **Begin Session** opened the Eisenhower matrix.
+**Planning hub** opened a board of rooms. Treasury and Chat were not
+opened on this pass.
+
+The timer and the words **Begin Session** are labeled. Chat is present
+on that same bar, so a helper control exists here. It was not used.
+Those are not defects in this batch.
+
+### B8 — Begin Session does not open on the one saved task
+
+The handoff’s one focus was “Show the march count and the Do Now count
+on the first screen, and write down whether they are the same pile.”
+Do Now instead showed older lines: “Continue filling out The remaining
+work that needs to be done for setting goals For the next three to six
+months.” and “dashboard and make sure that it is fully tested.”
+
+Beginning the sitting should put that one saved sentence in front.
+Older notes can sit in another box. They should not be the greeting.
+
+**Pass.** Begin Session shows the one focus from the handoff as the
+task in front.
+
+### B9 — The same Do Now line appears twice
+
+The goals sentence in B8 is listed twice, one after the other, both
+unchecked. A sort into four boxes cannot tell the player what matters
+if one leftover is copied.
+
+**Pass.** That sentence appears once.
+
+### B10 — “today: 0” while Do Now has lines
+
+The matrix header showed block: 0, today: 0, best: 26, with lines
+visible in Do Now. “today: 0” does not match a box that has tasks.
+“best: 26” is not defined on the screen. This is the same kind of
+unexplained count as B7. A coding assistant does not invent what
+“today” and “best” mean. The owner says what each number counts.
+
+**Pass.** The number next to the Do Now lines counts those lines, and
+any other number on that header has a word that says what it is.
+
+### B11 — Planning says “pick one,” then offers eleven doors
+
+The planning window says “All your planning tools in one place — pick
+one to open.” The doors are Ideas, Launch, Focus, Why, 10 Goals,
+Systems, Roles, Habits, Backplan, Vision, and Job Ready. The Why door
+reads “V2MOM goal — vour Whv”.
+
+The subtitle is the one-focus rule. Eleven equal doors, plus a broken
+label, undo it. Vision is one of those doors, and the first screen
+already told the user to watch the Vision Board before the shift, with
+no path written between them.
+
+**Pass.** The Why line reads “your Why.” The first screen does not
+send the user to Vision without saying which door that is. A later
+pass can decide whether eleven doors is one room too many. That
+decision is the owner’s, not a drive-by deletion.
+
+### B14 — The order lives in the owner’s head
+
+The owner’s order is: sort in the Eisenhower matrix, then Planning,
+then Treasury. The screen puts **Planning hub** and **Treasury** side
+by side under “More rooms,” with no “next.” The first screen also says
+to watch the Vision Board before the shift, which is a planning door,
+before the matrix has been used. Roles is the only planning door that
+names a matrix quadrant (“Quadrant-II”), and nothing on the matrix
+points to it.
+
+One sentence after the sort should name the next room and the one
+door. Treasury stays the room after that, not a peer button.
+
+**Pass.** After Begin Session, the matrix says planning is next.
+Planning names one door. Treasury is not offered as an equal until
+that door has been used.
+
+## Treasury — the board only
+
+The owner opened Treasury and stopped on the menu. No money door was
+pressed. Build has six doors: Money Hub, Pay First, Save More,
+Compound, Run Rate, Dream Bucket. Invest has four: Net Worth,
+Allocate, All Seasons, Critical Mass. Spend has seven: Core Four,
+Latte, Wishlist, Time Cost, Audit, Spending, Fees. The owner’s rule
+for this room is to use each button. The window does not say that.
+
+### B12 — Seventeen doors, and no “you are here”
+
+The three words Build, Invest, and Spend are a real set of categories.
+The window then offers seventeen equal buttons and does not say the
+order, which door is next, or which doors were already used. A required
+pass through all seventeen is a chore list, not one next step. The
+small model cannot hold seventeen tools in two hundred words.
+
+One sitting in this room is one category, or one door, plus one short
+note of what was reviewed. The board should show which doors are
+already done.
+
+**Pass.** After a restart, the Treasury board shows the next unopened
+door and which doors were already used. A person can name that one
+door without reading all seventeen.
+
+### B13 — The money board does not show the money
+
+No balance, no bill, and no single money task is on this window.
+Labels such as Latte, Core Four, Critical Mass, All Seasons, and Run
+Rate do not say what will open. Audit is the red button. It was not
+pressed.
+
+**Pass.** The first Treasury view shows one figure or one task in
+words a person can read, and each door’s label says what it opens.
+Audit stays unpressed until the owner chooses it on purpose.
+
+## Ideas — the first planning door
+
+The owner opened **Ideas** (“Capture & prioritize every idea”). The room
+is **Idea Warehouse**, “Capture everything — never trust a task to
+memory.” The list was empty: “Nothing captured yet — add an idea
+above.” Two actions sit on that row: **Plan tomorrow** and
+**Intention**. Intention opened **New appointment**.
+
+### B15 — Intention does not say it books a calendar slot
+
+The door says capture and prioritize. The room offers an A–E code
+(must, should, nice, delegate, eliminate) and two buttons. Intention
+opens a form whose title is New appointment: what you will do, a date,
+a time, and optional who and where. The owner heard the button as
+“integration.” The label did not say what it opens.
+
+The form’s first sentence states that naming who, where, and an exact
+time makes follow-through far more likely, and that the app will
+remind the user. Who and Where are marked optional. No reminder was
+shown on this pass. A likelihood claim on a button stays off this
+screen unless a cited source and a reminder the user can see are both
+already true. The learning-science rule in this repo is the gate.
+
+The one saved focus from this morning is not in the form. The warehouse
+is a new blank.
+
+**Pass.** The control that opens this form is labeled as a calendar
+appointment. The form shows the one saved task. Who and Where are
+either required, as the sentence says, or the sentence does not claim
+they are required. After Save to calendar, a shutdown, and a reopen,
+the appointment is still there.
+
+### B16 — Save to calendar leaves the Idea Warehouse empty
+
+On 2026-12-12 the owner saved an Intention: “Show the march count and
+the Do Now count, and write down whether they are the same pile,” at
+09:00. The Planner shows that line on Sat 12-12. The Idea Warehouse
+still says “Nothing captured yet — add an idea above.” The room’s own
+line is “Capture everything — never trust a task to memory.”
+
+The button did what its label says. The room the user is standing in
+says the capture failed. A person who does not know to open the
+Planner cannot tell the save worked.
+
+**Pass.** After Save to calendar, the warehouse shows that sentence
+and the day it was sent to, and the Planner still shows it too. The
+empty line is reserved for a warehouse that truly has no idea.
+
+### B17 — Plan tomorrow speaks over its own key
+
+On 2026-12-12, with the warehouse still empty, **Plan tomorrow**
+changed **Schedule day** from 2026-12-12 to 2026-12-13 and drew a red
+line across the A–E key. The readable part is “lanning tomorrow — hit
+[a small icon] on the tasks for Sun Dec 13. A minute planning save:”
+The start of “Planning” is covered by “E=eliminate.” The list still
+says nothing was captured.
+
+The owner’s order for this room is Brian Tracy’s ABCDE method, which
+is what the on-screen key already says: A must, B should, C nice,
+D delegate, E eliminate. Type the task, choose the letter, click
+**Add**, and Add can be used again for the next task. That list is
+the warehouse. **Intention** is the other door: it sends a line to
+the Planner and does not fill this list.
+
+**Plan tomorrow** also fires with the line empty. That click is what
+covered the A–E key. The button’s result has to be readable, and it
+has to point at a task that exists. The letter choice and Add stay
+the way the owner uses them.
+
+**Pass.** Plan tomorrow moves the schedule day to the next day, the
+message sits clear of the A–E key, and the whole sentence can be read.
+If Sunday has no tasks, the message says so.
+
+## Focus — the one task
+
+The sentence “Just checking to see if this is going to work” was typed
+in the Idea Warehouse and appeared alone on **Focus — Single-Handling**,
+under “Your #1 of 1 open · Unprioritized,” with “Do it now!” The door
+label “Single-task focus mode” matches that screen. The move from
+warehouse to Focus works.
+
+The controls, left to right, are **Done**, a box reading **30**,
+**Start**, **End block**, and **Exit**. The work order is start, let
+the minutes run, end the block, mark done, or leave. **Done** is first
+and green. **Start** is third. The 30 has no word that says minutes.
+**Exit** is last and red.
+
+### B18 — Focus puts Done before Start
+
+Gaddis’s GUI chapter requires a label on the control and a callback
+when the user clicks. It does not assign this left-to-right order.
+The order comes from the play: the orange line says do it now, and
+the first green button says the work is already done.
+
+**Start** is the first action. The minute box is labeled. **End
+block** follows Start. **Done** follows the work. **Exit** stays last
+and visually distinct. A letter chosen in the warehouse shows on this
+screen; “Unprioritized” remains only when no letter was chosen.
+
+**Pass.** The one warehouse sentence is the only task. The first
+action button is Start. Done does not sit in front of it.
+
+Focus is not a second Eisenhower matrix. The matrix sorts many lines
+into four boxes, and one of those boxes is named Do Now. Focus runs
+one already chosen line on a timer. The words “Do it now” on Focus
+and “Do Now” on the matrix are what make the rooms feel like copies.
+Both rooms stay. The verbs on screen have to differ: the matrix sorts,
+and Focus starts the one task. A later pass does not merge them.
+
+## Daily 10 Goals
+
+The **10 Goals** door opens **Daily 10 Goals**. The window has ten
+numbered lines, a **Close** control, and **Save today’s goals**. In
+the narrower window, Close was cut to “Clos”; at full width, Close is
+readable and Save is on screen. The heading adds “Start your streak
+today.” The instruction says to write the top 10 goals from memory, in
+the present tense, as if already true, and gives “I earn $80,000 as a
+software engineer” and “I weigh 175 lbs and feel strong.”
+
+### B19 — Ten blanks, from memory, with a streak
+
+The Idea Warehouse says never trust a task to memory. This window
+asks for ten goals from memory, every day, and greets the person with
+a streak. A missed day is the thing a streak punishes. The lead
+measures already say to track an activity the person controls, not a
+result such as a weight. The two examples are results.
+
+Gaddis’s window chapter is met on the controls: numbered lines, a
+labeled Save, a labeled Close. Fullerton’s objective is also stated:
+write ten. The procedure is the failure. One sitting cannot be ten
+reconstructions from the head. The list, once saved, is the reference
+the next day shows. The person adds or edits. The screen does not ask
+them to rebuild it from memory, and it does not call a gap a broken
+streak. “As if already true” is not stated as a proven learning
+result.
+
+On 2026-12-12 the owner typed one line, “Just checking to see if this
+is going to work,” saved, closed, and reopened. Line 1 was still
+there. Lines 2–10 were still empty. The heading had changed from
+“Start your streak today” to “1-day streak ✓ done today.” One saved
+line is enough for the app to call the day done and start the streak.
+The instruction still says to write ten from memory.
+
+**Pass.** The saved lines are still there after a shutdown. Close is
+fully readable. The heading does not say “streak,” and one line does
+not mark the whole day done.
+
+## Not this batch
+
+A helper the person can talk to was not on the first screen. The line
+“The Sentinel walks with you — Begin when ready.” is a sentence, not
+a reply. That is a later batch. It is not a pet, a character, or a
+second life.
+
+The red Delete button is on the opening toolbar. It was not pressed.
+It is not a defect in this batch.
+
+## How to split it later
+
+B1 is the data the next sitting loses. B5 and B6 are text the user
+cannot read. B2, B3, and B4 are the first screen saying one thing.
+B7 waits on the owner. One sitting of coding is one of those groups,
+not all of them.

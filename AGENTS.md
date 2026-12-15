@@ -4,7 +4,8 @@ Read this first; it is short on purpose.
 
 1. **Start at the README** — the section "⚑ For the desktop coding
    assistant — start here" is the canonical orientation, and the
-   "Cognitive architecture" section is the system's map.
+   "Cognitive architecture" section is the system's map. The owner's
+   standing sentinel rule is [docs/wiki/Sentinel-Game-Rule.md](docs/wiki/Sentinel-Game-Rule.md).
 2. **The laws are not optional.** Before writing code, read the skills
    in `.claude/skills/`: `classroom-code` (SDLC stages, pseudocode
    before code, tests before UI), `scope-first` (no code without a
