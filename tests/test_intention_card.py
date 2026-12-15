@@ -4,7 +4,8 @@ from datetime import datetime
 
 from lyceum.ideas import schedule_button
 from lyceum.intention_card import (
-    DEFAULT_TIME, FORM_NOTE, PAST_NOTICE, TIME_LABEL, WINDOW_NAME,
+    CALENDAR_LABEL, DEFAULT_TIME, FORM_NOTE, PAST_NOTICE, TIME_LABEL,
+    WINDOW_NAME,
     card_sentence, planner_day, reminder_notice, starting_what,
     warehouse_fields, week_start,
 )
@@ -47,6 +48,7 @@ class IntentionCardTest(unittest.TestCase):
         self.assertEqual(starting_what(""), "")
         self.assertEqual(WINDOW_NAME, "Intention")
         self.assertNotIn("New appointment", WINDOW_NAME)
+        self.assertEqual(CALENDAR_LABEL, "Calendar appointment")
         self.assertNotIn("likely", FORM_NOTE.lower())
 
     def test_the_warehouse_lists_the_saved_sentence_and_its_day(self):

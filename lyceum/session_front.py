@@ -11,7 +11,12 @@ Pseudocode
 """
 from __future__ import annotations
 
-PLANNING_NEXT = "Planning is next."
+PLANNING_NEXT = "Planning is next. Open Ideas."
+
+
+def treasury_is_peer(ideas_opened: bool) -> bool:
+    """Treasury is a peer button only after Ideas has been opened."""
+    return bool(ideas_opened)
 
 
 def _item_text(line: str) -> str:

@@ -1,7 +1,9 @@
 """Headless tests for Begin Session and the matrix counts. No GUI."""
 import unittest
 
-from lyceum.session_front import PLANNING_NEXT, front_do_now, matrix_ticker
+from lyceum.session_front import (
+    PLANNING_NEXT, front_do_now, matrix_ticker, treasury_is_peer,
+)
 
 
 class SessionFrontTest(unittest.TestCase):
@@ -33,4 +35,7 @@ class SessionFrontTest(unittest.TestCase):
         self.assertIn("Finished today: 0", line)
         self.assertIn("Most finished in one day: 26", line)
         self.assertIn("Not running", line)
-        self.assertIn(PLANNING_NEXT, "Planning is next.")
+        self.assertIn("Planning is next", PLANNING_NEXT)
+        self.assertIn("Ideas", PLANNING_NEXT)
+        self.assertFalse(treasury_is_peer(False))
+        self.assertTrue(treasury_is_peer(True))

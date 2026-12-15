@@ -61,6 +61,15 @@ DOORS: tuple[Door, ...] = (
 WHY_CAPTION = "your Why"
 
 
+def set_aside_figure(amount: float) -> str:
+    """The one money figure on the first Treasury view.
+
+    ``amount`` is the stored set-aside: opening balance plus paycheck
+    amounts already saved. This does not compute a new balance.
+    """
+    return f"Set aside: ${float(amount):,.2f}."
+
+
 def next_door(used: set[str] | frozenset[str]) -> Door | None:
     for door in DOORS:
         if door.key not in used:

@@ -145,6 +145,13 @@ CREATE TABLE IF NOT EXISTS treasury_doors (
     used_at TEXT NOT NULL
 );
 
+-- Planning doors that have been opened. Treasury stays off the peer
+-- row until Ideas is in this table.
+CREATE TABLE IF NOT EXISTS planning_doors (
+    door TEXT PRIMARY KEY,
+    used_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS study_notes (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     body TEXT NOT NULL DEFAULT '',

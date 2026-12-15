@@ -24,6 +24,7 @@ from datetime import datetime, timedelta
 from lyceum.util import parse_clock_time
 
 WINDOW_NAME = "Intention"
+CALENDAR_LABEL = "Calendar appointment"
 DEFAULT_TIME = "09:00"
 TIME_LABEL = "Time (09:00)"
 FORM_NOTE = "Saves this sentence on the calendar day and time below."

@@ -48,12 +48,14 @@ from lyceum.focus_arrival import (default_focus_minutes, focus_controls,
 from lyceum.archive_counts import (ARCHIVE_BUTTON, archive_status,
                                    open_planner_ids, split_do_now)
 from lyceum.plan_tomorrow import advance_schedule_day, empty_day_sentence
-from lyceum.session_front import PLANNING_NEXT, front_do_now, matrix_ticker
+from lyceum.session_front import (PLANNING_NEXT, front_do_now, matrix_ticker,
+                                  treasury_is_peer)
 from lyceum.ten_goals_view import (GOALS_INSTRUCTION, filled_line_count,
                                    goals_heading, reference_text)
-from lyceum.treasury_board import DOORS, WHY_CAPTION, board_line
-from lyceum.intention_card import (DEFAULT_TIME, FORM_NOTE, TIME_LABEL,
-                                   WINDOW_NAME, card_sentence,
+from lyceum.treasury_board import (DOORS, WHY_CAPTION, board_line,
+                                   set_aside_figure)
+from lyceum.intention_card import (CALENDAR_LABEL, DEFAULT_TIME, FORM_NOTE,
+                                   TIME_LABEL, WINDOW_NAME, card_sentence,
                                    reminder_notice, starting_what,
                                    warehouse_fields)
 from lyceum.first_screen import (chip_action, chip_text, measures_button,
@@ -14795,6 +14797,45 @@ class BookReader:
                      font=("Segoe UI", 8), wraplength=w // 2 - 50,
                      justify=tk.CENTER).pack(pady=(4, 0))
 
+    def _ideas_opened(self) -> bool:
+        try:
+            rows = self._db_query(
+                "SELECT 1 FROM planning_doors WHERE door='ideas' LIMIT 1")
+            return bool(rows)
+        except Exception:
+            return False
+
+    def _mark_ideas_opened(self) -> None:
+        try:
+            self._db_exec(
+                "INSERT INTO planning_doors (door, used_at) VALUES ('ideas', ?) "
+                "ON CONFLICT(door) DO UPDATE SET used_at=excluded.used_at",
+                (datetime.now().isoformat(),))
+        except Exception as e:
+            self.set_status(f"Could not record Ideas: {e}")
+        self._show_treasury_door()
+
+    def _show_treasury_door(self) -> None:
+        """Treasury is a peer button only after Ideas has been opened."""
+        button = getattr(self, "_treasury_btn", None)
+        waiting = getattr(self, "_treasury_wait", None)
+        if button is None:
+            return
+        offer = treasury_is_peer(self._ideas_opened())
+        try:
+            if offer:
+                if waiting is not None and waiting.winfo_manager():
+                    waiting.pack_forget()
+                if not button.winfo_manager():
+                    button.pack(side=tk.LEFT, padx=(0, 4))
+            else:
+                if button.winfo_manager():
+                    button.pack_forget()
+                if waiting is not None and not waiting.winfo_manager():
+                    waiting.pack(side=tk.LEFT, padx=(0, 4))
+        except tk.TclError:
+            pass
+
     # ---- Money panel (every money tool in one panel) ------------------
     def open_money_panel(self):
         """One panel that holds every money tool, grouped Build / Invest /
@@ -14895,6 +14936,14 @@ class BookReader:
             return run
 
         _refresh_board()
+        try:
+            figure = set_aside_figure(self._fi_balance())
+        except Exception:
+            figure = ""
+        if figure:
+            tk.Label(win, text=figure, bg=BG_DARK, fg=FG_TEXT,
+                     font=("Segoe UI", 13, "bold"), padx=14).pack(
+                         fill=tk.X, pady=(8, 0))
         tk.Label(win, textvariable=board_var, bg=BG_DARK, fg=FG_TEXT,
                  font=("Segoe UI", 11), wraplength=w - 40, justify=tk.LEFT,
                  padx=14).pack(fill=tk.X, pady=(8, 2))
@@ -15181,11 +15230,15 @@ class BookReader:
         self._planning_btn.pack(side=tk.LEFT, padx=(8, 4))
         self._ideas_btn = self._ten_goals_btn = self._vision_btn = \
             self._planning_btn
-        tk.Button(_doors, text="💰 Treasury", command=self.open_money_panel,
-                  font=("Segoe UI", 9, "bold"), bg=BG_INPUT, fg=FG_TEXT,
-                  activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
-                  relief=tk.FLAT, padx=8, pady=3, cursor="hand2",
-                  borderwidth=0).pack(side=tk.LEFT, padx=(0, 4))
+        self._treasury_btn = tk.Button(
+            _doors, text="💰 Treasury", command=self.open_money_panel,
+            font=("Segoe UI", 9, "bold"), bg=BG_INPUT, fg=FG_TEXT,
+            activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+            relief=tk.FLAT, padx=8, pady=3, cursor="hand2", borderwidth=0)
+        self._treasury_wait = tk.Label(
+            _doors, text="Treasury follows Ideas.", bg=BG_DARK, fg=FG_MUTED,
+            font=("Segoe UI", 9))
+        self._show_treasury_door()
 
         start_body = tk.Frame(ss_frames["start"], bg=BG_DARK, padx=18, pady=12)
         start_body.pack(fill=tk.BOTH, expand=True)
@@ -29300,6 +29353,7 @@ class BookReader:
         moment it occurs to you (so nothing rides on memory), tag it A-E by
         consequence, mark your Big Three for today, and schedule items onto
         the Planner calendar. Lives on the dashboard top bar."""
+        self._mark_ideas_opened()
         existing = getattr(self, "_idea_win", None)
         if existing is not None:
             try:
@@ -29419,7 +29473,9 @@ class BookReader:
         tk.Button(ctl, text=WINDOW_NAME, command=lambda: _intention(),
                   font=("Segoe UI", 9, "bold"), bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
                   activebackground=ACCENT_CYAN, relief=tk.FLAT, padx=8, pady=2,
-                  cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(0, 14))
+                  cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
+        tk.Label(ctl, text=CALENDAR_LABEL, bg=BG_DARK, fg=FG_TEXT,
+                 font=("Segoe UI", 10)).pack(side=tk.LEFT, padx=(6, 14))
         tk.Label(ctl, text="A·must  B·should  C·nice  D·delegate  E·eliminate",
                  bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 10)).pack(side=tk.LEFT)
         banner = tk.StringVar(value="")

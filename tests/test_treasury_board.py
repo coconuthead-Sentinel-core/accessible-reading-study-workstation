@@ -1,7 +1,9 @@
 """Headless tests for the Treasury next door. No GUI."""
 import unittest
 
-from lyceum.treasury_board import DOORS, WHY_CAPTION, board_line, next_door
+from lyceum.treasury_board import (
+    DOORS, WHY_CAPTION, board_line, next_door, set_aside_figure,
+)
 
 
 class TreasuryBoardTest(unittest.TestCase):
@@ -23,6 +25,11 @@ class TreasuryBoardTest(unittest.TestCase):
     def test_audit_is_not_the_first_door(self):
         self.assertNotEqual(next_door(set()).key, "audit")
         self.assertEqual(len(DOORS), 17)
+
+    def test_the_board_shows_the_stored_set_aside(self):
+        self.assertEqual(set_aside_figure(0), "Set aside: $0.00.")
+        self.assertEqual(set_aside_figure(16), "Set aside: $16.00.")
+        self.assertEqual(set_aside_figure(12.5), "Set aside: $12.50.")
 
     def test_the_why_line_is_the_words_your_why(self):
         self.assertEqual(WHY_CAPTION, "your Why")
