@@ -714,6 +714,59 @@ the message has already said that today is 2026-12-15 and tomorrow is
 2026-12-16. The A–E key stays readable. The planning sentence is
 whole. An empty target day is called empty.
 
+## Focus — 2026-12-15 naming step
+
+The owner opened **Focus** from Planning. The door reads **Focus**
+and “Single-task focus mode.” No button on the focus window was
+pressed. This visit names the one task. It does not start it.
+
+### What passed
+
+The Idea Warehouse line carried over. The screen shows the whole A
+sentence: “Create a synthetic hospice intake packet with the
+certification form missing so we can test whether Sentinel blocks the
+handoff.” The line above it says “Your #1 of 6 open · Priority A.”
+The letter chosen in the warehouse is on this screen. The sentence
+wraps and can be read. That is the naming step, and it passed.
+
+The warehouse pictures showed five letters. This room says six open
+tasks. The other lines are not on this screen, so the sixth line was
+not identified. The A line is the one that carried.
+
+### B26 — The start and finish controls are on the naming screen
+
+The owner’s scope for this visit: the focus has been named, and the
+sitting is not ready to start. The screen still says “Do it now!”
+and offers, left to right, **Done**, a box reading **30**, **Start**,
+**End block**, and **Exit**. **Done** is first and green. **Start**
+is third. The 30 has no word that says minutes. **End block** is
+present before any block has been started. None of these were
+pressed, so this item is about what is offered, not about a click
+that failed.
+
+**Exit** is the control that matches “not ready to start.” **Start**
+is the control for when the sitting is ready. **Done** marks the
+named task finished and loads another. **End block** ends a block.
+Both of those belong after a block has been started. The minute box
+belongs with **Start**.
+
+This is the same order B18 recorded. B18 stands. This visit adds the
+moment: the room can be opened to see the carried sentence before
+anyone is ready to run the timer. “Do it now!” is the line for after
+**Start**, not the greeting while the sentence is only being read.
+Focus still runs one task. It does not become a second matrix.
+
+When this item is authorized, opening Focus shows the one carried
+sentence, its priority, and two actions: **Exit**, and **Start** when
+ready. The minute box says minutes and sits with **Start**. **Done**
+and **End block** appear after a block has been started. The other
+open lines stay off this screen.
+
+**Pass.** The A sentence is still the only task on screen, with
+Priority A. Before a block starts, the actions are Exit and Start.
+Done is not in front of Start. After Start, End block and Done are
+available. The 30 control says minutes.
+
 ## Not this batch
 
 A helper the person can talk to was not on the first screen. The line
@@ -739,4 +792,7 @@ different controls. B24 is Intention from that test: the planner
 line matches the preview, and a later day can be named.
 B25 is Plan tomorrow from 2026-12-15: one day forward from the
 date in the box, and the message clear of the A–E key.
-One sitting of coding is one of those groups, not all of them.
+B26 is Focus from that night: the carried sentence is the
+naming step, and Done and End block wait until a block has
+started. One sitting of coding is one of those groups, not all
+of them.
