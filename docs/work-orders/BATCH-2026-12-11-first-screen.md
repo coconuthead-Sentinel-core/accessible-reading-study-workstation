@@ -181,7 +181,8 @@ any other number on that header has a word that says what it is.
 The planning window says “All your planning tools in one place — pick
 one to open.” The doors are Ideas, Launch, Focus, Why, 10 Goals,
 Systems, Roles, Habits, Backplan, Vision, and Job Ready. The Why door
-reads “V2MOM goal — vour Whv”.
+reads “V2MOM goal — vour Whv”. On 2026-12-14 the same caption still
+read that way. The stored words are “your Why.”
 
 The subtitle is the one-focus rule. Eleven equal doors, plus a broken
 label, undo it. Vision is one of those doors, and the first screen
@@ -526,6 +527,76 @@ is not a control and it does not measure the session. On screen it
 reads as an empty progress bar. A later pass on this room draws it so
 it is not mistaken for a meter, or leaves it off this header.
 
+## Planning and Ideas — 2026-12-14 mock test
+
+The owner opened **Planning hub** from **More rooms**, then **Ideas**,
+then filed five lines in the Idea Warehouse as A through E. The five
+lines are the mock walkthrough. They are not a request to build a
+hospice-packet product. Idea Warehouse is in scope: a local list so a
+task does not depend on memory.
+
+### What passed
+
+**Planning hub** and **Close** are labeled. **Ideas** reads “Capture
+& prioritize every idea,” and that door opened **Idea Warehouse**.
+The header still says to capture everything and not trust a task to
+memory. The green **Add** at the top kept all five sentences. Each
+line wraps and can be read. The letters stuck: A, B, C, D, and E.
+
+The five lines are:
+
+1. A — Create a synthetic hospice intake packet with the certification
+   form missing so we can test whether Sentinel blocks the handoff.
+2. B — Run the incomplete mock packet through Sentinel and record
+   whether it flags the missing certification form and blocks the
+   handoff.
+3. C — Add the missing mock certification form, record the reviewer’s
+   approval, and verify that the handoff receipt opens the saved
+   packet.
+4. D — Resend the same approved mock packet and verify that the
+   receipt points to the original saved record without creating a
+   duplicate.
+5. E — Save the mock packet, any receipt it produced, and the pass or
+   fail result for each check so someone else can reproduce the
+   walkthrough.
+
+### B23 — A through E are a procedure, and the row controls do not say so
+
+The on-screen key is A must, B should, C nice, D delegate, E
+eliminate. These five lines are one walkthrough in order. Every line
+is a check the owner means to perform. The last line is the record
+that lets someone else reproduce the walkthrough. The letter E calls
+that line something to eliminate. The letter D calls the resend check
+something to delegate. The letter C calls the receipt check something
+with no consequences. The rows show the letter and a color. They do
+not show the word.
+
+Each row has a second **Add**, with a calendar mark, and a green
+check beside it. The top **Add** already captured the line. The row
+**Add** is still the word Add, so these five are in the warehouse and
+have not been sent to the planner. The green check is a separate
+control. It marks the line done and takes it off this list. Beside
+Add, it reads as “this line was saved.”
+
+The session’s one primary task is “Save a test plan for one synthetic
+hospice paperwork handoff.” The warehouse does not show that sentence,
+and it does not say which of the five is the next check.
+
+When this item is authorized, each letter shows its word on the row:
+Must, Should, Nice, Delegate, Eliminate. A procedure that has to be
+done in order is one checklist, with the next unfinished line in
+front, and the record-keeping line stays a step to do. The top button
+stays **Add**. The row button says **Schedule**, and after it is used
+it shows the day. The check says **Done**. The list names the one
+primary task these lines belong to, and it leads with the first
+unfinished line.
+
+**Pass.** The five sentences still save with their letters. A person
+can read the meaning of the letter without opening a legend. The next
+unfinished check is the line in front. **Done** and **Schedule** are
+different words, and **Done** is not drawn as a check that the line
+was saved.
+
 ## Not this batch
 
 A helper the person can talk to was not on the first screen. The line
@@ -545,4 +616,7 @@ B7 waits on the owner. B20 is the purpose banner from the
 lead with the next activity, label the gear, and count finished
 work. B22 is Session setup from that test: one primary task, notes
 that save, and a Last session record that still matches them.
-One sitting of coding is one of those groups, not all of them.
+B23 is the Idea Warehouse from that test: five ordered checks,
+the letter’s meaning on the row, and Schedule and Done as
+different controls. One sitting of coding is one of those groups,
+not all of them.
