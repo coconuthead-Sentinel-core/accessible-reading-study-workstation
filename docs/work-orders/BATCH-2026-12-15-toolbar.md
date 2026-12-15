@@ -97,10 +97,34 @@ target date. The owner asked for this purpose box. The next batch says
 whether the menu is added here only, or on every box that builder
 opens, before any code.
 
-The sentence in the box, as shown, began “A test the Sentinel…” The
-Q from “QA” was not in the field.
+The sentence in the box, as first shown, began “A test the Sentinel…”
+The Q from “QA” was not in the field. The owner put the Q back before
+OK. The banner now shows the full sentence.
 
 **Pass.** Right-click in the purpose box opens Cut, Copy, Paste,
 Select all, and Clear. Select all, then Cut, removes the sentence.
 Control-C and Control-V still work. The purpose that remains on the
 banner is the full sentence, including the Q.
+
+## B29 — The purpose box does not wrap
+
+About 4:33 AM America/Chicago the same purpose box was still open.
+The sentence was the full QA line. The box is one line high, and the
+line does not wrap. The last word was cut at the right edge: the field
+showed “change” and the final “d.” sat past the edge. OK and Cancel
+were still on screen, so this was before the save.
+
+The owner clicked OK. The banner then showed the whole sentence,
+wrapped onto two lines, ending in “changed.” The strip at the right
+showed **Tue · 2026-12-15**. The owner described that stamp as a date
+and a time. The banner code writes the weekday and the date. It does
+not write a clock time.
+
+The edit box is a one-line entry from `_ask_text`. A one-line entry
+cannot wrap. The banner is a label that wraps to the width of the
+bar. You can read the whole purpose after it is saved, and you cannot
+read the end of it while you are still editing it.
+
+**Pass.** Before OK, the purpose box shows the whole sentence,
+including “changed.”, wrapped inside the box. After OK, the banner
+still shows that whole sentence, and the date remains on the strip.
