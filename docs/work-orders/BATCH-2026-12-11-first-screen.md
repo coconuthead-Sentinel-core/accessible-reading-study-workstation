@@ -597,6 +597,74 @@ unfinished check is the line in front. **Done** and **Schedule** are
 different words, and **Done** is not drawn as a check that the line
 was saved.
 
+## Intention — 2026-12-14 mock test
+
+The owner opened **Intention**, filled **New appointment**, clicked
+**Save to calendar**, and read the week planner. Booking a local
+appointment onto a day is in scope. The hospice sentence is still
+test data. The screen’s claim that naming who, where, and a time
+makes follow-through far more likely stays under B15. This item does
+not add that claim.
+
+### What passed
+
+**Intention** is a labeled button, and the A–E key beside it can be
+read: A must, B should, C nice, D delegate, E eliminate. The window
+is **New appointment**. **Save to calendar** and **Cancel** are both
+labeled and on screen. Date and time are labeled. The date on the
+form is 2026-12-14. The week planner is **Week of Dec 14 – Dec 20**,
+and Monday 12-14 is the highlighted column.
+
+Monday holds the saved line: create SYN-HOSPICE-001 from the saved
+test plan with the mock certification form left out, with Chat GPT
+and Coconut head [Shannon, Brian Kelley], at home. The other six
+columns are empty. The same-day path did what this room is for. The
+line is on the day the form named, and a person can read the work,
+the people, and the place.
+
+### B24 — The saved card and the form are not the same sentence
+
+The form picture is the empty start. **What will you do?** is blank.
+Who and Where are blank and marked optional. The time box shows
+09:00, and the example above it is 2:30 PM. The preview reads “I will
+___ on 2026-12-14 at 09:00.”
+
+The Monday card shows 20:33, not 09:00. A save writes the time that
+is in the box, so 20:33 is a time that was in the box at save. These
+two pictures are not one moment. A person comparing them cannot tell
+whether 09:00 was kept.
+
+The preview sentence and the planner line are also different shapes.
+The preview says “I will …, on {date} at {time}.” The planner stores
+a clock mark, the time, the task, then the people and the place. The
+header says the app will remind you. Nothing on the Monday card is a
+reminder. A time that has already passed gets no reminder, and the
+form does not say that before the save.
+
+The form does not start from the one primary task or from the open A
+line in the warehouse. The five warehouse lines are still a separate
+list. This save proved the planner. It did not show the appointment
+on the warehouse list, which is B16.
+
+This run did not put a line on a later day. Tuesday through Sunday
+are empty. The date box can name another day. A week ahead is the
+next week, behind **Next**. That path was not executed.
+
+When this item is authorized, the planner shows the same sentence the
+form previewed, including the time that was in the box. The time
+example and the time box use one clock style. If that time has
+already passed, the form says there will be no reminder before Save.
+The button and the window use one name. The form offers the one
+primary task as the starting sentence. A later day in this week, and
+a day in the next week, each receive their own line when that date is
+the one in the box.
+
+**Pass.** Save to calendar still puts the line on the named day. The
+Monday card and the preview use the same time and the same sentence.
+A past time says, on the form, that no reminder will fire. One line
+saved for a later day in the week appears on that column, and one
+line saved for the next week appears there after Next.
+
 ## Not this batch
 
 A helper the person can talk to was not on the first screen. The line
@@ -618,5 +686,6 @@ work. B22 is Session setup from that test: one primary task, notes
 that save, and a Last session record that still matches them.
 B23 is the Idea Warehouse from that test: five ordered checks,
 the letter’s meaning on the row, and Schedule and Done as
-different controls. One sitting of coding is one of those groups,
-not all of them.
+different controls. B24 is Intention from that test: the planner
+line matches the preview, and a later day can be named.
+One sitting of coding is one of those groups, not all of them.
