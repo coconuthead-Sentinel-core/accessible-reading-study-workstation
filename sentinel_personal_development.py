@@ -46,6 +46,9 @@ from lyceum.flow_carry import (session_needs_handoff, ended_handoff_text,
 from lyceum.focus_arrival import (default_focus_minutes, focus_controls,
                                   focus_greeting, focus_minute_choices)
 from lyceum.plan_tomorrow import advance_schedule_day, empty_day_sentence
+from lyceum.intention_card import (DEFAULT_TIME, FORM_NOTE, TIME_LABEL,
+                                   WINDOW_NAME, card_sentence,
+                                   reminder_notice, starting_what)
 from lyceum.first_screen import (chip_action, chip_text, measures_button,
                                  purpose_heading, purpose_placeholder,
                                  purpose_prompt, purpose_saved_status,
@@ -29309,7 +29312,7 @@ class BookReader:
                   font=("Segoe UI", 9, "bold"), bg=ACCENT_PURPLE, fg=_ink(ACCENT_PURPLE),
                   activebackground=ACCENT_PURPLE, relief=tk.FLAT, padx=8, pady=2,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(0, 8))
-        tk.Button(ctl, text="🎯 Intention", command=lambda: _intention(),
+        tk.Button(ctl, text=WINDOW_NAME, command=lambda: _intention(),
                   font=("Segoe UI", 9, "bold"), bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
                   activebackground=ACCENT_CYAN, relief=tk.FLAT, padx=8, pady=2,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(0, 14))
@@ -29474,13 +29477,9 @@ class BookReader:
             return _util.parse_clock_time(s)
 
         def _intention():
-            """Appointment / implementation-intention builder (James Clear):
-            naming WHO, WHERE and an exact TIME makes follow-through far more
-            likely. Saves an appointment, mirrors it onto the 🗓 Planner for
-            that day, and schedules T-60/-30/-15 min light-teal reminders that
-            fire even when the app is closed."""
+            """Book the preview sentence onto the named calendar day."""
             d = tk.Toplevel(win)
-            d.title("🎯 New appointment / intention")
+            d.title(WINDOW_NAME)
             d.configure(bg=BG_DARK)
             self._fit_dialog(d, 470, 430)
             try:
@@ -29502,10 +29501,9 @@ class BookReader:
             # ---- header (top) ----
             hd = tk.Frame(d, bg=BG_DARK)
             hd.pack(side=tk.TOP, fill=tk.X)
-            tk.Label(hd, text="🎯 New appointment", bg=BG_DARK, fg=FG_TEXT,
+            tk.Label(hd, text=WINDOW_NAME, bg=BG_DARK, fg=FG_TEXT,
                      font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=14, pady=(12, 0))
-            tk.Label(hd, text="Naming WHO, WHERE and an exact time makes you far "
-                     "more likely to follow through — and lets us remind you.",
+            tk.Label(hd, text=FORM_NOTE,
                      bg=BG_DARK, fg=FG_MUTED, wraplength=dw - 40, justify=tk.LEFT,
                      font=("Segoe UI", 9)).pack(anchor="w", padx=14)
 
@@ -29517,10 +29515,10 @@ class BookReader:
             body = tk.Frame(d, bg=BG_DARK)
             body.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
 
-            bvar = tk.StringVar()       # behavior / what
+            bvar = tk.StringVar(value=starting_what(_primary))
             date_var = tk.StringVar(value=(day_var.get().strip()
                                            or date.today().strftime("%Y-%m-%d")))
-            time_var = tk.StringVar(value="09:00")
+            time_var = tk.StringVar(value=DEFAULT_TIME)
             who_var = tk.StringVar()
             loc_var = tk.StringVar()
 
@@ -29546,7 +29544,7 @@ class BookReader:
                      insertbackground=FG_TEXT, relief=tk.FLAT, font=("Segoe UI", 11)
                      ).pack(anchor="w", ipady=3)
             tcol = tk.Frame(dt_row, bg=BG_DARK); tcol.pack(side=tk.LEFT, padx=(16, 0))
-            tk.Label(tcol, text="Time (e.g. 2:30 PM)", bg=BG_DARK, fg=FG_TEXT,
+            tk.Label(tcol, text=TIME_LABEL, bg=BG_DARK, fg=FG_TEXT,
                      font=("Segoe UI", 10, "bold")).pack(anchor="w")
             tk.Entry(tcol, textvariable=time_var, width=12, bg=BG_INPUT, fg=FG_TEXT,
                      insertbackground=FG_TEXT, relief=tk.FLAT, font=("Segoe UI", 11)
@@ -29559,19 +29557,21 @@ class BookReader:
             tk.Label(body, textvariable=preview, bg=BG_DARK, fg=ACCENT_CYAN,
                      wraplength=dw - 40, justify=tk.LEFT,
                      font=("Segoe UI", 10, "italic")).pack(anchor="w", padx=14, pady=(12, 0))
+            notice = tk.StringVar()
+            tk.Label(body, textvariable=notice, bg=BG_DARK, fg=ACCENT_AMBER,
+                     wraplength=dw - 40, justify=tk.LEFT,
+                     font=("Segoe UI", 10)).pack(anchor="w", padx=14, pady=(6, 0))
 
             def _upd(*_):
-                hhmm = _parse_time(time_var.get())
-                when_txt = (f"{date_var.get().strip()} at "
-                            f"{hhmm or time_var.get().strip() or '___'}")
-                who = who_var.get().strip(); where = loc_var.get().strip()
-                tail = ""
-                if where:
-                    tail += f" in {where}"
-                if who:
-                    tail += f" (with {who})"
-                preview.set(f"“I will {bvar.get().strip() or '___'}{tail}, "
-                            f"on {when_txt}.”")
+                sentence, hhmm = card_sentence(
+                    bvar.get(), date_var.get(), time_var.get(),
+                    who_var.get(), loc_var.get())
+                preview.set(f"“{sentence}”")
+                if hhmm:
+                    notice.set(reminder_notice(
+                        date_var.get().strip(), hhmm, datetime.now()))
+                else:
+                    notice.set("")
             for v in (bvar, time_var, date_var, who_var, loc_var):
                 v.trace_add("write", _upd)
             _upd()
@@ -29599,13 +29599,11 @@ class BookReader:
                 when_dt = f"{dstr} {hhmm}"
                 who = who_var.get().strip(); where = loc_var.get().strip()
                 now = datetime.now().isoformat()
+                sentence, _hhmm = card_sentence(
+                    what, dstr, hhmm, who, where)
 
-                # Mirror onto the day-level Planner so it shows on the calendar.
-                label = f"⏰ {hhmm} · {what}"
-                if who:
-                    label += f" — {who}"
-                if where:
-                    label += f" @ {where}"
+                # The planner card is the preview sentence, on the date in the box.
+                label = sentence
                 try:
                     # QA-18: was a bare INSERT. An appointment carries a
                     # planner_id, so a refused row must not orphan the
