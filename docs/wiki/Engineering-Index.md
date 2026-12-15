@@ -7,6 +7,36 @@ The [Sentinel Change Record skill](../../.claude/skills/sentinel-change-record/S
 describes how to update the records. The [repository workflow](Development-Workflow.md#1-the-four-stations-and-the-golden-rule)
 identifies all four stations.
 
+## Owner decision and active work — 2026-12-15
+
+The owner's decision, recorded Tuesday, December 15, 2026, at about
+8:25 AM America/Chicago, is that **Sentinel Personal Development is the
+only active project**. Strata Console (both the browser page and local
+console) is set aside: do not code it or file its defects here. The local
+console will not be picked up again until the owner adds memory to the
+laptop.
+
+At this check, GitHub `main` is
+[`4a64d408`](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/commit/4a64d408771d6423f43eecfeacd27d1b7ae3adc3).
+[#56](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/pull/56)
+is open from `cursor/toolbar-voice-batch-note-182f` at
+`844a2a4729267983e61ba27f86f64a5e0b29d35e`. It wraps the purpose box,
+adds its mouse menu and one on each lead-measure line, and names Piper
+Amy and Ryan in the installer. The voice model files are not in Git.
+
+CI on the PR tip ran 1,341 tests on each of Python 3.11 and 3.13, with
+one failure per run: `test_wheel_navigation_color_and_goal_carry`. The
+latest CI run on `main` also failed that same test on both Python
+versions (1,331 tests per run), so the failure predates this PR. The
+owner has not decided whether to accept the PR with that known failure
+or require it to be fixed first. **Do not merge PR #56 until the owner
+decides.**
+
+Preserve `antigravity/reader-sash-lifecycle` at
+`9110a1afd5a866972199bdedfbfa34d3663f60ba` and
+`codex/grok-build-goal-carry-feedback` at
+`eed9af59ca41e8030a14deb29a41a717a11ff48d`; do not delete either branch.
+
 ## Current baseline
 
 - The tagged release is [v1.0.0](https://github.com/coconuthead-Sentinel-core/accessible-reading-study-workstation/tree/v1.0.0).
