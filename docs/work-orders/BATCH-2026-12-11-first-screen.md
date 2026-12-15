@@ -304,6 +304,12 @@ line across the A–E key. The readable part is “lanning tomorrow — hit
 The start of “Planning” is covered by “E=eliminate.” The list still
 says nothing was captured.
 
+On 2026-12-15 the same click still drew that red line across the key.
+The readable run is “A·must B·should C·nice D·delegate
+E·eliminatelanning tomorrow — hit on the tasks for Wed Dec 16. A
+minute planning save”. The P of Planning is still under E·eliminate.
+The calendar mark is not visible. The sentence ends at “save.”
+
 The owner’s order for this room is Brian Tracy’s ABCDE method, which
 is what the on-screen key already says: A must, B should, C nice,
 D delegate, E eliminate. Type the task, choose the letter, click
@@ -665,6 +671,49 @@ A past time says, on the form, that no reminder will fire. One line
 saved for a later day in the week appears on that column, and one
 line saved for the next week appears there after Next.
 
+## Plan tomorrow — 2026-12-15
+
+**Plan tomorrow** is in scope. It sets the warehouse schedule day so
+the row control can file a task onto that day. It does not, by itself,
+move the five warehouse lines onto the planner. The hospice lines
+remain test data.
+
+### What passed
+
+**Plan tomorrow** and **Intention** are labeled. The click changed
+**Schedule day**. The message names Wednesday, December 16, and
+Wednesday is the weekday of 2026-12-16.
+
+### B25 — Plan tomorrow jumped from the 14th to the 16th
+
+Before the click, **Schedule day** read 2026-12-14. After the click
+it read 2026-12-16. The day after December 14 is December 15. The
+button does not add one day to the date in the box. It replaces that
+date with the computer’s tomorrow. This message was sent just after
+midnight on December 15, so the computer’s tomorrow is December 16.
+The screen never said that today had become December 15. The person
+saw 14 become 16.
+
+The red message is the same failure as B17. It is drawn on the A–E
+key. “E·eliminate” and “Planning” are one smashed word. The sentence
+the control means to show is “Planning tomorrow — hit the calendar
+mark on the tasks for Wed Dec 16. A minute planning saves ten.” The
+screen shows a fragment of that, and it does not say that Wednesday
+has no tasks filed yet.
+
+When this item is authorized, **Plan tomorrow** moves the date in the
+box forward by one day, and the message names that date in full. If
+the computer’s date and the date in the box are different, the
+message says both before it changes the box. The message sits on its
+own line, under the A–E key, and the whole sentence can be read,
+including the word for the calendar control. If that day has no tasks
+filed, the message says so.
+
+**Pass.** From 2026-12-14 the next schedule day is 2026-12-15, unless
+the message has already said that today is 2026-12-15 and tomorrow is
+2026-12-16. The A–E key stays readable. The planning sentence is
+whole. An empty target day is called empty.
+
 ## Not this batch
 
 A helper the person can talk to was not on the first screen. The line
@@ -688,4 +737,6 @@ B23 is the Idea Warehouse from that test: five ordered checks,
 the letter’s meaning on the row, and Schedule and Done as
 different controls. B24 is Intention from that test: the planner
 line matches the preview, and a later day can be named.
+B25 is Plan tomorrow from 2026-12-15: one day forward from the
+date in the box, and the message clear of the A–E key.
 One sitting of coding is one of those groups, not all of them.
