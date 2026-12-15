@@ -29240,6 +29240,13 @@ class BookReader:
         tk.Label(head, text="Capture everything — never trust a task to memory.",
                  bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 10)
                  ).pack(side=tk.LEFT, padx=(12, 0))
+        _primary = ((self._load_handoff_state() or {}).get("session_primary_task")
+                    or "").strip()
+        if _primary:
+            tk.Label(win, text=f"This sitting: {_primary}", bg=BG_DARK,
+                     fg=FG_TEXT, font=("Segoe UI", 10), wraplength=680,
+                     justify=tk.LEFT, anchor=tk.W, padx=14).pack(
+                         fill=tk.X, pady=(6, 0))
 
         # ---- rapid capture row ----
         cap = tk.Frame(win, bg=BG_DARK, padx=12, pady=8)
@@ -29417,17 +29424,20 @@ class BookReader:
             pm.configure(width=2, font=("Segoe UI", 10, "bold"), bg=pcolor,
                          fg=_ink(pcolor), highlightbackground=pcolor)
             pm.pack(side=tk.LEFT, padx=(0, 6))
+            tk.Label(rf, text=_ideas.priority_word(pri), bg=BG_PANEL,
+                     fg=FG_TEXT, font=("Segoe UI", 9, "bold")).pack(
+                         side=tk.LEFT, padx=(0, 6))
             tk.Button(rf, text="⭐" if bt else "☆",
                       command=lambda t=tid, c=bt, bo=big_open: _toggle_big(t, c, bo),
                       font=("Segoe UI", 11), bg=BG_PANEL,
                       fg=ACCENT_AMBER if bt else FG_MUTED, activebackground=BG_PANEL,
                       relief=tk.FLAT, bd=0, cursor="hand2").pack(side=tk.LEFT, padx=(0, 6))
             # (🗑 Big-Three task delete removed — Delete/Remove widgets were taken out.)
-            tk.Button(rf, text="✓", command=lambda t=tid: _done(t),
+            tk.Button(rf, text=_ideas.done_button(), command=lambda t=tid: _done(t),
                       font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=ACCENT_GREEN,
                       activebackground=BG_PANEL, relief=tk.FLAT, bd=0,
                       cursor="hand2").pack(side=tk.RIGHT, padx=(4, 0))
-            sched_txt = f"📅 {sd}" if st == "scheduled" else "📅 Add"
+            sched_txt = _ideas.schedule_button(st, sd)
             tk.Button(rf, text=sched_txt,
                       command=lambda t=tid, x=txt: _schedule(t, x),
                       font=("Segoe UI", 9, "bold"), bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),

@@ -15,6 +15,7 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   and verification references.
 
 ### Fixed
+- **Idea Warehouse rows say what the letter means.** A row shows Must, Should, Nice, Delegate, or Eliminate beside its letter. The row button says **Schedule**, and after it is used it shows the day. The other button says **Done**. The sitting’s one primary task is named above the list.
 - **Plan tomorrow moves the schedule day one day forward.** From December 14 the next day is December 15. If the box and the computer date differ, the message names both. The message sits under the A–E key. An empty target day says it has no tasks filed.
 - **First screen names one purpose and counts finished work.** The purpose heading asks for a purpose. The scoreboard reads “0 of 3 done,” the measures button says **Daily lead measures**, and each activity shows its whole sentence with **Mark done**. The book tip wraps. The opening status does not send the person to the Vision Board.
 - **Focus opens on the named task.** Before a block is started, the bar is the minute choice, **Start**, and **Exit**. **Done** and **End block** appear after **Start**, and **Done** stays to the right of **Start**. The minute choice reads **30 min**. "Do it now!" shows while the clock is running.
