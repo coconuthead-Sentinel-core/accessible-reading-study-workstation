@@ -355,6 +355,15 @@ existing session and snapshot records.
 ```text
 OPEN Session setup with the handoff and session fields
 SHOW the purpose text at rest with Edit beside it
+WHEN Edit is pressed
+    OPEN a box that wraps the sentence
+    OFFER Cut, Copy, Paste, Select all, and Clear on right-click
+    ON OK, save the sentence and say Purpose saved
+WHEN Daily lead measures is open
+    OFFER that same mouse menu on each line
+    An empty line still retires that measure on Save
+THE toolbar reads with Piper Amy and Piper Ryan when those files are installed
+    The installer fetches both. The files are not stored in git
 MARK the selected embedded page
 SHOW End session when the saved start has no matching finish
     A legacy finish older than the start belongs to the previous session
@@ -362,6 +371,13 @@ IN a separate Session Start window, put the task and notes before the handoff
     and scroll the form above the fixed timer and action row
 WHEN Session setup is selected
     SHOW the existing form and keep the timer state
+    SHOW Today's task from opening_task of the saved primary task
+    SHOW the leftover line from leftover_line of the open planner
+        tasks and count_do_items of the Do Now body
+    An empty task says "Name one task for this sitting."
+    Both leftover counts at zero leave that line empty
+    session_briefing stays in the kernel. This panel does not call it.
+    The wheel gate looks for those three calls inside the builder
 WHEN Begin Session is pressed
     WRITE the new start, task, and notes using atomic file replacement
     IF saved, show End session, open Do Now, and start the chosen duration

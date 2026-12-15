@@ -8012,8 +8012,13 @@ class BookReader:
                            text=("🎉 FUNDED!" if pct >= 1.0 else f"{round(pct*100)}%"),
                            fill="white", font=("Segoe UI", 9, "bold"))
 
-    def _ask_text(self, title, prompt, initial=""):
-        """Modal text prompt used for short but important user-entered labels."""
+    def _ask_text(self, title, prompt, initial="", *, multiline=False):
+        """Text prompt for a short label, or a wrapping sentence.
+
+        Right-click offers Cut, Copy, Paste, Select all, and Clear.
+        There is no grab: a grab froze the toolbar on the glossary
+        dialog, and this box is the same kind of entry.
+        """
         dlg = tk.Toplevel(self.root)
         dlg.title(title); dlg.configure(bg=BG_DARK)  # no transient(): keep min/max
         try:
@@ -8021,27 +8026,53 @@ class BookReader:
         except tk.TclError:
             sw, sh = 1280, 800
         w = min(620, max(460, sw - 100))
-        h = min(260, max(210, sh - 140))
+        if multiline:
+            h = min(420, max(340, sh - 120))
+            dlg.minsize(440, 320)
+        else:
+            h = min(260, max(210, sh - 140))
+            dlg.minsize(440, 210)
         dlg.geometry(f"{w}x{h}+{max(0, (sw-w)//2)}+{max(0, (sh-h)//2 - 20)}")
-        dlg.minsize(440, 210)
         body = tk.Frame(dlg, bg=BG_DARK, padx=22, pady=18)
         body.pack(fill=tk.BOTH, expand=True)
         tk.Label(body, text=prompt, bg=BG_DARK, fg=FG_TEXT, wraplength=w - 60,
                  justify=tk.LEFT, font=("Segoe UI", 11)).pack(fill=tk.X, pady=(0, 14))
-        var = tk.StringVar(value=initial)
-        ent = tk.Entry(body, textvariable=var, bg=BG_INPUT, fg=FG_TEXT,
-                       insertbackground=FG_TEXT, relief=tk.FLAT,
-                       font=("Segoe UI", 14))
-        ent.pack(fill=tk.X, ipady=7)
-        ent.focus_set()
-        ent.icursor(tk.END)
         result = {"v": None}
+        if multiline:
+            ent = tk.Text(body, height=4, wrap=tk.WORD, bg=BG_INPUT, fg=FG_TEXT,
+                          insertbackground=FG_TEXT, relief=tk.FLAT,
+                          font=("Segoe UI", 14), undo=True)
+            if initial:
+                ent.insert("1.0", initial)
+            ent.mark_set("insert", "end-1c")
+
+            def _value():
+                return ent.get("1.0", "end-1c").strip()
+        else:
+            var = tk.StringVar(value=initial)
+            ent = tk.Entry(body, textvariable=var, bg=BG_INPUT, fg=FG_TEXT,
+                           insertbackground=FG_TEXT, relief=tk.FLAT,
+                           font=("Segoe UI", 14))
+
+            def _value():
+                return var.get().strip()
+        brow = tk.Frame(body, bg=BG_DARK)
+        if multiline:
+            brow.pack(side=tk.BOTTOM, pady=(18, 0))
+            ent.pack(fill=tk.BOTH, expand=True)
+        else:
+            ent.pack(fill=tk.X, ipady=7)
+            brow.pack(side=tk.BOTTOM, pady=(18, 0))
+        self._attach_clipboard_menu(
+            ent, clear_cmd=lambda w=ent: self._clear_input(w),
+            clear_label="Clear", track_for_mic=False)
+        ent.focus_set()
+        if not multiline:
+            ent.icursor(tk.END)
 
         def _ok():
-            result["v"] = var.get().strip()
+            result["v"] = _value()
             dlg.destroy()
-        brow = tk.Frame(body, bg=BG_DARK)
-        brow.pack(side=tk.BOTTOM, pady=(18, 0))
         tk.Button(brow, text="OK", command=_ok, font=("Segoe UI", 10, "bold"),
                   bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN), activebackground=ACCENT_GREEN,
               relief=tk.FLAT, padx=30, pady=6, cursor="hand2",
@@ -8050,12 +8081,8 @@ class BookReader:
                   font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
               activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=24, pady=6,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=4)
-        ent.bind("<Return>", lambda _e: _ok())
+        ent.bind("<Return>", lambda _e: (_ok() or "break"))
         dlg.bind("<Escape>", lambda _e: dlg.destroy())
-        try:
-            dlg.grab_set()
-        except tk.TclError:
-            pass
         self.root.wait_window(dlg)
         return result["v"]
 
@@ -10231,7 +10258,7 @@ class BookReader:
         cur = self._mdp_get()
         val = self._ask_text(
             "State your purpose",
-            purpose_prompt(), cur)
+            purpose_prompt(), cur, multiline=True)
         if val is None:
             return
         st = self._load_handoff_state() or {}
@@ -30236,6 +30263,9 @@ class BookReader:
                             font=("Segoe UI", 11))
             _ent.pack(side=tk.LEFT, fill=tk.X, expand=True,
                       padx=(6, 0), ipady=3)
+            self._attach_clipboard_menu(
+                _ent, clear_cmd=lambda w=_ent: self._clear_input(w),
+                clear_label="Clear", track_for_mic=False)
             # W-07b (2026-12-11). `_show_focused` was DEFINED and never
             # BOUND -- it existed, it was correct, and it never ran once.
             # A handler nothing calls is not a feature; it reads as one
