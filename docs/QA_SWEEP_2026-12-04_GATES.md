@@ -1044,7 +1044,11 @@ The installer still defaults to `en_US-amy-medium` alone. Filed as
 [Batch 2026-12-15](work-orders/BATCH-2026-12-15-toolbar.md), item B27.
 The owner then opened the voice menu. It shows **⚠ Neural voices not
 installed**. The code half of this gate is still doing its job. The
-voice files are still absent.
+voice files are still absent. The same morning he asked that the next
+batch install both a female voice and a male voice. Amy remains the
+female voice the installer already names. The male model file is
+still unnamed. Ryan remains the example from this note, not a new
+choice.
 
 **Two blind gates were found and fixed in this block.** One asserted the
 warning entry's *name* appeared in the file — it still appears in

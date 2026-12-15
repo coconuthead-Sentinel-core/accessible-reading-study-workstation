@@ -42,6 +42,14 @@ The male model was never written down. The 2026-12-04 note gives
 record that Ryan was the voice installed on the machine. Which two
 models were originally installed is still a fact only the owner has.
 
+On 2026-12-15, about 4:22 AM America/Chicago, the owner asked that the
+next batch install both, if possible: one female voice and one male
+voice. That is the requirement for this item. The female voice already
+named by the installer is **en_US-amy-medium**. The male voice is a
+male Piper model. This walk did not choose a new file name for him.
+**en_US-ryan-medium** remains the example already on the record, not a
+choice made today. No download was run.
+
 ## B27 — The two neural voices are not on the toolbar
 
 The docked toolbar’s voice control showed **Windows: Microsoft David
@@ -55,12 +63,13 @@ what it was written to do: the absence is in the menu, where he looks.
 The voice files are still not on the machine, so there is still no
 Piper voice to pick.
 
-**Pass.** The voice menu lists the two Piper voices by name, and Read
-speaks with the one the owner picks. Microsoft voices may stay in the
-list. If the voice files are not on the machine, the menu says they
-are not installed and names `scripts/install_tts.ps1`. The male voice
-is not chosen by a later assistant. The owner names it before any
-download.
+**Pass.** The voice menu lists one female Piper voice and one male
+Piper voice, and Read speaks with the one the owner picks. The female
+voice is **en_US-amy-medium**. The male voice is a male Piper model.
+Microsoft voices may stay in the list. If the voice files are not on
+the machine, the menu says they are not installed and names
+`scripts/install_tts.ps1`.
 
-No code in this walk. The four lines still have to be agreed before
-anyone installs a voice or edits the installer.
+No download in this walk. The four lines still have to be agreed
+before anyone runs the installer or edits it. The owner has already
+said the pair is one female voice and one male voice.
