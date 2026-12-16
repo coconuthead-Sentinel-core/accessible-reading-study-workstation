@@ -987,9 +987,8 @@ class BookReader:
         # (_planning_btn, _track_btn, …) are reassigned to the new
         # doors when the Session panel builds; the flashers are
         # getattr-guarded meanwhile.
-        # Mic feature was removed — keep a None stub so dead references
-        # that still touch self.mic_btn / self._whisper_quality_var
-        # don't crash.
+        # Voice note and Quality are built on the floating toolbar.
+        # They start empty so a reference before that build does not crash.
         self.mic_btn = None
         self._whisper_quality_var = None
 
@@ -1450,6 +1449,26 @@ class BookReader:
         except (tk.TclError, ValueError):
             pass
 
+    def _ftb_labeled_picker(self, parent, caption, variable, options,
+                            width, command=None):
+        """Name above the value. The menu text stays the value.
+
+        The dropdown mark is the menu's own indicator. It is not written
+        into the value, because the OptionMenu shows its textvariable.
+        """
+        pair = tk.Frame(parent, bg=BG_PANEL)
+        tk.Label(pair, text=caption, bg=BG_PANEL, fg=FG_MUTED,
+                 font=("Segoe UI", 8, "bold")).pack(side=tk.TOP, anchor="w")
+        if command is None:
+            om = tk.OptionMenu(pair, variable, *options)
+        else:
+            om = tk.OptionMenu(pair, variable, *options, command=command)
+        _style_optionmenu(om)
+        om.configure(width=width, font=("Segoe UI", 9, "bold"),
+                     indicatoron=True)
+        om.pack(side=tk.TOP, anchor="w")
+        return om
+
     def _build_floating_toolbar_widgets(self, parent) -> None:
         # Drag grip on the left — drag to move the floating Toplevel.
         grip = tk.Label(parent, text="⋮⋮", bg=BG_PANEL, fg=FG_MUTED,
@@ -1493,119 +1512,65 @@ class BookReader:
         body.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
         self._ftb_body = body
 
-        # Installed: the Fast / Accurate / Best Whisper-quality picker.
+        # Five groups, each one flow item, so a wrap moves a whole job.
+        # 2026-12-16. Labels sit above the pickers. Read and Voice are
+        # separate groups: one Read frame was wider than a 760px strip.
         if self._whisper_quality_var is None:
             self._whisper_quality_var = tk.StringVar(value="Accurate")
-        body.add(tk.Label(body, text="Quality:", bg=BG_PANEL, fg=FG_MUTED,
-                 font=("Segoe UI", 9, "bold")))
-        _ftb_q = tk.OptionMenu(body, self._whisper_quality_var,
-                               "Fast", "Accurate", "Best",
-                               command=self._set_mic_quality)
-        _style_optionmenu(_ftb_q)
-        _ftb_q.configure(width=9, font=("Segoe UI", 9, "bold"))
-        body.add(_ftb_q)
+        if self._ftb_read_scope_var is None:
+            self._ftb_read_scope_var = tk.StringVar(value="Entire text")
+        if self._ftb_read_color_var is None:
+            self._ftb_read_color_var = tk.StringVar(value="Yellow")
 
-        # Installed: 🎤 Voice toggle button. Self.mic_btn is reassigned to
-        # this widget so _start_mic / _stop_mic can flip its label between
-        # "🎤  Voice" and "■  Stop mic", just like the original topbar one.
+        dictate = tk.Frame(body, bg=BG_PANEL)
         mic_btn = tk.Button(
-            body, text=self.MIC_IDLE, command=self.toggle_mic,
+            dictate, text=self.MIC_IDLE, command=self.toggle_mic,
             font=("Segoe UI", 9, "bold"),
             bg=ACCENT_MIC, fg=_ink(ACCENT_MIC), activebackground=ACCENT_MIC,
             relief=tk.FLAT, padx=10, pady=2, cursor="hand2", borderwidth=0,
-            # QA-03: sized for the LONGEST state it will ever be told to
-            # show, not for the one it is born with. The button was
-            # created saying "Voice" and reconfigured to "Voice note"
-            # after the first dictation; inside a PanedWindow the pane
-            # keeps the width it was given, so it rendered "Voice not".
+            # QA-03: sized for the longest state, not the birth label.
             width=_labels.widest(self.MIC_LABELS))
-        body.add(mic_btn)
+        mic_btn.pack(side=tk.LEFT, padx=3)
         self.mic_btn = mic_btn
+        _ftb_q = self._ftb_labeled_picker(
+            dictate, "Quality", self._whisper_quality_var,
+            ("Fast", "Accurate", "Best"), 9, command=self._set_mic_quality)
+        _ftb_q.master.pack(side=tk.LEFT, padx=3)
 
-        # Installed: 🔊 Read toggle for proofreading dictated text.
-        # Reads the widget the user was last typing/dictating into
-        # (self._mic_target); if there's a selection, only the selection
-        # is spoken. Click again to stop. self._ftb_read_btn keeps a
-        # reference so the handler can flip its label.
+        read = tk.Frame(body, bg=BG_PANEL)
         read_btn = tk.Button(
-            body, text="🔊 Read", command=self._ftb_read_toggle,
+            read, text="🔊 Read", command=self._ftb_read_toggle,
             font=("Segoe UI", 9, "bold"),
             bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN), activebackground=ACCENT_GREEN,
             relief=tk.FLAT, padx=10, pady=2, cursor="hand2", borderwidth=0)
-        body.add(read_btn)
+        read_btn.pack(side=tk.LEFT, padx=3)
         self._ftb_read_btn = read_btn
+        _ftb_rs = self._ftb_labeled_picker(
+            read, "Scope", self._ftb_read_scope_var,
+            ("Entire text", "Sentence", "Word"), 10)
+        _ftb_rs.master.pack(side=tk.LEFT, padx=3)
+        _ftb_rc = self._ftb_labeled_picker(
+            read, "Highlight", self._ftb_read_color_var,
+            tuple(self.HIGHLIGHT_COLORS.keys()), 7)
+        _ftb_rc.master.pack(side=tk.LEFT, padx=3)
 
-        # Scope picker for 🔊 Read.
-        if self._ftb_read_scope_var is None:
-            self._ftb_read_scope_var = tk.StringVar(value="Entire text")
-        _ftb_rs = tk.OptionMenu(
-            body, self._ftb_read_scope_var,
-            "Entire text", "Sentence", "Word")
-        _style_optionmenu(_ftb_rs)
-        _ftb_rs.configure(width=10, font=("Segoe UI", 9, "bold"))
-        body.add(_ftb_rs)
+        voice = tk.Frame(body, bg=BG_PANEL)
+        # QA-03: width comes from the installed voice names, capped at 24.
+        _voice_w = max(12, min(24, _labels.widest(self.available_voices)))
+        _ftb_voice = self._ftb_labeled_picker(
+            voice, "Voice", self.voice_var, tuple(self.available_voices),
+            _voice_w, command=self._on_voice_change)
+        _ftb_voice.master.pack(side=tk.LEFT, padx=3)
+        _ftb_sp = self._ftb_labeled_picker(
+            voice, "Speed", self.read_speed_var,
+            tuple(self.READ_SPEEDS.keys()), 9,
+            command=self._on_read_speed_change)
+        _ftb_sp.master.pack(side=tk.LEFT, padx=3)
 
-        # Follow-along highlight picker for 🔊 Read. While the toolbar
-        # is reading, the spoken region is painted with this color
-        # (temporary — the highlight is cleared when reading ends).
-        if self._ftb_read_color_var is None:
-            self._ftb_read_color_var = tk.StringVar(value="Yellow")
-        _ftb_rc = tk.OptionMenu(
-            body, self._ftb_read_color_var,
-            *list(self.HIGHLIGHT_COLORS.keys()))
-        _style_optionmenu(_ftb_rc)
-        _ftb_rc.configure(width=7, font=("Segoe UI", 9, "bold"))
-        body.add(_ftb_rc)
-
-        # Re-installed: TTS Voice picker (to switch between Piper options and Windows SAPI)
-        _ftb_voice = tk.OptionMenu(
-            body, self.voice_var,
-            *self.available_voices,
-            command=self._on_voice_change)
-        _style_optionmenu(_ftb_voice)
-        # QA-03: sized from the voice names actually installed on this
-        # machine rather than a guessed 12, so a long SAPI label like
-        # "Windows: Microsoft David Desktop" does not crowd the control
-        # beside it. Capped so one freakish driver name cannot push the
-        # rest of the bar off the window; past the cap the picker simply
-        # clips its own text instead of its neighbour's.
-        _ftb_voice.configure(
-            width=max(12, min(24, _labels.widest(self.available_voices))),
-            font=("Segoe UI", 9, "bold"))
-        body.add(_ftb_voice)
-
-        # 🐢/🐇 Reading speed picker — rushed speech is garbled speech,
-        # especially for dyslexia; slower Piper output is also clearer.
-        _ftb_sp = tk.OptionMenu(body, self.read_speed_var,
-                                *self.READ_SPEEDS.keys(),
-                                command=self._on_read_speed_change)
-        _style_optionmenu(_ftb_sp)
-        _ftb_sp.configure(width=9, font=("Segoe UI", 9, "bold"))
-        body.add(_ftb_sp)
-
-        # ── Accessibility: text size (A- / A+) + formatting preset ▾ for
-        # the Study read-panes (Topics / Commentary / Glossary). Sight
-        # impairment → bigger text; ADHD / dyslexia / dysgraphia → a
-        # formatting preset (OpenDyslexic, generous leading). ────────────
-        # A− / A+ — real Buttons. The traffic-light Buttons in THIS SAME bar
-        # click reliably; the earlier Canvas "road-marker" version did not fire
-        # here, so A−/A+ read as dead "empty plugs". Styled as white/black sign
-        # plates via a raised border. Together they are ONE toggle: the
-        # last-pressed is white, the other black.
-        # GATE-03 (owner, 2026-12-04): "there's a minus sign, but
-        # there's no plus sign." A+ WAS drawn -- at the far LEFT of row
-        # 2, while A− ended row 1 at the far right. Registered as two
-        # separate flow items, the wrap was free to put a row boundary
-        # and the full width of the bar between two halves of one
-        # control, and the only user of this application looked at the
-        # bar and concluded a control did not exist.
-        #
-        # They go in one sub-frame added as a SINGLE flow item, so the
-        # wrap moves them together or not at all. Nothing else on the
-        # bar changes position: reordering a toolbar the owner has
-        # learned by position has its own cost, and this finding is
-        # about the PAIR, not the layout.
-        _font_pair = tk.Frame(body, bg=body.cget("bg"))
+        # A− / A+ stay one pair inside Text. GATE-03: two flow items let
+        # a wrap hide A+ on the next row.
+        text = tk.Frame(body, bg=BG_PANEL)
+        _font_pair = tk.Frame(text, bg=BG_PANEL)
         dec_btn = tk.Button(
             _font_pair, text="A−",
             command=lambda: (self._study_font_step(-1),
@@ -1620,23 +1585,17 @@ class BookReader:
             font=("Segoe UI", 13, "bold"), relief=tk.RAISED, bd=3,
             padx=9, pady=1, cursor="hand2", takefocus=0, borderwidth=3)
         inc_btn.pack(side=tk.LEFT)
-        body.add(_font_pair)
+        _font_pair.pack(side=tk.LEFT, padx=3)
         self._ftb_dec_btn = dec_btn
         self._ftb_inc_btn = inc_btn
         self._ftb_set_font_toggle(getattr(self, "_ftb_font_active", "dec"))
-
         from lyceum.legibility import preset_names as _pnames
-        _ftb_fmt = tk.OptionMenu(body, self.study_preset_var, *_pnames(),
-                                 command=self._on_study_preset_change)
-        _style_optionmenu(_ftb_fmt)
-        _ftb_fmt.configure(width=12, font=("Segoe UI", 9, "bold"))
-        body.add(_ftb_fmt)
+        _ftb_fmt = self._ftb_labeled_picker(
+            text, "Format", self.study_preset_var, tuple(_pnames()), 12,
+            command=self._on_study_preset_change)
+        _ftb_fmt.master.pack(side=tk.LEFT, padx=3)
 
-        # Universal action group — a TRAFFIC LIGHT with the word ABOVE each
-        # colored lamp: green Add · yellow Save · red Delete. Same cluster,
-        # same colors, same place in every panel — a zero-instruction "safe
-        # spot" (color == meaning; the word names it) for a visual/tactile,
-        # ADHD/dyslexia learner.
+        # Universal action group — word above each lamp.
         light = tk.Frame(body, bg=BG_PANEL)
 
         def _signal(word, icon, lamp, lamp_active, cmd, ink="white"):
@@ -1658,7 +1617,15 @@ class BookReader:
                            self._ftb_action_save, ink="#0f172a")
         rem_btn = _signal("Delete", "🗑", "#ef4444", "#dc2626",
                           self._ftb_action_remove)
-        body.add(light)
+        self._ftb_groups = (
+            ("Dictate", dictate),
+            ("Read", read),
+            ("Voice", voice),
+            ("Text", text),
+            ("Actions", light),
+        )
+        for _name, group in self._ftb_groups:
+            body.add(group)
         # Lay the strip out now (and it re-flows on every resize).
         try:
             body.after(0, body.finalize)

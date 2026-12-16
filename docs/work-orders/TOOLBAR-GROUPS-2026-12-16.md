@@ -52,3 +52,14 @@ at the top right. No group is split.
 
 The group names sit under the boxes. The picker names sit above
 the values. That is the diagram the owner accepted.
+
+## Sprint
+
+Falcon 4 sent the green light on 2026-12-16. Falcon 1 authorized
+the sprint in the same sitting. The five groups are built in
+`_build_floating_toolbar_widgets`. Each group is one item in the
+wrapping strip. The name sits above the picker. The menu indicator
+stays separate from the value. `tests/test_toolbar_groups.py`
+measures a mapped window: two rows at 1097, and whole-group wrap
+at 760. Review of the diff is still ahead. The live bar has not
+been walked yet.
