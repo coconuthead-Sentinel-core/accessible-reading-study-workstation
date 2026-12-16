@@ -4,6 +4,13 @@ Start here when designing a change, checking a fix, or seeing a symptom again.
 The owner's standing check-in rule is the [Sentinel game rule](Sentinel-Game-Rule.md).
 The first-screen walk of 2026-12-11 is [Batch 2026-12-11](../work-orders/BATCH-2026-12-11-first-screen.md). Identification only. Code waits for the owner.
 The toolbar walk of 2026-12-15 is [Batch 2026-12-15](../work-orders/BATCH-2026-12-15-toolbar.md). The owner authorized the code the same morning. B28 and B29: the purpose box wraps and has a right-click Cut, Copy, Paste, Select all, and Clear. B30: each Daily lead measures line has that menu, and an empty line still retires the measure on Save. B27: the installer fetches Piper Amy and Piper Ryan. Ryan is the male file named in the 2026-12-04 note. The files are not downloaded by this change. B31 is the already-merged B22 behavior and was not recoded. On December 15, about 9:30 AM America/Chicago, the owner required pull request 56 to wait until `test_wheel_navigation_color_and_goal_carry` matched Session setup. That gate now looks for `opening_task`, `leftover_line`, and `count_do_items`. Both CI checks passed (Python 3.13 at 9:46 AM and 3.11 at 9:50 AM America/Chicago); PR #56 was merged into `main` as `8383d515612d6c76ffb91fa6c523ba90ab7bbb17` at 9:54 AM. Owner screen check pending.
+
+The pre-code toolbar-group design for 2026-12-16 is recorded in the
+[work order and pseudocode](../work-orders/TOOLBAR-GROUPS-2026-12-16.md),
+with its [accepted schematic](../work-orders/toolbar-groups-2026-12-16.jpg).
+This is the agreed design baseline, not implementation authorization.
+Do not write toolbar code until the owner authorizes the sprint.
+
 The [Sentinel Change Record skill](../../.claude/skills/sentinel-change-record/SKILL.md)
 describes how to update the records. The [repository workflow](Development-Workflow.md#1-the-four-stations-and-the-golden-rule)
 identifies all four stations.
