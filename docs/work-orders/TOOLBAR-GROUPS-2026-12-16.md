@@ -59,7 +59,21 @@ Falcon 4 sent the green light on 2026-12-16. Falcon 1 authorized
 the sprint in the same sitting. The five groups are built in
 `_build_floating_toolbar_widgets`. Each group is one item in the
 wrapping strip. The name sits above the picker. The menu indicator
-stays separate from the value. `tests/test_toolbar_groups.py`
-measures a mapped window: two rows at 1097, and whole-group wrap
-at 760. Review of the diff is still ahead. The live bar has not
-been walked yet.
+stays separate from the value.
+
+Falcon 1 opened the live bar. Falcon 4 compared it to the diagram
+on 2026-12-17 and named four gaps: no box or name under a group,
+the hollow menu mark, buttons sitting high beside the pickers, and
+Tour beside Undock. The visual pass draws a 1px box around each
+group and puts Dictate, Read, Voice, Text, and Actions under the
+controls. The hollow mark is off. A separate ▾ posts the menu and
+is not stored in the value. Voice note, Read, and the A− / A+ pair
+pack in the center of their rows. Tour sits above Undock in one
+right-edge frame, created before the wrapping strip.
+
+`tests/test_toolbar_groups.py` measures a mapped window with the
+long Microsoft David voice. At 1097 the rows are still Dictate,
+Read, and Voice, then Text and Actions. Stacking Tour makes the
+strip wider, so at 760 Voice and Text share the middle row and
+Actions wraps alone. Each group stays whole, and the right edge
+stays inside the bar.

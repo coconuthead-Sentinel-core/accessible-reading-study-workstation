@@ -1453,21 +1453,52 @@ class BookReader:
                             width, command=None):
         """Name above the value. The menu text stays the value.
 
-        The dropdown mark is the menu's own indicator. It is not written
-        into the value, because the OptionMenu shows its textvariable.
+        The hollow Motif indicator is off. A separate ▾ posts the menu.
+        The mark is not written into the textvariable.
         """
         pair = tk.Frame(parent, bg=BG_PANEL)
         tk.Label(pair, text=caption, bg=BG_PANEL, fg=FG_MUTED,
                  font=("Segoe UI", 8, "bold")).pack(side=tk.TOP, anchor="w")
+        line = tk.Frame(pair, bg=BG_PANEL)
+        line.pack(side=tk.TOP, anchor="w")
         if command is None:
-            om = tk.OptionMenu(pair, variable, *options)
+            om = tk.OptionMenu(line, variable, *options)
         else:
-            om = tk.OptionMenu(pair, variable, *options, command=command)
+            om = tk.OptionMenu(line, variable, *options, command=command)
         _style_optionmenu(om)
         om.configure(width=width, font=("Segoe UI", 9, "bold"),
-                     indicatoron=True)
-        om.pack(side=tk.TOP, anchor="w")
+                     indicatoron=False)
+        om.pack(side=tk.LEFT, anchor="center")
+
+        def _post(_event=None, menu=om["menu"], widget=om):
+            try:
+                menu.tk_popup(widget.winfo_rootx(),
+                              widget.winfo_rooty() + widget.winfo_height())
+            finally:
+                try:
+                    menu.grab_release()
+                except tk.TclError:
+                    pass
+
+        cue = tk.Button(
+            line, text="▾", command=_post,
+            font=("Segoe UI", 9, "bold"),
+            bg=BG_INPUT, fg=FG_TEXT, activebackground=ACCENT_SLATE,
+            activeforeground=_ink(ACCENT_SLATE),
+            relief=tk.FLAT, padx=4, pady=2, cursor="hand2", borderwidth=0)
+        cue.pack(side=tk.LEFT, anchor="center")
+        om._ftb_pair = pair
         return om
+
+    def _ftb_group(self, body, name):
+        """One bordered job. The name sits under the controls."""
+        box = tk.Frame(body, bg=BG_PANEL, highlightthickness=1,
+                       highlightbackground=ACCENT_SLATE)
+        tk.Label(box, text=name, bg=BG_PANEL, fg=FG_MUTED,
+                 font=("Segoe UI", 8)).pack(side=tk.BOTTOM)
+        row = tk.Frame(box, bg=BG_PANEL)
+        row.pack(side=tk.TOP, fill=tk.X, padx=4, pady=3)
+        return box, row
 
     def _build_floating_toolbar_widgets(self, parent) -> None:
         # Drag grip on the left — drag to move the floating Toplevel.
@@ -1487,20 +1518,26 @@ class BookReader:
         # standard control spec (same font/padding as 🎤 Voice/🔊 Read)
         # so the shell is uniform with the features — consistency and
         # standards (Nielsen #4).
+        # Tour sits above Undock, before the wrapping strip is built.
+        # The pair is one right-edge stack, matching the accepted diagram.
         dock_text = "⇱ Undock" if self._ftb_is_docked else "⇲ Dock ▼"
+        shell = tk.Frame(parent, bg=BG_PANEL)
+        shell.pack(side=tk.RIGHT, anchor="n", padx=4, pady=3)
+        tour_btn = tk.Button(
+            shell, text="❓ Tour", command=self._ftb_show_tour,
+            font=("Segoe UI", 9, "bold"), bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
+            activebackground=ACCENT_CYAN, relief=tk.FLAT,
+            padx=10, pady=2, cursor="hand2", borderwidth=0)
+        tour_btn.pack(side=tk.TOP, fill=tk.X)
         self._ftb_dock_btn = tk.Button(
-            parent, text=dock_text,
+            shell, text=dock_text,
             command=self._floating_toolbar_toggle,
             font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
             activebackground=ACCENT_SLATE, relief=tk.FLAT,
             padx=10, pady=2, cursor="hand2", borderwidth=0)
-        self._ftb_dock_btn.pack(side=tk.RIGHT, padx=4, pady=3)
-        tour_btn = tk.Button(
-            parent, text="❓ Tour", command=self._ftb_show_tour,
-            font=("Segoe UI", 9, "bold"), bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
-            activebackground=ACCENT_CYAN, relief=tk.FLAT,
-            padx=10, pady=2, cursor="hand2", borderwidth=0)
-        tour_btn.pack(side=tk.RIGHT, padx=(0, 2), pady=3)
+        self._ftb_dock_btn.pack(side=tk.TOP, fill=tk.X)
+        self._ftb_tour_btn = tour_btn
+        self._ftb_shell = shell
 
         # Content area inside the toolbar. A wrapping strip: when the bar
         # is docked into a window narrower than the controls, it flows
@@ -1522,55 +1559,55 @@ class BookReader:
         if self._ftb_read_color_var is None:
             self._ftb_read_color_var = tk.StringVar(value="Yellow")
 
-        dictate = tk.Frame(body, bg=BG_PANEL)
+        dictate, dictate_row = self._ftb_group(body, "Dictate")
         mic_btn = tk.Button(
-            dictate, text=self.MIC_IDLE, command=self.toggle_mic,
+            dictate_row, text=self.MIC_IDLE, command=self.toggle_mic,
             font=("Segoe UI", 9, "bold"),
             bg=ACCENT_MIC, fg=_ink(ACCENT_MIC), activebackground=ACCENT_MIC,
             relief=tk.FLAT, padx=10, pady=2, cursor="hand2", borderwidth=0,
             # QA-03: sized for the longest state, not the birth label.
             width=_labels.widest(self.MIC_LABELS))
-        mic_btn.pack(side=tk.LEFT, padx=3)
+        mic_btn.pack(side=tk.LEFT, anchor="center", padx=3)
         self.mic_btn = mic_btn
         _ftb_q = self._ftb_labeled_picker(
-            dictate, "Quality", self._whisper_quality_var,
+            dictate_row, "Quality", self._whisper_quality_var,
             ("Fast", "Accurate", "Best"), 9, command=self._set_mic_quality)
-        _ftb_q.master.pack(side=tk.LEFT, padx=3)
+        _ftb_q._ftb_pair.pack(side=tk.LEFT, anchor="center", padx=3)
 
-        read = tk.Frame(body, bg=BG_PANEL)
+        read, read_row = self._ftb_group(body, "Read")
         read_btn = tk.Button(
-            read, text="🔊 Read", command=self._ftb_read_toggle,
+            read_row, text="🔊 Read", command=self._ftb_read_toggle,
             font=("Segoe UI", 9, "bold"),
             bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN), activebackground=ACCENT_GREEN,
             relief=tk.FLAT, padx=10, pady=2, cursor="hand2", borderwidth=0)
-        read_btn.pack(side=tk.LEFT, padx=3)
+        read_btn.pack(side=tk.LEFT, anchor="center", padx=3)
         self._ftb_read_btn = read_btn
         _ftb_rs = self._ftb_labeled_picker(
-            read, "Scope", self._ftb_read_scope_var,
+            read_row, "Scope", self._ftb_read_scope_var,
             ("Entire text", "Sentence", "Word"), 10)
-        _ftb_rs.master.pack(side=tk.LEFT, padx=3)
+        _ftb_rs._ftb_pair.pack(side=tk.LEFT, anchor="center", padx=3)
         _ftb_rc = self._ftb_labeled_picker(
-            read, "Highlight", self._ftb_read_color_var,
+            read_row, "Highlight", self._ftb_read_color_var,
             tuple(self.HIGHLIGHT_COLORS.keys()), 7)
-        _ftb_rc.master.pack(side=tk.LEFT, padx=3)
+        _ftb_rc._ftb_pair.pack(side=tk.LEFT, anchor="center", padx=3)
 
-        voice = tk.Frame(body, bg=BG_PANEL)
+        voice, voice_row = self._ftb_group(body, "Voice")
         # QA-03: width comes from the installed voice names, capped at 24.
         _voice_w = max(12, min(24, _labels.widest(self.available_voices)))
         _ftb_voice = self._ftb_labeled_picker(
-            voice, "Voice", self.voice_var, tuple(self.available_voices),
+            voice_row, "Voice", self.voice_var, tuple(self.available_voices),
             _voice_w, command=self._on_voice_change)
-        _ftb_voice.master.pack(side=tk.LEFT, padx=3)
+        _ftb_voice._ftb_pair.pack(side=tk.LEFT, anchor="center", padx=3)
         _ftb_sp = self._ftb_labeled_picker(
-            voice, "Speed", self.read_speed_var,
+            voice_row, "Speed", self.read_speed_var,
             tuple(self.READ_SPEEDS.keys()), 9,
             command=self._on_read_speed_change)
-        _ftb_sp.master.pack(side=tk.LEFT, padx=3)
+        _ftb_sp._ftb_pair.pack(side=tk.LEFT, anchor="center", padx=3)
 
         # A− / A+ stay one pair inside Text. GATE-03: two flow items let
         # a wrap hide A+ on the next row.
-        text = tk.Frame(body, bg=BG_PANEL)
-        _font_pair = tk.Frame(text, bg=BG_PANEL)
+        text, text_row = self._ftb_group(body, "Text")
+        _font_pair = tk.Frame(text_row, bg=BG_PANEL)
         dec_btn = tk.Button(
             _font_pair, text="A−",
             command=lambda: (self._study_font_step(-1),
@@ -1585,21 +1622,21 @@ class BookReader:
             font=("Segoe UI", 13, "bold"), relief=tk.RAISED, bd=3,
             padx=9, pady=1, cursor="hand2", takefocus=0, borderwidth=3)
         inc_btn.pack(side=tk.LEFT)
-        _font_pair.pack(side=tk.LEFT, padx=3)
+        _font_pair.pack(side=tk.LEFT, anchor="center", padx=3)
         self._ftb_dec_btn = dec_btn
         self._ftb_inc_btn = inc_btn
         self._ftb_set_font_toggle(getattr(self, "_ftb_font_active", "dec"))
         from lyceum.legibility import preset_names as _pnames
         _ftb_fmt = self._ftb_labeled_picker(
-            text, "Format", self.study_preset_var, tuple(_pnames()), 12,
+            text_row, "Format", self.study_preset_var, tuple(_pnames()), 12,
             command=self._on_study_preset_change)
-        _ftb_fmt.master.pack(side=tk.LEFT, padx=3)
+        _ftb_fmt._ftb_pair.pack(side=tk.LEFT, anchor="center", padx=3)
 
         # Universal action group — word above each lamp.
-        light = tk.Frame(body, bg=BG_PANEL)
+        light, light_row = self._ftb_group(body, "Actions")
 
         def _signal(word, icon, lamp, lamp_active, cmd, ink="white"):
-            cell = tk.Frame(light, bg=BG_PANEL)
+            cell = tk.Frame(light_row, bg=BG_PANEL)
             tk.Label(cell, text=word, bg=BG_PANEL, fg=FG_TEXT,
                      font=("Segoe UI", 9, "bold")).pack(side=tk.TOP)
             b = tk.Button(cell, text=icon, command=cmd,

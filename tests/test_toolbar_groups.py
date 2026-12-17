@@ -4,6 +4,8 @@
 _FlowFrame does not wrap the first item on a row. Each job is one
 flow item. At 1097 the first row is Dictate, Read, and Voice.
 At 760 a whole group wraps, and nothing hangs past the strip.
+Tour sits above Undock, so the strip is wider than the
+side-by-side shell. Voice and Text share the middle row.
 """
 from __future__ import annotations
 
@@ -58,6 +60,7 @@ class _Bar:
     _ftb_grow_host = app.BookReader._ftb_grow_host
     _ftb_set_font_toggle = app.BookReader._ftb_set_font_toggle
     _ftb_labeled_picker = app.BookReader._ftb_labeled_picker
+    _ftb_group = app.BookReader._ftb_group
 
 
 def _rows(groups):
@@ -65,6 +68,12 @@ def _rows(groups):
     for name, widget in groups:
         lines.setdefault(widget.winfo_y(), []).append(name)
     return [lines[y] for y in sorted(lines)]
+
+
+def _walk(widget):
+    yield widget
+    for child in widget.winfo_children():
+        yield from _walk(child)
 
 
 def _inside(widget, limit):
@@ -94,6 +103,15 @@ class ToolbarGroupMeasureTest(GuiTestCase):
             self.assertEqual(
                 _rows(bar._ftb_groups),
                 [["Dictate", "Read", "Voice"], ["Text", "Actions"]])
+            self.assertEqual(
+                bar.voice_var.get(), "Windows: Microsoft David Desktop")
+            menus = [w for w in _walk(host) if isinstance(w, tk.OptionMenu)]
+            cues = [w for w in _walk(host)
+                    if isinstance(w, tk.Button) and w.cget("text") == "▾"]
+            self.assertEqual(len(menus), 6)
+            self.assertEqual(len(cues), len(menus))
+            for menu in menus:
+                self.assertNotIn("▾", str(menu.cget("text")))
             self._edges_inside(host, bar)
         finally:
             top.destroy()
@@ -104,7 +122,7 @@ class ToolbarGroupMeasureTest(GuiTestCase):
             self.assertGreater(bar._ftb_body.winfo_width(), 1)
             self.assertEqual(
                 _rows(bar._ftb_groups),
-                [["Dictate", "Read"], ["Voice"], ["Text", "Actions"]])
+                [["Dictate", "Read"], ["Voice", "Text"], ["Actions"]])
             strip = bar._ftb_body.winfo_width()
             for _name, group in bar._ftb_groups:
                 self.assertLessEqual(group.winfo_reqwidth(), strip)
@@ -125,14 +143,21 @@ class ToolbarGroupMeasureTest(GuiTestCase):
 
     def _edges_inside(self, host, bar):
         strip = bar._ftb_body.winfo_width()
-        for _name, group in bar._ftb_groups:
-            self.assertTrue(_inside(group, strip), _name)
-        window = host.winfo_width()
-        for shell in (bar._ftb_dock_btn, ):
-            self.assertTrue(_inside(shell, window))
-        for child in host.winfo_children():
-            if isinstance(child, tk.Button) and "Tour" in child.cget("text"):
-                self.assertTrue(_inside(child, window))
+        for name, group in bar._ftb_groups:
+            self.assertTrue(_inside(group, strip), name)
+            self.assertEqual(int(group.cget("highlightthickness")), 1)
+            captions = [
+                child.cget("text") for child in group.winfo_children()
+                if isinstance(child, tk.Label)]
+            self.assertIn(name, captions)
+        host_right = host.winfo_rootx() + host.winfo_width()
+        tour = bar._ftb_tour_btn
+        dock = bar._ftb_dock_btn
+        self.assertLess(tour.winfo_rooty(), dock.winfo_rooty())
+        self.assertIs(tour.master, bar._ftb_shell)
+        for shell in (tour, dock, bar._ftb_shell):
+            right = shell.winfo_rootx() + shell.winfo_width()
+            self.assertLessEqual(right, host_right + 1)
 
 
 if __name__ == "__main__":
