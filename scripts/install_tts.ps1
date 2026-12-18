@@ -1,4 +1,4 @@
-# install_tts.ps1 — download the Piper neural-TTS engine and the two
+﻿# install_tts.ps1 — download the Piper neural-TTS engine and the two
 # default voices, and lay them out under ./tts where the app expects
 # piper.exe and the .onnx voice files.
 #
@@ -60,14 +60,24 @@ if ($Force -or -not (Test-Path $piperExe)) {
     Write-Host "Piper engine already present."
 }
 
+function Test-VoiceConfigCompatible([string]$JsonPath) {
+    if (-not (Test-Path $JsonPath)) { return $false }
+    $code = "import json,sys; from lyceum.tts_voices import voice_config_compatible; ok,reason=voice_config_compatible(json.load(open(sys.argv[1], encoding='utf-8'))); print(reason); sys.exit(0 if ok else 2)"
+    $msg = & py -3 -c $code $JsonPath 2>$null
+    if ($LASTEXITCODE -eq 0) { return $true }
+    if ($msg) { Write-Host "Re-downloading incompatible voice config: $msg" }
+    return $false
+}
+
 # --- 2. Voice models ------------------------------------------------
-# Each row names its own URL. A -Voice value used to change only the
-# file name while the download stayed Amy.
+# Each row names its own URL (pinned to v1.0.0 compatible with piper.exe).
+# Also checks any existing .onnx.json so incompatible Piper 1.5.0 configs
+# are replaced automatically without needing -Force.
 foreach ($row in $manifest.voices) {
     $onnxPath = Join-Path $voicesDir $row.onnx_name
     $jsonPath = Join-Path $voicesDir $row.json_name
-    if ((-not $Force) -and (Test-Path $onnxPath) -and (Test-Path $jsonPath)) {
-        Write-Host "Already present: $($row.id)"
+    if ((-not $Force) -and (Test-Path $onnxPath) -and (Test-VoiceConfigCompatible $jsonPath)) {
+        Write-Host "Already present (compatible): $($row.id)"
         continue
     }
     Write-Host "Downloading voice model: $($row.id) ..."

@@ -14,7 +14,7 @@ from __future__ import annotations
 PLANNING_NEXT = "Planning is next. Open Ideas."
 
 #: Canonical left-to-right room bar order (owner decision 2026-12-18):
-#: Home -> Wheel -> Goals -> Planning -> Treasury -> Track -> Study.
+#: Check-In -> City Gates -> Goals -> Plan -> Treasury -> Track -> Study.
 NAV_DOOR_ORDER: tuple[str, ...] = (
     "start",
     "wheel",
@@ -24,6 +24,44 @@ NAV_DOOR_ORDER: tuple[str, ...] = (
     "track",
     "study",
 )
+
+#: Owner-approved 7-tab Sentinel labels (Batch 2, 2026-12-18).
+NAV_TAB_LABELS: tuple[str, ...] = (
+    "Check-In",
+    "🏰 City Gates",
+    "🎯 Goals",
+    "📋 Plan",
+    "💰 Treasury",
+    "📊 Track",
+    "📓 Study",
+)
+
+
+def ensure_session_started(
+    state: dict | None,
+    now_iso: str,
+    today_iso: str,
+    primary: str = "",
+    notes: str = "",
+) -> dict:
+    """Auto-open a sitting when the owner writes a primary task or note (Q28).
+
+    Removes the need for a separate green Begin Session button while keeping
+    End session handoff tracking intact. Preserves an already-open session's
+    original ``session_start_iso``.
+    """
+    from lyceum.flow_carry import session_needs_handoff
+
+    out = dict(state) if isinstance(state, dict) else {}
+    p = (primary or "").strip()
+    n = (notes or "").strip()
+    out["session_primary_task"] = p
+    out["session_notes"] = n
+    if (p or n) and not session_needs_handoff(out):
+        out["session_start_iso"] = now_iso
+        out["session_start_date"] = today_iso
+        out.pop("session_end_iso", None)
+    return out
 
 
 def loaded_primary_task(state: dict | None) -> str:

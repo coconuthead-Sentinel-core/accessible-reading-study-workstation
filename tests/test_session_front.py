@@ -2,9 +2,10 @@
 import unittest
 
 from lyceum.session_front import (
-    NAV_DOOR_ORDER, PLANNING_NEXT, do_now_count_label, front_do_now,
-    is_writable_mic_target, leftover_line, loaded_primary_task,
-    matrix_ticker, opening_task, treasury_is_peer,
+    NAV_DOOR_ORDER, NAV_TAB_LABELS, PLANNING_NEXT, do_now_count_label,
+    ensure_session_started, front_do_now, is_writable_mic_target,
+    leftover_line, loaded_primary_task, matrix_ticker, opening_task,
+    treasury_is_peer,
 )
 
 
@@ -79,3 +80,30 @@ class SessionFrontTest(unittest.TestCase):
             NAV_DOOR_ORDER,
             ("start", "wheel", "goals", "planning", "treasury", "track", "study"),
         )
+        self.assertEqual(
+            NAV_TAB_LABELS,
+            ("Check-In", "🏰 City Gates", "🎯 Goals", "📋 Plan",
+             "💰 Treasury", "📊 Track", "📓 Study"),
+        )
+
+    def test_ensure_session_started_auto_opens_on_task_or_notes(self):
+        # Blank draft does not open a session.
+        empty = ensure_session_started({}, "2026-12-18T12:00:00", "2026-12-18", "", "")
+        self.assertNotIn("session_start_iso", empty)
+
+        # Writing a primary task auto-opens a fresh session and drops old end_iso.
+        opened = ensure_session_started(
+            {"session_start_iso": "2026-12-17T08:00:00",
+             "session_end_iso": "2026-12-17T09:00:00"},
+            "2026-12-18T12:00:00", "2026-12-18", "Walk City Gates", "",
+        )
+        self.assertEqual(opened["session_start_iso"], "2026-12-18T12:00:00")
+        self.assertNotIn("session_end_iso", opened)
+        self.assertEqual(opened["session_primary_task"], "Walk City Gates")
+
+        # Subsequent edits preserve the original open session_start_iso.
+        edited = ensure_session_started(
+            opened, "2026-12-18T12:15:00", "2026-12-18", "Walk City Gates", "Added note",
+        )
+        self.assertEqual(edited["session_start_iso"], "2026-12-18T12:00:00")
+        self.assertEqual(edited["session_notes"], "Added note")

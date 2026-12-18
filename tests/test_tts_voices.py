@@ -59,8 +59,41 @@ class InstallerScriptTest(unittest.TestCase):
         with open(_INSTALLER, encoding="utf-8") as handle:
             text = handle.read()
         self.assertIn("install_manifest", text)
+        self.assertIn("voice_config_compatible", text)
         self.assertNotIn("/en/en_US/amy/medium/", text)
         self.assertNotIn("tts/ already exists", text)
+
+
+class VoiceConfigCompatibilityTest(unittest.TestCase):
+    """Q24 (2026-12-18): piper.exe 2023.11.14-2 aborts on multi-codepoint keys."""
+
+    def test_urls_pin_to_v1_0_0_not_moving_main(self):
+        onnx, config = tts_voices.voice_urls("en_US-amy-medium")
+        self.assertIn("/resolve/v1.0.0/", onnx)
+        self.assertIn("/resolve/v1.0.0/", config)
+
+    def test_single_codepoint_map_is_compatible(self):
+        ok, reason = tts_voices.voice_config_compatible({
+            "piper_version": "1.0.0",
+            "phoneme_id_map": {"_": [0], "a": [14], "ɪ": [74]},
+        })
+        self.assertTrue(ok)
+        self.assertEqual(reason, "")
+
+    def test_piper_1_5_multi_codepoint_vowel_cluster_is_rejected(self):
+        ok, reason = tts_voices.voice_config_compatible({
+            "piper_version": "1.5.0",
+            "phoneme_id_map": {"_": [0], "aɪ": [161], "oʊ": [165]},
+        })
+        self.assertFalse(ok)
+        self.assertIn("1.5.0", reason)
+        self.assertIn("aɪ", reason)
+
+    def test_missing_or_malformed_config_is_rejected(self):
+        for bad in (None, {}, {"phoneme_id_map": {}}):
+            ok, reason = tts_voices.voice_config_compatible(bad)
+            self.assertFalse(ok)
+            self.assertTrue(reason)
 
 
 if __name__ == "__main__":

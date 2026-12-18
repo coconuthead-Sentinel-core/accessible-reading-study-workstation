@@ -45,7 +45,7 @@ class OneDoorTest(unittest.TestCase):
                     and call.args[0].id == "tabbar"):
                 texts.extend(kw.value.value for kw in call.keywords
                              if kw.arg == "text" and isinstance(kw.value, ast.Constant))
-        self.assertEqual(texts[:3], ["Session setup", "☸ Wheel of Life", "🎯 Goals"])
+        self.assertEqual(texts[:3], ["Check-In", "🏰 City Gates", "🎯 Goals"])
         initial_page_calls = [
             node.value for node in session.body
             if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)

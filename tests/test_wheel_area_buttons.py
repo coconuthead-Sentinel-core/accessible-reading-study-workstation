@@ -131,9 +131,12 @@ class WheelAreaLabelTest(unittest.TestCase):
                     and node.name == "_build_goals_panel":
                 goals = {n.attr for n in ast.walk(node)
                          if isinstance(n, ast.Attribute)}
-        self.assertIn("open_study_workspace", goals,
+        # Q28 (owner decision 2026-12-18): Priority Table moved out of Study
+        # into its own Plan window (open_matrix_room). The requirement this
+        # gate defends is that saving a new goal opens the Matrix and carries
+        # its next action into Do-Now/Schedule — re-pointed, never relaxed.
+        self.assertIn("open_matrix_room", goals,
                       "Save-goal no longer advances the flow to the Matrix")
-        self.assertIn("_show_study_tab", goals)
         self.assertIn("add_text_to_matrix_quadrant", goals,
                       "Phase B regressed — a new goal no longer CARRIES "
                       "its next action into the Do-Now quadrant")

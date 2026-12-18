@@ -19,9 +19,36 @@ FEMALE_VOICE = "en_US-amy-medium"
 MALE_VOICE = "en_US-ryan-medium"
 DEFAULT_VOICES = (FEMALE_VOICE, MALE_VOICE)
 
-_HUB = "https://huggingface.co/rhasspy/piper-voices/resolve/main"
+# Q24 (2026-12-18): pin to v1.0.0 rather than main — upstream main upgraded
+# en_US-amy-medium and en_US-ryan-medium to Piper 1.5.0 with 2-character
+# vowel-cluster keys ("aɪ", "aʊ", ...), which abort piper.exe 2023.11.14-2
+# with '"aɪ" is not a single codepoint' and leave Read highlighting silently.
+_HUB = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0"
 _VOICE_ID = re.compile(
     r"^([a-z]{2})_([A-Z]{2})-([a-z0-9]+)-(low|medium|high)$")
+
+
+def voice_config_compatible(config: dict | None) -> tuple[bool, str]:
+    """Check whether a parsed ``.onnx.json`` config works with piper.exe 2023.11.14-2.
+
+    The Windows C++ binary requires every key in ``phoneme_id_map`` to be a
+    single Unicode codepoint. Piper 1.5.0 configs add multi-codepoint keys
+    such as ``"aɪ"`` that cause an immediate abort (exit -1073740791).
+    """
+    if not isinstance(config, dict):
+        return False, "voice config is not a JSON object"
+    pmap = config.get("phoneme_id_map")
+    if not isinstance(pmap, dict) or not pmap:
+        return False, "voice config is missing phoneme_id_map"
+    bad = [k for k in pmap.keys() if not isinstance(k, str) or len(k) != 1]
+    if bad:
+        sample = ", ".join(repr(k) for k in bad[:4])
+        ver = config.get("piper_version") or "unknown"
+        return (
+            False,
+            f"incompatible Piper {ver} voice config (multi-codepoint phonemes: {sample})",
+        )
+    return True, ""
 
 
 def split_voice_id(voice_id: str) -> tuple[str, str, str, str]:

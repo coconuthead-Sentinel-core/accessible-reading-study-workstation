@@ -17,6 +17,15 @@ recorded in [QA-BATCH-2026-12-18-first-screen.md](../work-orders/QA-BATCH-2026-1
 Option B Real Archive viewer, Session End 3-box form, unified left-to-right room bar,
 Matrix/Planner in Planning, and optional visible Focus Timer on Matrix).
 
+The Round 2 QA batch work order for 2026-12-18 is recorded in
+[QA-BATCH-2026-12-18-batch2.md](../work-orders/QA-BATCH-2026-12-18-batch2.md)
+(branch `antigravity/qa-batch2-rooms-voices-2026-12-18`, covering `Q24`–`Q31`:
+Piper `v1.0.0` voice pin + stderr/SAPI fallback, high-contrast City Gates slider
+thumbs, approved 7-tab Sentinel naming & brand scrub, unified `_pulse_button`,
+standalone Plan-owned Priority Table & Weekly Schedule windows with no duplicate
+`Begin Session` or Study tabs, unified responsive Plan/Treasury/Track hub cards,
+and Check-In-only Purpose/Scoreboard layout).
+
 The [Sentinel Change Record skill](../../.claude/skills/sentinel-change-record/SKILL.md)
 describes how to update the records. The [repository workflow](Development-Workflow.md#1-the-four-stations-and-the-golden-rule)
 identifies all four stations.

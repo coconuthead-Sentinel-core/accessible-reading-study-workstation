@@ -112,10 +112,10 @@ class StaticContractBatch20261218Test(unittest.TestCase):
         self.assertEqual(
             texts,
             [
-                "Session setup",
-                "☸ Wheel of Life",
+                "Check-In",
+                "🏰 City Gates",
                 "🎯 Goals",
-                "📋 Planning",
+                "📋 Plan",
                 "💰 Treasury",
                 "📊 Track",
                 "📓 Study",
@@ -126,6 +126,7 @@ class StaticContractBatch20261218Test(unittest.TestCase):
         self.assertNotIn("More rooms:", strs)
         self.assertNotIn("Treasury follows Ideas.", strs)
         self.assertNotIn("Timer (min):", strs)
+        self.assertNotIn("Begin Session  ▶", strs)
 
 
 class RealTkBatch20261218Test(unittest.TestCase):
@@ -159,7 +160,8 @@ class RealTkBatch20261218Test(unittest.TestCase):
     def tearDownClass(cls):
         from lyceum.db import study_db
         for attr in ("_session_end_win", "_archive_viewer_win", "_planning_win",
-                     "_scoreboard_editor_win", "_study_win"):
+                     "_matrix_win", "_planner_win", "_scoreboard_editor_win",
+                     "_study_win"):
             w = getattr(cls.app, attr, None)
             if w is not None:
                 try:
@@ -362,7 +364,7 @@ class RealTkBatch20261218Test(unittest.TestCase):
         host.destroy()
 
     def test_q22_q23_planning_has_matrix_and_matrix_has_optional_visible_timer(self):
-        # Planning hub includes Matrix and Planner doors.
+        # Plan hub includes Priority Table and Weekly Schedule doors.
         self.app.open_planning_hub()
         self.root.update_idletasks()
         pwin = self.app._planning_win
@@ -371,23 +373,25 @@ class RealTkBatch20261218Test(unittest.TestCase):
             str(w.cget("text")) for w in _walk_widgets(pwin)
             if isinstance(w, tk.Button)
         ]
-        self.assertIn("🎯 Matrix", btn_texts)
-        self.assertIn("🗓 Planner", btn_texts)
+        self.assertIn("🎯 Priority Table", btn_texts)
+        self.assertIn("🗓 Weekly Schedule", btn_texts)
         pwin.destroy()
         self.app._planning_win = None
 
-        # Opening Matrix exposes a real visible, non-starved Focus Timer button.
+        # Opening Priority Table exposes a real visible, non-starved Focus Timer.
         self.app.open_matrix_room()
         self.root.update()
         self.root.update_idletasks()
+        mwin = self.app._matrix_win
+        self.assertIsNotNone(mwin)
         self.assertIsNotNone(self.app.timer_button)
         self.assertTrue(self.app.timer_button.winfo_exists())
         self.assertTrue(self.app.timer_button.winfo_manager())
-        # Measure real width & right edge against the Study window (AGENTS.md #11).
+        # Measure real width & right edge against the Priority Table window.
         btn_w = self.app.timer_button.winfo_width()
-        win_w = self.app._study_win.winfo_width()
+        win_w = mwin.winfo_width()
         btn_right = (self.app.timer_button.winfo_rootx()
-                     - self.app._study_win.winfo_rootx() + btn_w)
+                     - mwin.winfo_rootx() + btn_w)
         self.assertGreaterEqual(btn_w, 40, "Focus Timer button starved/clipped")
         self.assertLessEqual(btn_right, win_w, "Focus Timer clips past right edge")
         self.assertFalse(self.app._timer_running)
@@ -398,6 +402,8 @@ class RealTkBatch20261218Test(unittest.TestCase):
         self.assertTrue(self.app._timer_running)
         self.assertIn("Stop", str(self.app.timer_button.cget("text")))
         self.app.timer_button.invoke()
+        mwin.destroy()
+        self.app._matrix_win = None
         self.root.update_idletasks()
         self.assertFalse(self.app._timer_running)
         self.assertEqual(self.app.timer_display_var.get(), "00:00")
