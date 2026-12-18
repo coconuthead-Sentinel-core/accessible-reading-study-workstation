@@ -2,7 +2,9 @@
 import unittest
 
 from lyceum.archive_counts import (
-    archive_status, is_open_do_line, open_planner_ids, split_do_now,
+    VIEW_ARCHIVE_BUTTON, archive_status, archive_viewer_summary,
+    format_archive_row, has_leftover_work, is_open_do_line,
+    open_planner_ids, restore_do_now_line, split_do_now,
 )
 from lyceum.flow_carry import count_do_items
 
@@ -40,3 +42,47 @@ class ArchiveCountsTest(unittest.TestCase):
         self.assertIn("Nothing to archive", empty)
         self.assertIn("0 open tasks", empty)
         self.assertIn("0 items", empty)
+
+    def test_has_leftover_work_hides_button_when_zero(self):
+        self.assertFalse(has_leftover_work(0, 0))
+        self.assertFalse(has_leftover_work(-1, 0))
+        self.assertTrue(has_leftover_work(1, 0))
+        self.assertTrue(has_leftover_work(0, 2))
+        self.assertTrue(has_leftover_work(3, 1))
+
+    def test_format_archive_row_labels_source_date_and_truncates(self):
+        row = format_archive_row("do_now", "[ ] Call clinic", "2026-12-18T04:20:00")
+        self.assertIn("[Do Now]", row)
+        self.assertIn("2026-12-18", row)
+        self.assertIn("Call clinic", row)
+        prow = format_archive_row("planner", "Finish report", "2026-12-17T11:00:00")
+        self.assertIn("[Planner]", prow)
+        long_row = format_archive_row("do_now", "x" * 140, "2026-12-18")
+        self.assertTrue(long_row.endswith("..."))
+        self.assertIn("archive", VIEW_ARCHIVE_BUTTON.lower())
+
+    def test_restore_do_now_line_adds_once_and_avoids_duplicates(self):
+        updated, added = restore_do_now_line("[ ] Existing task\n", "[ ] Restored task")
+        self.assertTrue(added)
+        self.assertIn("[ ] Existing task", updated)
+        self.assertIn("[ ] Restored task", updated)
+
+        # Restoring an already-open line is idempotent.
+        again, added2 = restore_do_now_line(updated, "• restored task")
+        self.assertFalse(added2)
+        self.assertEqual(again, updated)
+
+        # Plain text without bullet gets checkbox prefix cleanly.
+        from_empty, added3 = restore_do_now_line("", "Pay electric bill")
+        self.assertTrue(added3)
+        self.assertEqual(from_empty, "[ ] Pay electric bill")
+
+        # Empty archived text is a safe no-op.
+        same, added4 = restore_do_now_line(updated, "   ")
+        self.assertFalse(added4)
+        self.assertEqual(same, updated)
+
+    def test_archive_viewer_summary_counts(self):
+        self.assertEqual(archive_viewer_summary(0), "Archive is empty.")
+        self.assertIn("1 archived item", archive_viewer_summary(1))
+        self.assertIn("4 archived items", archive_viewer_summary(4))

@@ -47,12 +47,17 @@ from lyceum.flow_carry import (session_needs_handoff, ended_handoff_text,
                                last_session_display)
 from lyceum.focus_arrival import (default_focus_minutes, focus_controls,
                                   focus_greeting, focus_minute_choices)
-from lyceum.archive_counts import (ARCHIVE_BUTTON, archive_status,
-                                   open_planner_ids, split_do_now)
+from lyceum.archive_counts import (ARCHIVE_BUTTON, VIEW_ARCHIVE_BUTTON,
+                                   archive_status, archive_viewer_summary,
+                                   format_archive_row, has_leftover_work,
+                                   open_planner_ids, restore_do_now_line,
+                                   split_do_now)
 from lyceum.plan_tomorrow import advance_schedule_day, empty_day_sentence
 from lyceum.session_front import (PLANNING_NEXT, do_now_count_label,
-                                  front_do_now, leftover_line, matrix_ticker,
-                                  opening_task, treasury_is_peer)
+                                  front_do_now, is_writable_mic_target,
+                                  leftover_line, loaded_primary_task,
+                                  matrix_ticker, opening_task,
+                                  treasury_is_peer)
 from lyceum.ten_goals_view import (GOALS_INSTRUCTION, filled_line_count,
                                    goals_heading, reference_text)
 from lyceum.treasury_board import (DOORS, WHY_CAPTION, board_line,
@@ -357,7 +362,7 @@ from lyceum import toolbar_layout as _toolbar_layout
 
 def _ink(background: str) -> str:
     """Readable label colour for a button of this background."""
-    return _contrast.ink_for(background, light="white", dark=BG_DARK)
+    return _contrast.ink_for(background, light="#ffffff", dark=BG_DARK)
 
 
 # Goal accountability `level` -> list-item colour (presentation only; the
@@ -1459,35 +1464,16 @@ class BookReader:
             wraplength=max(1, e.width)))
         self._mdp_refresh()
 
-        # ---- Session Header --------------------------------------------
-        # Persistent strip above the action topbar. Cognitive load (1–10)
-        # is the master control — it drives the zone indicator and the
-        # Joy Protocol chip, and is read by the Library on open to set
-        # its default zone filter. Spec: snapshots/Forge-Stack-A1/
-        # 03_FRONT_END/session_start_template.md.txt + dashboard_spec.md.
-        session_bar = tk.Frame(dash, bg=BG_PANEL, padx=12, pady=8,
-                                highlightbackground=BG_DARK,
-                                highlightthickness=0)
-        session_bar.pack(fill=tk.X)
-
-        # Right side: date stamp + Session Start / End wizard launchers.
-        tk.Label(
-            session_bar,
-            text=date.today().strftime("%a · %Y-%m-%d"),
-            bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 10),
-        ).pack(side=tk.RIGHT, padx=(8, 0))
-        self._session_end_button = tk.Button(
-            session_bar, text="⏹ End session",
-            command=self.open_session_end_wizard,
-            bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
-            font=("Segoe UI", 9, "bold"),
-            relief=tk.FLAT, padx=10, pady=4,
-            cursor="hand2", borderwidth=0,
-        )
-        self._refresh_session_end_button(self._load_handoff_state())
-        # ▶ Start button removed — the Session Start panel is now embedded at
-        # the bottom of the dashboard (built at the end of __init__), so it's
-        # always visible and needs no launcher button.
+        # ---- Session End button handles --------------------------------
+        # Q9 (2026-12-18): the nearly empty top session_bar strip (which
+        # repeated the date right above Session Start) and the empty F4
+        # topbar frame are removed. ⏹ End session now lives where a sitting
+        # actually ends (Study workspace) plus a conditional button on the
+        # Session setup action row whenever a sitting is open.
+        self._session_end_button = None
+        self._study_session_end_bar = None
+        self._study_session_end_btn = None
+        self._study_session_end_lbl = None
 
         # ---- Compelling Scoreboard (daily lead measures) ---------------
         # A glance-in-5-seconds strip of today's 2-3 lead measures: click a
@@ -1496,33 +1482,6 @@ class BookReader:
         self._scoreboard_cards_frame = None
         self._scoreboard_summary_var = tk.StringVar(value="")
         self._build_scoreboard(dash)
-
-        # ---- Top action bar: grouped into labeled panels so the row stays
-        # scannable and the Study button is never pushed off a small screen.
-        topbar = tk.Frame(dash, bg=BG_PANEL, padx=8, pady=6)
-        topbar.pack(fill=tk.X)
-
-        def btn(parent, text, cmd, color, w=None):
-            b = tk.Button(
-                parent, text=text, command=cmd,
-                font=("Segoe UI", 9, "bold"),
-                bg=color, fg=_ink(color), activebackground=color,
-                relief=tk.FLAT, padx=6, pady=3, cursor="hand2",
-                borderwidth=0,
-            )
-            if w: b.configure(width=w)
-            b.pack(side=tk.LEFT, padx=2)
-            return b
-
-        def section(parent, title, side=tk.LEFT):
-            """A small labeled, recessed panel that visually groups buttons."""
-            wrap = tk.Frame(parent, bg=BG_PANEL)
-            wrap.pack(side=side, padx=(0, 10))
-            tk.Label(wrap, text=title, bg=BG_PANEL, fg=FG_MUTED,
-                     font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=4)
-            inner = tk.Frame(wrap, bg=BG_DARK, padx=4, pady=3)
-            inner.pack()
-            return inner
 
         # (📂 Open and 📚 Library live in the Study workspace.)
         # F4 (owner's design, 2026-07-26, Blueprint §12): the four-button
@@ -1673,10 +1632,10 @@ class BookReader:
         # timer and the shutdown handler that reference them keep working.
         self._timer_presets: dict[str, int] = {
             "5 min":  5, "10 min": 10, "15 min": 15,
-            "20 min": 20, "25 min": 25,
+            "20 min": 20, "25 min": 25, "45 min": 45,
         }
         self.timer_display_var = tk.StringVar(value="00:00")
-        self.timer_preset_var = tk.StringVar(value="10 min")
+        self.timer_preset_var = tk.StringVar(value="25 min")
         self.timer_button = None
 
         # ---- Status line -----------------------------------------------
@@ -1713,8 +1672,7 @@ class BookReader:
         # ---- Bottom hint line (stays on the main dashboard) ------------
         hint = tk.Label(
             dash,
-            text=("Tip: open a book with 📓 Study → 📖 Reader → 📂 Open. Select a paragraph and click 💾 "
-                  "to save just that part to your 📚 Library. (Nothing gets lost — saved files appear in the Library.)  "
+            text=("Tip: click into any text box and use the floating toolbar for Voice note, Read, or the yellow Save beacon.  "
                   "Use the scrollbar on the right (or PgUp/PgDn) to pan the dashboard if your screen is short."),
             anchor=tk.W, font=("Segoe UI", 10), padx=12, pady=6,
             bg=BG_DARK, fg=FG_MUTED, justify=tk.LEFT, wraplength=640,
@@ -3045,6 +3003,8 @@ class BookReader:
         inline = getattr(self, "_ftb_inline_input", None)
         if inline is not None:
             inline()
+            return
+        if self._session_setup_save_from_toolbar():
             return
         if self._time_check_save_from_toolbar():
             return
@@ -4613,6 +4573,7 @@ class BookReader:
         m.add_separator()
         m.add_command(label="Select all",
                       command=lambda w=widget: self._select_all_in(w))
+        has_hl = False
         if isinstance(widget, tk.Text):
             hl = tk.Menu(m, tearoff=0,
                          bg=BG_PANEL, fg=FG_TEXT,
@@ -4625,11 +4586,36 @@ class BookReader:
                         self._highlight_widget_selection(w, c))
             m.add_separator()
             m.add_cascade(label="🖍  Highlight selection", menu=hl)
+            has_hl = True
         if clear_cmd is not None:
             m.add_separator()
             m.add_command(label=clear_label, command=clear_cmd)
 
-        def _popup(event, _m=m):
+        def _popup(event, _m=m, _w=widget, _has_hl=has_hl,
+                   _has_clear=clear_cmd is not None, _clear_label=clear_label):
+            # Q20 (2026-12-18): disable mutating entries on read-only/disabled
+            # boxes (e.g. Last session) so Copy/Select all stay clean and
+            # Cut/Paste never silently decline.
+            try:
+                writable = is_writable_mic_target(str(_w.cget("state")))
+            except (tk.TclError, AttributeError):
+                writable = True
+            st = tk.NORMAL if writable else tk.DISABLED
+            for lbl in ("Cut", "Paste"):
+                try:
+                    _m.entryconfigure(lbl, state=st)
+                except tk.TclError:
+                    pass
+            if _has_hl:
+                try:
+                    _m.entryconfigure("🖍  Highlight selection", state=st)
+                except tk.TclError:
+                    pass
+            if _has_clear:
+                try:
+                    _m.entryconfigure(_clear_label, state=st)
+                except tk.TclError:
+                    pass
             try:
                 _m.tk_popup(event.x_root, event.y_root)
             finally:
@@ -5112,11 +5098,41 @@ class BookReader:
         return True
 
     def _refresh_session_end_button(self, state: dict | None) -> None:
-        button = self._session_end_button
-        if session_needs_handoff(state):
-            button.pack(side=tk.RIGHT, padx=2)
-        else:
-            button.pack_forget()
+        needs = session_needs_handoff(state)
+        button = getattr(self, "_session_end_button", None)
+        if button is not None:
+            try:
+                if button.winfo_exists():
+                    if needs:
+                        if not button.winfo_manager():
+                            button.pack(side=tk.RIGHT, padx=(8, 0))
+                    else:
+                        button.pack_forget()
+            except tk.TclError:
+                pass
+        sbar = getattr(self, "_study_session_end_bar", None)
+        if sbar is not None:
+            try:
+                if sbar.winfo_exists():
+                    lbl = getattr(self, "_study_session_end_lbl", None)
+                    if lbl is not None and lbl.winfo_exists():
+                        task = ""
+                        if isinstance(state, dict):
+                            task = (state.get("session_primary_task") or "").strip()
+                        lbl.configure(
+                            text=(f"🎯 Active sitting: {task}"
+                                  if task else "🎯 Sitting in progress"))
+                    if needs:
+                        if not sbar.winfo_manager():
+                            before_w = getattr(self, "_study_content_frame", None)
+                            if before_w is not None and before_w.winfo_exists():
+                                sbar.pack(fill=tk.X, before=before_w)
+                            else:
+                                sbar.pack(fill=tk.X)
+                    else:
+                        sbar.pack_forget()
+            except tk.TclError:
+                pass
         self._refresh_dash_scroll()
 
     @staticmethod
@@ -5157,22 +5173,32 @@ class BookReader:
             pass
 
     def _flash_ideas_button(self, times: int = 6) -> None:
-        """Pulse the 🧠 Ideas button between amber and green a few times to
-        draw the eye to the evening planning nudge."""
+        """Pulse the Planning button briefly for the evening planning nudge,
+        then restore its identity colour cleanly (Q23)."""
         btn = getattr(self, "_ideas_btn", None)
         if btn is None:
             return
+        try:
+            orig_bg = btn.cget("bg")
+        except tk.TclError:
+            orig_bg = ACCENT_CYAN
 
         def _pulse(n):
             try:
                 if not btn.winfo_exists():
                     return
-                btn.configure(bg=ACCENT_GREEN if n % 2 else ACCENT_AMBER,
-                              activebackground=ACCENT_GREEN if n % 2 else ACCENT_AMBER)
+                if n <= 0:
+                    btn.configure(bg=orig_bg, fg=_ink(orig_bg),
+                                  activebackground=orig_bg,
+                                  activeforeground=_ink(orig_bg))
+                    return
+                col = ACCENT_AMBER if n % 2 else orig_bg
+                btn.configure(bg=col, fg=_ink(col),
+                              activebackground=col,
+                              activeforeground=_ink(col))
             except tk.TclError:
                 return
-            if n > 0:
-                self.root.after(350, lambda: _pulse(n - 1))
+            self.root.after(350, lambda: _pulse(n - 1))
         _pulse(times)
 
     # ---- Winner's Time Log (Ziglar / Tracy time audit) -----------------
@@ -8765,13 +8791,17 @@ class BookReader:
         dlg.geometry(f"{w}x{h}+{max(0, (sw-w)//2)}+{max(0, (sh-h)//2 - 20)}")
         body = tk.Frame(dlg, bg=BG_DARK, padx=22, pady=18)
         body.pack(fill=tk.BOTH, expand=True)
-        tk.Label(body, text=prompt, bg=BG_DARK, fg=FG_TEXT, wraplength=w - 60,
-                 justify=tk.LEFT, font=("Segoe UI", 11)).pack(fill=tk.X, pady=(0, 14))
+        prompt_lbl = tk.Label(body, text=prompt, bg=BG_DARK, fg=FG_TEXT,
+                              wraplength=w - 60, justify=tk.LEFT, anchor="w",
+                              font=("Segoe UI", 11))
+        prompt_lbl.pack(fill=tk.X, pady=(0, 14))
+        prompt_lbl.bind("<Configure>", lambda e: prompt_lbl.configure(
+            wraplength=max(1, e.width - 4)))
         result = {"v": None}
         if multiline:
             ent = tk.Text(body, height=4, wrap=tk.WORD, bg=BG_INPUT, fg=FG_TEXT,
                           insertbackground=FG_TEXT, relief=tk.FLAT,
-                          font=("Segoe UI", 14), undo=True)
+                          padx=10, pady=8, font=("Segoe UI", 14), undo=True)
             if initial:
                 ent.insert("1.0", initial)
             ent.mark_set("insert", "end-1c")
@@ -8780,9 +8810,11 @@ class BookReader:
                 return ent.get("1.0", "end-1c").strip()
         else:
             var = tk.StringVar(value=initial)
-            ent = tk.Entry(body, textvariable=var, bg=BG_INPUT, fg=FG_TEXT,
+            ent_wrap = tk.Frame(body, bg=BG_INPUT, padx=8, pady=4)
+            ent = tk.Entry(ent_wrap, textvariable=var, bg=BG_INPUT, fg=FG_TEXT,
                            insertbackground=FG_TEXT, relief=tk.FLAT,
                            font=("Segoe UI", 14))
+            ent.pack(fill=tk.X)
 
             def _value():
                 return var.get().strip()
@@ -8791,29 +8823,56 @@ class BookReader:
             brow.pack(side=tk.BOTTOM, pady=(18, 0))
             ent.pack(fill=tk.BOTH, expand=True)
         else:
-            ent.pack(fill=tk.X, ipady=7)
             brow.pack(side=tk.BOTTOM, pady=(18, 0))
+            ent_wrap.pack(fill=tk.X)
+        # Q1 (2026-12-18): enroll in mic/read target so Voice note and Read
+        # on the floating toolbar work directly inside the Purpose box.
         self._attach_clipboard_menu(
             ent, clear_cmd=lambda w=ent: self._clear_input(w),
-            clear_label="Clear", track_for_mic=False)
+            clear_label="Clear", track_for_mic=True)
+        self._set_mic_target(ent)
         ent.focus_set()
         if not multiline:
             ent.icursor(tk.END)
 
+        def _cleanup_hook():
+            if getattr(self, "_ftb_inline_input", None) is _ok:
+                self._ftb_inline_input = None
+
+        def _close_cancel():
+            _cleanup_hook()
+            try:
+                dlg.destroy()
+            except tk.TclError:
+                pass
+
         def _ok():
             result["v"] = _value()
-            dlg.destroy()
-        tk.Button(brow, text="OK", command=_ok, font=("Segoe UI", 10, "bold"),
+            _cleanup_hook()
+            try:
+                dlg.destroy()
+            except tk.TclError:
+                pass
+
+        # Q2 (2026-12-18): register _ftb_inline_input so floating toolbar
+        # yellow Save and green Add commit this box deterministically.
+        self._ftb_inline_input = _ok
+        dlg.protocol("WM_DELETE_WINDOW", _close_cancel)
+        tk.Button(brow, text="💾 Save", command=_ok, font=("Segoe UI", 10, "bold"),
                   bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN), activebackground=ACCENT_GREEN,
-              relief=tk.FLAT, padx=30, pady=6, cursor="hand2",
+                  relief=tk.FLAT, padx=24, pady=6, cursor="hand2",
                   borderwidth=0).pack(side=tk.LEFT, padx=4)
-        tk.Button(brow, text="Cancel", command=dlg.destroy,
+        tk.Button(brow, text="Cancel", command=_close_cancel,
                   font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
-              activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=24, pady=6,
+                  activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=24, pady=6,
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=4)
         ent.bind("<Return>", lambda _e: (_ok() or "break"))
-        dlg.bind("<Escape>", lambda _e: dlg.destroy())
-        self.root.wait_window(dlg)
+        ent.bind("<KP_Enter>", lambda _e: (_ok() or "break"))
+        dlg.bind("<Escape>", lambda _e: _close_cancel())
+        try:
+            self.root.wait_window(dlg)
+        finally:
+            _cleanup_hook()
         return result["v"]
 
     # ---- 7-Day Purchase Delay Enforcer (the cooling-off wishlist) ------
@@ -15382,10 +15441,21 @@ class BookReader:
         e1.focus_set()
 
     # ---- Planning hub (all the planning tools in one panel) -----------
+    def open_matrix_room(self) -> None:
+        """Open the Eisenhower Matrix directly (reachable from Planning hub)."""
+        self.open_study_workspace()
+        self._show_study_tab("matrix")
+
+    def open_planner_room(self) -> None:
+        """Open the Weekly Planner directly (reachable from Planning hub)."""
+        self.open_study_workspace()
+        self._show_study_tab("planner")
+
     def open_planning_hub(self):
-        """One panel that holds every planning tool — Ideas, Launch, Focus, Why,
-        10 Goals, Systems, Roles, Habits, Backplan, Vision, Job Ready —
-        isolated from the main dashboard. Push a tool to open it."""
+        """One panel that holds every planning tool — Matrix, Planner, Ideas,
+        Launch, Focus, Why, 10 Goals, Systems, Roles, Habits, Backplan,
+        Vision, Job Ready — isolated from the main dashboard. Push a tool
+        to open it."""
         existing = getattr(self, "_planning_win", None)
         if existing is not None:
             try:
@@ -15401,7 +15471,7 @@ class BookReader:
             sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
         except tk.TclError:
             sw, sh = 1280, 800
-        w = min(640, max(480, sw - 110)); h = min(640, max(440, sh - 100))
+        w = min(680, max(480, sw - 110)); h = min(680, max(440, sh - 100))
         x = max(0, (sw - w) // 2); y = max(0, (sh - h) // 2 - 24)
         win.geometry(f"{w}x{h}+{x}+{y}")
         win.minsize(480, 440)
@@ -15415,6 +15485,7 @@ class BookReader:
             except tk.TclError:
                 pass
         win.protocol("WM_DELETE_WINDOW", _close)
+        win.bind("<Escape>", lambda _e: _close())
 
         head = tk.Frame(win, bg=BG_PANEL, padx=14, pady=10); head.pack(fill=tk.X)
         tk.Label(head, text="📋 Planning", bg=BG_PANEL, fg=FG_TEXT,
@@ -15425,22 +15496,26 @@ class BookReader:
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
-        tk.Label(win, text="Next door: Ideas. Capture a task there.",
-                 bg=BG_DARK, fg=FG_TEXT,
+        tk.Label(win, text="Decide what matters and when: Matrix, Planner, Ideas, and planning tools.",
+                 bg=BG_DARK, fg=FG_TEXT, anchor="w", justify=tk.LEFT,
                  font=("Segoe UI", 11), padx=14).pack(
                      fill=tk.X, pady=(6, 6))
 
         tools = [
+            ("🎯 Matrix", self.open_matrix_room, ACCENT_CYAN,
+             "Eisenhower four-box priority matrix & focus timer"),
+            ("🗓 Planner", self.open_planner_room, ACCENT_TEAL,
+             "Weekly day-by-day schedule"),
             ("🧠 Ideas", self.open_idea_warehouse, ACCENT_AMBER,
              "Capture & prioritize every idea"),
             ("🚀 Launch", self.launch_momentum, ACCENT_ORANGE,
              "5-4-3-2-1 momentum to start"),
             ("🎯 Focus", self.open_focus_mode, ACCENT_PURPLE,
              "Single-task focus mode"),
-            ("🧭 Why", self.open_v2mom, ACCENT_CYAN, WHY_CAPTION),
+            ("🧭 Why", self.open_v2mom, ACCENT_SKY, WHY_CAPTION),
             ("✍ 10 Goals", self.open_ten_goals, ACCENT_PINK,
              "Daily 10-goal writing"),
-            ("🪜 Systems", self.open_systems, ACCENT_TEAL,
+            ("🪜 Systems", self.open_systems, ACCENT_EMERALD,
              "A→B→Z checklists"),
             ("⚖ Roles", self.open_weekly_roles, ACCENT_GREEN,
              "Quadrant-II weekly roles"),
@@ -15454,8 +15529,9 @@ class BookReader:
              "Six-pillar real-world job audit"),
         ]
 
-        grid = tk.Frame(win, bg=BG_DARK, padx=12, pady=4)
-        grid.pack(fill=tk.BOTH, expand=True)
+        form_host = tk.Frame(win, bg=BG_DARK)
+        form_host.pack(fill=tk.BOTH, expand=True)
+        plan_canvas, grid = self._session_scroll_form(form_host, padx=12, pady=4)
         cols = 2
         for c in range(cols):
             grid.columnconfigure(c, weight=1, uniform="plan")
@@ -15467,11 +15543,19 @@ class BookReader:
             grid.rowconfigure(r, weight=1)
             tk.Button(cell, text=label, command=opener,
                       font=("Segoe UI", 12, "bold"), bg=color, fg=_ink(color),
-                      activebackground=color, relief=tk.FLAT, pady=8,
+                      activebackground=color, activeforeground=_ink(color),
+                      relief=tk.FLAT, pady=8,
                       cursor="hand2", borderwidth=0).pack(fill=tk.X)
             tk.Label(cell, text=desc, bg=BG_PANEL, fg=FG_TEXT,
-                     font=("Segoe UI", 12), wraplength=w // 2 - 50,
+                     font=("Segoe UI", 10), wraplength=w // 2 - 60,
                      justify=tk.CENTER).pack(pady=(4, 0))
+
+        def _plan_wheel(event):
+            try:
+                plan_canvas.yview_scroll(-int(event.delta / 120), "units")
+            except tk.TclError:
+                pass
+        win.bind("<MouseWheel>", _plan_wheel, add="+")
 
     # ---- Track hub (all the tracking tools in one panel) --------------
     def open_track_hub(self):
@@ -15573,25 +15657,8 @@ class BookReader:
         self._show_treasury_door()
 
     def _show_treasury_door(self) -> None:
-        """Treasury is a peer button only after Ideas has been opened."""
-        button = getattr(self, "_treasury_btn", None)
-        waiting = getattr(self, "_treasury_wait", None)
-        if button is None:
-            return
-        offer = treasury_is_peer(self._ideas_opened())
-        try:
-            if offer:
-                if waiting is not None and waiting.winfo_manager():
-                    waiting.pack_forget()
-                if not button.winfo_manager():
-                    button.pack(side=tk.LEFT, padx=(0, 4))
-            else:
-                if button.winfo_manager():
-                    button.pack_forget()
-                if waiting is not None and not waiting.winfo_manager():
-                    waiting.pack(side=tk.LEFT, padx=(0, 4))
-        except tk.TclError:
-            pass
+        """Treasury is always reachable on the top room bar (owner decision 2026-12-18)."""
+        return
 
     # ---- Money panel (every money tool in one panel) ------------------
     def open_money_panel(self):
@@ -15949,13 +16016,28 @@ class BookReader:
             relief=tk.FLAT, padx=10, pady=6, cursor="hand2", borderwidth=2)
         page_buttons["goals"].pack(side=tk.LEFT, padx=(0, 3))
 
-        # F4 (owner's design 2026-07-26): the house's other two doors sit
-        # beside the front door — 📊 Track (garage) and 📓 Study (back),
-        # each in its identity color. These replace the dashboard's old
-        # exterior button row.
-        # F6 (2026-07-26): door colors obey the color law — slate garage,
-        # teal back door; red/green/yellow stay reserved for the traffic
-        # light (stop/go/save) and are never room identities.
+        # Unified left-to-right room bar (owner decision 2026-12-18, Q23):
+        # Session setup -> Wheel of Life -> Goals -> Planning -> Treasury -> Track -> Study.
+        # No split "More rooms:" footer and no hidden "Treasury follows Ideas." lock.
+        self._planning_btn = tk.Button(
+            tabbar, text="📋 Planning", command=self.open_planning_hub,
+            font=("Segoe UI", 10, "bold"), bg=ACCENT_CYAN,
+            fg=_ink(ACCENT_CYAN), activebackground=ACCENT_CYAN,
+            activeforeground=_ink(ACCENT_CYAN),
+            relief=tk.FLAT, padx=10, pady=6, cursor="hand2", borderwidth=0)
+        self._planning_btn.pack(side=tk.LEFT, padx=(0, 3))
+        self._ideas_btn = self._ten_goals_btn = self._vision_btn = \
+            self._planning_btn
+
+        self._treasury_btn = tk.Button(
+            tabbar, text="💰 Treasury", command=self.open_money_panel,
+            font=("Segoe UI", 10, "bold"), bg=ACCENT_GOLD,
+            fg=_ink(ACCENT_GOLD), activebackground=ACCENT_GOLD,
+            activeforeground=_ink(ACCENT_GOLD),
+            relief=tk.FLAT, padx=10, pady=6, cursor="hand2", borderwidth=0)
+        self._treasury_btn.pack(side=tk.LEFT, padx=(0, 3))
+        self._treasury_wait = None
+
         self._track_btn = self._review_btn = tk.Button(
             tabbar, text="📊 Track", command=self.open_track_hub,
             font=("Segoe UI", 10, "bold"), bg=self._TRACK_TAB_COLOR,
@@ -15969,33 +16051,6 @@ class BookReader:
                   activeforeground=_ink(self._STUDY_TAB_COLOR),
                   relief=tk.FLAT, padx=10, pady=6, cursor="hand2",
                   borderwidth=0).pack(side=tk.LEFT, padx=(0, 3))
-
-        # F4 (2026-07-26): interior doors — the Planning hub and Money
-        # panel lost their exterior buttons (one front door), but the
-        # rooms stay reachable from INSIDE the house: quiet links at the
-        # Start room's foot (like the door from the garage into the
-        # kitchen). Nudge-flash refs point here now.
-        _doors = tk.Frame(ss_frames["start"], bg=BG_DARK, padx=18)
-        _doors.pack(side=tk.BOTTOM, fill=tk.X, pady=(0, 8))
-        tk.Label(_doors, text="More rooms:", bg=BG_DARK, fg=FG_MUTED,
-                 font=("Segoe UI", 9)).pack(side=tk.LEFT)
-        self._planning_btn = tk.Button(
-            _doors, text="📋 Planning hub", command=self.open_planning_hub,
-            font=("Segoe UI", 9, "bold"), bg=BG_INPUT, fg=FG_TEXT,
-            activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
-            relief=tk.FLAT, padx=8, pady=3, cursor="hand2", borderwidth=0)
-        self._planning_btn.pack(side=tk.LEFT, padx=(8, 4))
-        self._ideas_btn = self._ten_goals_btn = self._vision_btn = \
-            self._planning_btn
-        self._treasury_btn = tk.Button(
-            _doors, text="💰 Treasury", command=self.open_money_panel,
-            font=("Segoe UI", 9, "bold"), bg=BG_INPUT, fg=FG_TEXT,
-            activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
-            relief=tk.FLAT, padx=8, pady=3, cursor="hand2", borderwidth=0)
-        self._treasury_wait = tk.Label(
-            _doors, text="Treasury follows Ideas.", bg=BG_DARK, fg=FG_MUTED,
-            font=("Segoe UI", 9))
-        self._show_treasury_door()
 
         start_body = tk.Frame(ss_frames["start"], bg=BG_DARK, padx=18, pady=12)
         start_body.pack(fill=tk.BOTH, expand=True)
@@ -16011,13 +16066,26 @@ class BookReader:
         _task_source = {"text": ""}
         tk.Label(body, text="Today's task", bg=BG_DARK, fg=FG_MUTED,
                  font=("Segoe UI", 10, "bold")).pack(anchor="w")
-        tk.Label(body, textvariable=_brief_var, bg=BG_PANEL, fg=FG_TEXT,
-                 font=("Segoe UI", 12), justify=tk.LEFT, anchor="w",
-                 padx=12, pady=8, wraplength=620
-                 ).pack(fill=tk.X, pady=(0, 4))
-        tk.Label(body, textvariable=_left_var, bg=BG_DARK, fg=FG_MUTED,
-                 font=("Segoe UI", 10), justify=tk.LEFT, anchor="w",
-                 wraplength=620).pack(fill=tk.X, pady=(0, 8))
+        # Q16 (2026-12-18): reflow wraplength on resize so Today's task and
+        # the leftover summary never pinch into a narrow left column.
+        _brief_lbl = tk.Label(
+            body, textvariable=_brief_var, bg=BG_PANEL, fg=FG_TEXT,
+            font=("Segoe UI", 12), justify=tk.LEFT, anchor="w",
+            padx=12, pady=8, wraplength=620)
+        _brief_lbl.pack(fill=tk.X, pady=(0, 4))
+        _brief_lbl.bind("<Configure>", lambda e: _brief_lbl.configure(
+            wraplength=max(1, e.width - 28)))
+        _left_lbl = tk.Label(
+            body, textvariable=_left_var, bg=BG_DARK, fg=FG_MUTED,
+            font=("Segoe UI", 10), justify=tk.LEFT, anchor="w",
+            wraplength=620)
+        _left_lbl.pack(fill=tk.X, pady=(0, 4))
+        _left_lbl.bind("<Configure>", lambda e: _left_lbl.configure(
+            wraplength=max(1, e.width - 8)))
+
+        _archive_row = tk.Frame(body, bg=BG_DARK)
+        _archive_row.pack(fill=tk.X, pady=(0, 8))
+        _archive_btn_ref = {"btn": None, "view_btn": None}
 
         def _refresh_briefing():
             today = date.today().strftime("%Y-%m-%d")
@@ -16033,16 +16101,44 @@ class BookReader:
                 do_n = count_do_items(rows[0][0] if rows else "")
             except Exception:
                 do_n = 0
+            try:
+                arch_n = int(self._db_query(
+                    "SELECT COUNT(*) FROM archived_work")[0][0])
+            except Exception:
+                arch_n = 0
             open_n = sum(1 for _title, done in tasks if not done)
             task = _task_source["text"]
             if not task:
                 saved = self._load_handoff_state() or {}
-                task = (saved.get("session_primary_task")
-                        or saved.get("next_session_primary_task") or "")
+                task = loaded_primary_task(saved)
             _brief_var.set(opening_task(task))
             _left_var.set(leftover_line(open_n, do_n))
+            # Q15 (Option B — Real Archive): hide Archive leftover work
+            # whenever leftovers are 0; show View archive count live.
+            ab = _archive_btn_ref["btn"]
+            if ab is not None:
+                try:
+                    if has_leftover_work(open_n, do_n):
+                        if not ab.winfo_manager():
+                            vb = _archive_btn_ref["view_btn"]
+                            if vb is not None and vb.winfo_manager():
+                                ab.pack(side=tk.LEFT, padx=(0, 8), before=vb)
+                            else:
+                                ab.pack(side=tk.LEFT, padx=(0, 8))
+                    else:
+                        ab.pack_forget()
+                except tk.TclError:
+                    pass
+            vb = _archive_btn_ref["view_btn"]
+            if vb is not None:
+                try:
+                    vb.configure(
+                        text=(f"{VIEW_ARCHIVE_BUTTON} ({arch_n})"
+                              if arch_n > 0 else VIEW_ARCHIVE_BUTTON))
+                except tk.TclError:
+                    pass
         ss_hooks["briefing"] = _refresh_briefing
-        _refresh_briefing()
+        self._refresh_session_briefing = _refresh_briefing
 
         def _archive_leftover():
             today_iso = date.today().strftime("%Y-%m-%d")
@@ -16050,11 +16146,11 @@ class BookReader:
             try:
                 rows = self._db_query(
                     "SELECT body FROM eisenhower WHERE quadrant='do'")
-                body = rows[0][0] if rows else ""
+                do_body = rows[0][0] if rows else ""
             except Exception as e:
                 self.set_status(f"Could not read Do Now: {e}")
                 return
-            kept, gone = split_do_now(body)
+            kept, gone = split_do_now(do_body)
             try:
                 open_rows = self._db_query(
                     "SELECT id, title FROM planner_tasks WHERE day=? "
@@ -16063,26 +16159,30 @@ class BookReader:
                 self.set_status(f"Could not read today's planner: {e}")
                 return
             ids = open_planner_ids([(row[0], 0) for row in open_rows])
+            # Q15 (2026-12-18): ONE atomic SQLite transaction so a failure
+            # mid-archive rolls back completely instead of splitting state.
             try:
-                for line in gone:
-                    self._db_exec(
-                        "INSERT INTO archived_work "
-                        "(source, source_id, body, archived_at) "
-                        "VALUES ('do_now', NULL, ?, ?)", (line, now_iso))
-                for tid, title in open_rows:
-                    self._db_exec(
-                        "INSERT INTO archived_work "
-                        "(source, source_id, body, archived_at) "
-                        "VALUES ('planner', ?, ?, ?)",
-                        (tid, title or "", now_iso))
-                    self._db_exec(
-                        "UPDATE planner_tasks SET archived_at=?, updated_at=? "
-                        "WHERE id=?", (now_iso, now_iso, tid))
-                self._db_exec(
-                    "INSERT OR REPLACE INTO eisenhower "
-                    "(quadrant, body, updated_at) VALUES ('do', ?, ?)",
-                    (kept, now_iso))
+                with _db_transaction() as con:
+                    for line in gone:
+                        con.execute(
+                            "INSERT INTO archived_work "
+                            "(source, source_id, body, archived_at) "
+                            "VALUES ('do_now', NULL, ?, ?)", (line, now_iso))
+                    for tid, title in open_rows:
+                        con.execute(
+                            "INSERT INTO archived_work "
+                            "(source, source_id, body, archived_at) "
+                            "VALUES ('planner', ?, ?, ?)",
+                            (tid, title or "", now_iso))
+                        con.execute(
+                            "UPDATE planner_tasks SET archived_at=?, updated_at=? "
+                            "WHERE id=?", (now_iso, now_iso, tid))
+                    con.execute(
+                        "INSERT OR REPLACE INTO eisenhower "
+                        "(quadrant, body, updated_at) VALUES ('do', ?, ?)",
+                        (kept, now_iso))
             except Exception as e:
+                _qlog(f"archive-leftover: ROLLED BACK — {e!r}")
                 self.set_status(f"Could not archive: {e}")
                 return
             widget = (getattr(self, "_eisenhower_widgets", {}) or {}).get("do")
@@ -16101,11 +16201,23 @@ class BookReader:
             _refresh_briefing()
             self.set_status(archive_status(len(gone), len(ids)))
 
-        tk.Button(body, text=ARCHIVE_BUTTON, command=_archive_leftover,
-                  font=("Segoe UI", 10, "bold"), bg=BG_INPUT, fg=FG_TEXT,
-                  activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
-                  relief=tk.FLAT, padx=12, pady=6, cursor="hand2",
-                  borderwidth=0).pack(anchor="w", pady=(0, 8))
+        _arch_btn = tk.Button(
+            _archive_row, text=ARCHIVE_BUTTON, command=_archive_leftover,
+            font=("Segoe UI", 10, "bold"), bg=BG_INPUT, fg=FG_TEXT,
+            activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+            relief=tk.FLAT, padx=12, pady=6, cursor="hand2", borderwidth=0)
+        _view_arch_btn = tk.Button(
+            _archive_row, text=VIEW_ARCHIVE_BUTTON,
+            command=self._open_archived_work_viewer,
+            font=("Segoe UI", 10), bg=BG_PANEL, fg=FG_TEXT,
+            activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+            relief=tk.FLAT, padx=10, pady=6, cursor="hand2", borderwidth=0)
+        _view_arch_btn.pack(side=tk.LEFT)
+        _archive_btn_ref["btn"] = _arch_btn
+        _archive_btn_ref["view_btn"] = _view_arch_btn
+        self._archive_leftover_btn = _arch_btn
+        self._view_archive_btn = _view_arch_btn
+        _refresh_briefing()
 
         fields = body
         if not inline:
@@ -16165,15 +16277,17 @@ class BookReader:
         tk.Label(pt_head, text="One primary task for this session",
                  bg=BG_DARK, fg=FG_TEXT, font=("Segoe UI", 11, "bold")
                  ).pack(side=tk.LEFT)
-        primary_task_var = tk.StringVar()
-        if state and state.get("next_session_primary_task"):
-            primary_task_var.set(state["next_session_primary_task"])
+        # Q17 (2026-12-18): load edited session_primary_task first so edits
+        # survive relaunch, falling back to next_session_primary_task.
+        primary_task_var = tk.StringVar(value=loaded_primary_task(state))
         task_entry = tk.Entry(
             fields, textvariable=primary_task_var,
             bg=BG_INPUT, fg=FG_TEXT, insertbackground=FG_TEXT,
             font=("Segoe UI", 11), relief=tk.FLAT, bd=0,
+            highlightthickness=4, highlightbackground=BG_INPUT,
+            highlightcolor=ACCENT_CYAN,
         )
-        task_entry.pack(fill=tk.X, ipady=6, pady=(4, 14))
+        task_entry.pack(fill=tk.X, ipady=4, pady=(4, 14))
         task_entry.bind("<FocusIn>",
                         lambda _e: self._set_mic_target(task_entry), add="+")
         self._attach_clipboard_menu(
@@ -16191,12 +16305,20 @@ class BookReader:
                       "saved with your handoff.)",
                  bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9, "italic")
                  ).pack(anchor=tk.W)
+        # Q19 (2026-12-18): give Session notes a real scrollbar + comfortable
+        # inner padding so notes past 5 lines never clip out of reach.
+        notes_frame = tk.Frame(fields, bg=BG_INPUT)
+        notes_frame.pack(fill=tk.BOTH, expand=True, pady=(4, 14))
         notes_text = tk.Text(
-            fields, height=5,
+            notes_frame, height=5,
             bg=BG_INPUT, fg=FG_TEXT, insertbackground=FG_TEXT,
             font=("Segoe UI", 10), relief=tk.FLAT, bd=0, wrap=tk.WORD,
+            padx=10, pady=8,
         )
-        notes_text.pack(fill=tk.BOTH, expand=True, pady=(4, 14))
+        notes_scroll = tk.Scrollbar(notes_frame, command=notes_text.yview)
+        notes_text.configure(yscrollcommand=notes_scroll.set)
+        notes_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        notes_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         notes_text.bind("<FocusIn>",
                         lambda _e: self._set_mic_target(notes_text), add="+")
         self._attach_clipboard_menu(
@@ -16219,12 +16341,28 @@ class BookReader:
         # Last session stays the previous handoff until End session saves.
         _save_after = {"id": None}
 
-        def _save_session_fields():
-            _save_after["id"] = None
-            cur = self._load_handoff_state() or {}
-            cur["session_primary_task"] = primary_task_var.get().strip()
-            cur["session_notes"] = notes_text.get("1.0", tk.END).strip()
-            self._save_handoff_state(cur)
+        def _save_session_fields(announce: bool = False) -> bool:
+            if _save_after["id"] is not None:
+                try:
+                    self.root.after_cancel(_save_after["id"])
+                except Exception:
+                    pass
+                _save_after["id"] = None
+            try:
+                cur = self._load_handoff_state() or {}
+                cur["session_primary_task"] = primary_task_var.get().strip()
+                cur["session_notes"] = notes_text.get("1.0", tk.END).strip()
+                ok = self._save_handoff_state(cur)
+            except Exception as e:
+                _qlog(f"session-setup-save: FAILED — {e!r}")
+                if announce:
+                    self.set_status("⚠ Could not save session setup.")
+                return False
+            if announce:
+                self.set_status(
+                    "💾 ✓ Session setup saved." if ok
+                    else "⚠ Could not save session setup.")
+            return bool(ok)
 
         def _schedule_save(*_):
             if _save_after["id"] is not None:
@@ -16241,6 +16379,11 @@ class BookReader:
                 pass
             _schedule_save()
         notes_text.bind("<<Modified>>", _notes_modified, add="+")
+        for _sf in (task_entry, notes_text):
+            _sf.bind("<Control-s>", lambda _e: (_save_session_fields(True) or "break"), add="+")
+        self._session_setup_widgets = (task_entry, notes_text)
+        self._flush_session_setup_save = _save_session_fields
+
         def _sync_opening_task(*_):
             _task_source["text"] = primary_task_var.get()
             _brief_var.set(opening_task(_task_source["text"]))
@@ -16248,17 +16391,20 @@ class BookReader:
         primary_task_var.trace_add("write", _sync_opening_task)
         _sync_opening_task()
 
+        def _sync_task_from_handoff(new_task: str) -> None:
+            try:
+                primary_task_var.set((new_task or "").strip())
+            except tk.TclError:
+                pass
+        self._session_setup_sync_task = _sync_task_from_handoff
+
         # Keep the action row visible while the form grows or scrolls.
         btn_row = tk.Frame(start_body, bg=BG_DARK)
         btn_row.pack(side=tk.BOTTOM, fill=tk.X, pady=(12, 0), before=form_area)
 
-        # Session timer duration dropdown
-        session_len_var = tk.StringVar(value="25")
-        tk.Label(btn_row, text="Timer (min):", bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9)).pack(side=tk.LEFT, padx=(0, 4))
-        len_opt = tk.OptionMenu(btn_row, session_len_var, "10", "15", "20", "25", "30", "45", "60")
-        _style_optionmenu(len_opt)
-        len_opt.configure(width=3, bg=BG_INPUT, fg=FG_TEXT)
-        len_opt.pack(side=tk.LEFT, padx=(0, 16))
+        # Q22 (2026-12-18): Timer (min) dropdown removed from Session setup —
+        # it started an invisible background clock with no Stop button. An
+        # optional, visible Focus Timer now lives on the Matrix toolbar instead.
 
         def _begin():
             cur = self._load_handoff_state() or {}
@@ -16266,10 +16412,10 @@ class BookReader:
             cur["session_start_iso"] = started.isoformat(timespec="microseconds")
             cur["session_start_date"] = started.date().isoformat()
             cur.pop("session_end_iso", None)
-            
+
             primary = primary_task_var.get().strip()
             notes = notes_text.get("1.0", tk.END).strip()
-            
+
             cur["session_primary_task"] = primary
             cur["session_notes"] = notes
             if not self._save_handoff_state(cur):
@@ -16300,6 +16446,7 @@ class BookReader:
             try:
                 self.open_study_workspace()
                 self._show_study_tab("matrix")
+                self._refresh_session_end_button(cur)
 
                 do_now_widget = (getattr(self, "_eisenhower_widgets", {}) or {}).get("do")
                 if do_now_widget is not None and new_body is not None:
@@ -16308,22 +16455,19 @@ class BookReader:
                         do_now_widget.insert("1.0", new_body)
                     do_now_widget.edit_modified(False)
                     do_now_widget.focus_set()
-                
-                try:
-                    duration_str = session_len_var.get().strip()
-                    duration = int("".join(filter(str.isdigit, duration_str)) or 25)
-                except ValueError:
-                    duration = 25
-                self._start_timer(duration_min=duration)
+
                 if new_body is not None:
                     self.set_status(
                         f"🎯 Session started — {task}. {PLANNING_NEXT}")
 
             except Exception as e:
-                print(f"Error starting session: {e}")
+                # Q21 (2026-12-18): never swallow startup errors to console only.
+                _qlog(f"session-begin: workspace open failed — {e!r}")
+                self.set_status(f"⚠ Session saved, but could not open Matrix: {e}")
 
         tk.Button(btn_row, text="Begin Session  ▶", command=_begin,
                   bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
+                  activebackground=ACCENT_GREEN, activeforeground=_ink(ACCENT_GREEN),
                   font=("Segoe UI", 11, "bold"),
                   relief=tk.FLAT, padx=18, pady=8,
                   cursor="hand2", borderwidth=0
@@ -16341,6 +16485,17 @@ class BookReader:
                       relief=tk.FLAT, padx=12, pady=6,
                       cursor="hand2", borderwidth=0
                       ).pack(side=tk.LEFT)
+        if inline:
+            self._session_end_button = tk.Button(
+                btn_row, text="⏹ End session",
+                command=self.open_session_end_wizard,
+                bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
+                activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+                font=("Segoe UI", 10, "bold"),
+                relief=tk.FLAT, padx=14, pady=8,
+                cursor="hand2", borderwidth=0,
+            )
+            self._refresh_session_end_button(self._load_handoff_state())
 
         wheel_body = ss_frames["wheel"]
         if not inline:
@@ -16359,11 +16514,275 @@ class BookReader:
         if not inline:
             task_entry.focus_set()
 
+    # ---- Session setup toolbar Save + Archived Work viewer (Q15, Q19) --
+    def _session_setup_save_from_toolbar(self) -> bool:
+        """Yellow Save on floating toolbar flushes Session setup fields."""
+        widgets = getattr(self, "_session_setup_widgets", None)
+        saver = getattr(self, "_flush_session_setup_save", None)
+        if not widgets or saver is None:
+            return False
+        try:
+            targets = self._ftb_action_targets()
+        except Exception as e:
+            _qlog(f"ftb-save: session-setup target probe failed — {e!r}")
+            return False
+        if not any(t in widgets for t in targets):
+            return False
+        try:
+            saver(announce=True)
+        except Exception as e:
+            _qlog(f"ftb-save: session-setup claimed but FAILED — {e!r}")
+            self.set_status("⚠ Session setup save failed.")
+        return True
+
+    def _open_archived_work_viewer(self) -> None:
+        """Option B — Real Archive viewer (2026-12-18, Q15).
+
+        Lets the owner view, restore (back to Do Now or Planner), delete one
+        item, or empty archived work saved inside ``archived_work``. No
+        grab_set() so the floating toolbar remains clickable.
+        """
+        existing = getattr(self, "_archive_viewer_win", None)
+        if existing is not None:
+            try:
+                if existing.winfo_exists():
+                    existing.lift()
+                    existing.focus_force()
+                    return
+            except tk.TclError:
+                pass
+            self._archive_viewer_win = None
+
+        win = tk.Toplevel(self.root)
+        self._archive_viewer_win = win
+        win.title("🗃 Archived work")
+        self._fit_dialog(win, 680, 480)
+        win.configure(bg=BG_DARK)
+
+        def _close():
+            self._archive_viewer_win = None
+            try:
+                win.destroy()
+            except tk.TclError:
+                pass
+        win.protocol("WM_DELETE_WINDOW", _close)
+        win.bind("<Escape>", lambda _e: _close())
+
+        head = tk.Frame(win, bg=BG_PANEL, padx=14, pady=10)
+        head.pack(fill=tk.X)
+        tk.Label(head, text="🗃 Archived work", bg=BG_PANEL, fg=FG_TEXT,
+                 font=("Segoe UI", 14, "bold")).pack(side=tk.LEFT)
+
+        summary_var = tk.StringVar(value="")
+        summary_lbl = tk.Label(
+            win, textvariable=summary_var, bg=BG_DARK, fg=FG_MUTED,
+            font=("Segoe UI", 10), anchor="w", justify=tk.LEFT, padx=14)
+        summary_lbl.pack(fill=tk.X, pady=(8, 4))
+        summary_lbl.bind("<Configure>", lambda e: summary_lbl.configure(
+            wraplength=max(1, e.width - 28)))
+
+        # Pack bottom button row BEFORE the expanding list so it never clips.
+        btn_row = tk.Frame(win, bg=BG_DARK, padx=14, pady=10)
+        btn_row.pack(side=tk.BOTTOM, fill=tk.X)
+
+        list_frame = tk.Frame(win, bg=BG_INPUT, padx=4, pady=4)
+        list_frame.pack(fill=tk.BOTH, expand=True, padx=14, pady=(0, 4))
+        lb = tk.Listbox(
+            list_frame, bg=BG_INPUT, fg=FG_TEXT,
+            selectbackground=ACCENT_CYAN, selectforeground=_ink(ACCENT_CYAN),
+            font=("Segoe UI", 10), relief=tk.FLAT, bd=0,
+            exportselection=False, activestyle="none")
+        sb = tk.Scrollbar(list_frame, command=lb.yview)
+        lb.configure(yscrollcommand=sb.set)
+        sb.pack(side=tk.RIGHT, fill=tk.Y)
+        lb.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        records: list[tuple] = []
+
+        def _load_rows():
+            records.clear()
+            lb.delete(0, tk.END)
+            try:
+                rows = self._db_query(
+                    "SELECT id, source, source_id, body, archived_at "
+                    "FROM archived_work ORDER BY id DESC")
+            except Exception as e:
+                _qlog(f"archive-viewer: read failed — {e!r}")
+                summary_var.set(f"Could not read archived work: {e}")
+                return
+            for row in rows:
+                records.append(row)
+                lb.insert(tk.END, format_archive_row(row[1], row[3], row[4]))
+            summary_var.set(archive_viewer_summary(len(records)))
+
+        def _sync_after_change():
+            _load_rows()
+            refresh_brief = getattr(self, "_refresh_session_briefing", None)
+            if refresh_brief is not None:
+                try:
+                    refresh_brief()
+                except Exception:
+                    pass
+            try:
+                self._refresh_tab_planner()
+            except Exception:
+                pass
+
+        def _selected_record():
+            sel = lb.curselection()
+            if not sel:
+                self.set_status("Select an archived item first.")
+                return None
+            idx = sel[0]
+            if idx < 0 or idx >= len(records):
+                return None
+            return records[idx]
+
+        def _restore():
+            rec = _selected_record()
+            if rec is None:
+                return
+            aid, source, source_id, item_body, _archived_at = rec
+            now_iso = datetime.now().isoformat()
+            restored_do_body = None
+            need_planner_insert = False
+            try:
+                with _db_transaction() as con:
+                    if source == "do_now":
+                        r = con.execute(
+                            "SELECT body FROM eisenhower WHERE quadrant='do'"
+                        ).fetchone()
+                        existing_do = r[0] if r else ""
+                        restored_do_body, _added = restore_do_now_line(
+                            existing_do, item_body)
+                        con.execute(
+                            "INSERT OR REPLACE INTO eisenhower "
+                            "(quadrant, body, updated_at) VALUES ('do', ?, ?)",
+                            (restored_do_body, now_iso))
+                        con.execute("DELETE FROM archived_work WHERE id=?", (aid,))
+                    elif source == "planner":
+                        if source_id is not None:
+                            cur = con.execute(
+                                "UPDATE planner_tasks "
+                                "SET archived_at=NULL, updated_at=? WHERE id=?",
+                                (now_iso, source_id))
+                            if cur.rowcount > 0:
+                                con.execute(
+                                    "DELETE FROM archived_work WHERE id=?",
+                                    (aid,))
+                            else:
+                                need_planner_insert = True
+                        else:
+                            need_planner_insert = True
+                    else:
+                        con.execute("DELETE FROM archived_work WHERE id=?", (aid,))
+                if need_planner_insert:
+                    # Route new planner rows through the single guarded writer
+                    # (QA-18 duplicate guard) rather than raw INSERT.
+                    title = (item_body or "").strip() or "(restored task)"
+                    self._planner_insert_task(date.today().isoformat(), title)
+                    with _db_transaction() as con:
+                        con.execute("DELETE FROM archived_work WHERE id=?", (aid,))
+            except Exception as e:
+                _qlog(f"archive-viewer: restore ROLLED BACK — {e!r}")
+                messagebox.showerror(
+                    "Could not restore", f"Nothing was changed.\n\n{e}",
+                    parent=win)
+                return
+            if restored_do_body is not None:
+                w = (getattr(self, "_eisenhower_widgets", {}) or {}).get("do")
+                if w is not None:
+                    try:
+                        w.delete("1.0", tk.END)
+                        if restored_do_body:
+                            w.insert("1.0", restored_do_body)
+                        w.edit_modified(False)
+                    except tk.TclError:
+                        pass
+            _sync_after_change()
+            dest = "Do Now" if source == "do_now" else "Planner"
+            self.set_status(f"↩ Restored archived item back to {dest}.")
+
+        def _delete_one():
+            rec = _selected_record()
+            if rec is None:
+                return
+            aid, _source, _source_id, item_body, _archived_at = rec
+            preview = " ".join((item_body or "").split())[:60] or "(empty)"
+            if not messagebox.askyesno(
+                "Delete archived item",
+                f"Permanently delete this archived item?\n\n{preview}",
+                parent=win,
+            ):
+                return
+            try:
+                with _db_transaction() as con:
+                    con.execute("DELETE FROM archived_work WHERE id=?", (aid,))
+            except Exception as e:
+                _qlog(f"archive-viewer: delete failed — {e!r}")
+                messagebox.showerror(
+                    "Could not delete", f"Nothing was changed.\n\n{e}",
+                    parent=win)
+                return
+            _sync_after_change()
+            self.set_status("🗑 Deleted archived item.")
+
+        def _empty_all():
+            if not records:
+                self.set_status("Archive is already empty.")
+                return
+            n = len(records)
+            if not messagebox.askyesno(
+                "Empty archive",
+                f"Permanently delete all {n} archived item"
+                f"{'s' if n != 1 else ''}?",
+                parent=win,
+            ):
+                return
+            try:
+                with _db_transaction() as con:
+                    con.execute("DELETE FROM archived_work")
+            except Exception as e:
+                _qlog(f"archive-viewer: empty failed — {e!r}")
+                messagebox.showerror(
+                    "Could not empty archive", f"Nothing was changed.\n\n{e}",
+                    parent=win)
+                return
+            _sync_after_change()
+            self.set_status(f"🗑 Emptied {n} archived item{'s' if n != 1 else ''}.")
+
+        tk.Button(btn_row, text="↩ Restore", command=_restore,
+                  bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
+                  activebackground=ACCENT_GREEN, activeforeground=_ink(ACCENT_GREEN),
+                  font=("Segoe UI", 10, "bold"), relief=tk.FLAT,
+                  padx=14, pady=6, cursor="hand2", borderwidth=0
+                  ).pack(side=tk.LEFT, padx=(0, 8))
+        tk.Button(btn_row, text="🗑 Delete selected", command=_delete_one,
+                  bg=ACCENT_RED, fg=_ink(ACCENT_RED),
+                  activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
+                  font=("Segoe UI", 10, "bold"), relief=tk.FLAT,
+                  padx=12, pady=6, cursor="hand2", borderwidth=0
+                  ).pack(side=tk.LEFT, padx=(0, 8))
+        tk.Button(btn_row, text="Empty archive", command=_empty_all,
+                  bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
+                  activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+                  font=("Segoe UI", 10), relief=tk.FLAT,
+                  padx=12, pady=6, cursor="hand2", borderwidth=0
+                  ).pack(side=tk.LEFT)
+        tk.Button(btn_row, text="Close", command=_close,
+                  bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
+                  activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+                  font=("Segoe UI", 10, "bold"), relief=tk.FLAT,
+                  padx=14, pady=6, cursor="hand2", borderwidth=0
+                  ).pack(side=tk.RIGHT)
+        _load_rows()
+
     # ---- Session End wizard --------------------------------------------
     def open_session_end_wizard(self) -> None:
-        """Capture tasks completed/remaining/blockers + next session's
-        primary task + end energy, write HANDOFF_STATE.json so the next
-        Session Start wizard can pick up where this one left off."""
+        """Capture tasks completed, blockers, and next session's primary task
+        (3-box form matching Last session 1:1 — owner decision 2026-12-18).
+        Non-modal (no grab_set) so the floating toolbar stays clickable for
+        Voice note, Read, and yellow Save."""
         if self._session_end_win is not None:
             try:
                 if self._session_end_win.winfo_exists():
@@ -16384,13 +16803,10 @@ class BookReader:
         win = tk.Toplevel(self.root)
         self._session_end_win = win
         win.title("⏹  Session End")
-        self._fit_dialog(win, 620, 680)
+        self._fit_dialog(win, 620, 560)
         win.configure(bg=BG_DARK)
-        # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
-        try:
-            win.grab_set()
-        except tk.TclError:
-            pass
+        # Q5 (2026-12-18): NO grab_set() — modal grab froze the floating
+        # toolbar so Voice note, Read, and yellow Save could not be clicked.
 
         header = tk.Frame(win, bg=BG_PANEL, padx=14, pady=12)
         header.pack(fill=tk.X)
@@ -16423,13 +16839,18 @@ class BookReader:
             t = tk.Text(body, height=height,
                         bg=BG_INPUT, fg=FG_TEXT, insertbackground=FG_TEXT,
                         font=("Segoe UI", 10), relief=tk.FLAT, bd=0,
-                        wrap=tk.WORD)
+                        wrap=tk.WORD, padx=10, pady=8)
             t.pack(fill=tk.X)
+            # Q6 (2026-12-18): enroll in clipboard menu + mic/read target.
+            self._attach_clipboard_menu(
+                t, clear_cmd=lambda w=t: self._clear_input(w),
+                clear_label="Clear", track_for_mic=True)
             return t
 
+        # Q7 (owner decision 2026-12-18): 3-box form matching Last session 1:1
+        # (Tasks remaining / unfinished dropped because Last session omits it).
         completed = _text_block("Tasks completed this session", 4)
-        remaining = _text_block("Tasks remaining / unfinished", 3)
-        blockers  = _text_block("Blockers (be specific)",        2)
+        blockers  = _text_block("Blockers (be specific)",        3)
 
         tk.Label(body, text="Next session's primary task",
                  bg=BG_DARK, fg=FG_TEXT, font=("Segoe UI", 10, "bold")
@@ -16437,13 +16858,23 @@ class BookReader:
         next_task_var = tk.StringVar()
         next_task = tk.Entry(body, textvariable=next_task_var,
                              bg=BG_INPUT, fg=FG_TEXT, insertbackground=FG_TEXT,
-                             font=("Segoe UI", 11), relief=tk.FLAT, bd=0)
-        next_task.pack(fill=tk.X, ipady=6)
-        for field in (completed, remaining, blockers, next_task):
+                             font=("Segoe UI", 11), relief=tk.FLAT, bd=0,
+                             highlightthickness=4, highlightbackground=BG_INPUT,
+                             highlightcolor=ACCENT_CYAN)
+        next_task.pack(fill=tk.X, ipady=4)
+        self._attach_clipboard_menu(
+            next_task, clear_cmd=lambda w=next_task: self._clear_input(w),
+            clear_label="Clear", track_for_mic=True)
+        for field in (completed, blockers, next_task):
             field.bind("<FocusIn>", lambda e: self._reveal_session_field(
-                canvas, body, e.widget))
+                canvas, body, e.widget), add="+")
+
+        def _cleanup_hook():
+            if getattr(self, "_ftb_inline_input", None) is _save:
+                self._ftb_inline_input = None
 
         def _close():
+            _cleanup_hook()
             self._session_end_win = None
             try:
                 win.destroy()
@@ -16459,13 +16890,15 @@ class BookReader:
                                      "The current session has changed.", parent=win)
                 return
             now = datetime.now(tz=started.tzinfo)
+            nxt_clean = next_task_var.get().strip()
             data.update({
                 "date":                       now.date().isoformat(),
                 "session_end_iso":            max(now, started).isoformat(timespec="microseconds"),
                 "tasks_completed":            completed.get("1.0", tk.END).strip(),
-                "tasks_remaining":            remaining.get("1.0", tk.END).strip(),
+                "tasks_remaining":            "",
                 "blockers":                   blockers.get("1.0", tk.END).strip(),
-                "next_session_primary_task":  next_task_var.get().strip(),
+                "next_session_primary_task":  nxt_clean,
+                "session_primary_task":       nxt_clean,
             })
             data["handoff_message"] = self._format_handoff_message(data)
             if not self._save_handoff_state(data):
@@ -16476,26 +16909,37 @@ class BookReader:
             refresh = getattr(self, "_refresh_last_session", None)
             if refresh is not None:
                 refresh()
-            nxt = next_task_var.get().strip() or "(none)"
+            sync_task = getattr(self, "_session_setup_sync_task", None)
+            if sync_task is not None:
+                sync_task(nxt_clean)
+            nxt = nxt_clean or "(none)"
             self.set_status(f"⏹ Handoff saved — next task: {nxt}")
             _close()
+
+        self._ftb_inline_input = _save
+        next_task.bind("<Return>", lambda _e: (_save() or "break"))
+        next_task.bind("<KP_Enter>", lambda _e: (_save() or "break"))
+        win.bind("<Escape>", lambda _e: _close())
 
         # ✓ Save restored: the sweep orphaned _save — the End-of-Session
         # wizard could be filled in but the handoff was never written.
         tk.Button(btn_row, text="✓ Save handoff", command=_save,
                   bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
+                  activebackground=ACCENT_GREEN, activeforeground=_ink(ACCENT_GREEN),
                   font=("Segoe UI", 10, "bold"),
                   relief=tk.FLAT, padx=16, pady=6,
                   cursor="hand2", borderwidth=0
                   ).pack(side=tk.RIGHT)
         tk.Button(btn_row, text="Cancel", command=_close,
                   bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
+                  activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                   font=("Segoe UI", 10),
                   relief=tk.FLAT, padx=12, pady=6,
                   cursor="hand2", borderwidth=0
                   ).pack(side=tk.LEFT)
 
         win.protocol("WM_DELETE_WINDOW", _close)
+        self._set_mic_target(completed)
         completed.focus_set()
 
     # ---- Three-Zone Library metadata helpers ----------------------------
@@ -18926,6 +19370,26 @@ class BookReader:
                 "(See requirements.txt — these are the only supported "
                 "microphone components.)")
             return
+        # Q18 (2026-12-18): resolve and validate the dictation target BEFORE
+        # starting Whisper or turning mic buttons red. A disabled/read-only
+        # box (e.g. Last session, Glossary view) silently drops Tk .insert()
+        # calls, so refuse loudly instead of losing dictated speech.
+        target = getattr(self, "_mic_target", None) or self.notes_area
+        try:
+            if not target.winfo_exists():
+                target = self.notes_area
+        except (tk.TclError, AttributeError):
+            target = self.notes_area
+        try:
+            target_state = str(target.cget("state"))
+        except (tk.TclError, AttributeError):
+            target_state = "normal"
+        if not is_writable_mic_target(target_state):
+            _qlog(f"mic: DECLINED — read-only target ({target_state})")
+            self.set_status(
+                "🎤 Click into an editable text box first — this box is read-only.")
+            return
+
         self._mic_queue = queue.Queue()
         self.is_listening = True
 
@@ -18948,16 +19412,6 @@ class BookReader:
             except tk.TclError:
                 pass
 
-        # Lock the dictation target for this listening session. We use
-        # whichever text widget the user last clicked into — falls back
-        # to Notes if nothing has been focused yet, or if the previous
-        # target (e.g. a Matrix quadrant) has since been destroyed.
-        target = getattr(self, "_mic_target", None) or self.notes_area
-        try:
-            if not target.winfo_exists():
-                target = self.notes_area
-        except (tk.TclError, AttributeError):
-            target = self.notes_area
         self._mic_active_target = target
         try:
             target.focus_set()
@@ -20496,8 +20950,13 @@ class BookReader:
         self._timer_remaining_seconds = int(duration_min) * 60
         self._timer_running = True
         if self.timer_button is not None:
-            self.timer_button.configure(text="Stop", bg=ACCENT_RED,
-                                         activebackground=ACCENT_RED)
+            try:
+                self.timer_button.configure(
+                    text="■ Stop", bg=ACCENT_RED, fg=_ink(ACCENT_RED),
+                    activebackground=ACCENT_RED,
+                    activeforeground=_ink(ACCENT_RED))
+            except tk.TclError:
+                pass
         self._update_timer_display()
         self._tick_timer()
         _vlog(
@@ -20596,9 +21055,15 @@ class BookReader:
             except Exception:
                 pass
             self._timer_after_id = None
+        if self.timer_button is not None:
+            try:
+                self.timer_button.configure(
+                    text="▶ Timer", bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
+                    activebackground=ACCENT_GREEN,
+                    activeforeground=_ink(ACCENT_GREEN))
+            except Exception:
+                pass
         try:
-            self.timer_button.configure(text="Start", bg=ACCENT_GREEN,
-                                         activebackground=ACCENT_GREEN)
             self.timer_display_var.set("00:00")
         except Exception:
             pass
@@ -20658,9 +21123,15 @@ class BookReader:
         # the legacy single-shot behavior (beep + popup, no cycle).
         self._timer_running = False
         self._pomo_phase = "idle"
+        if self.timer_button is not None:
+            try:
+                self.timer_button.configure(
+                    text="▶ Timer", bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
+                    activebackground=ACCENT_GREEN,
+                    activeforeground=_ink(ACCENT_GREEN))
+            except Exception:
+                pass
         try:
-            self.timer_button.configure(text="Start", bg=ACCENT_GREEN,
-                                         activebackground=ACCENT_GREEN)
             self.timer_display_var.set("00:00")
         except Exception:
             pass
@@ -21432,8 +21903,27 @@ class BookReader:
         # line instead of clipping the rightmost tabs / Minimize off-screen.
         tabbar = _FlowFrame(win, bg=BG_PANEL, height=42)
         tabbar.pack(fill=tk.X)
+        # Q9 (2026-12-18): ⏹ End session lives right where the sitting ends
+        # (inside the Study/Matrix workspace), visible only while a sitting
+        # is open.
+        study_session_bar = tk.Frame(win, bg=BG_INPUT, padx=12, pady=5)
+        self._study_session_end_bar = study_session_bar
+        self._study_session_end_lbl = tk.Label(
+            study_session_bar, text="🎯 Sitting in progress",
+            bg=BG_INPUT, fg=FG_TEXT, font=("Segoe UI", 9, "bold"), anchor="w")
+        self._study_session_end_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self._study_session_end_btn = tk.Button(
+            study_session_bar, text="⏹ End session",
+            command=self.open_session_end_wizard,
+            bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
+            activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+            font=("Segoe UI", 9, "bold"), relief=tk.FLAT,
+            padx=12, pady=4, cursor="hand2", borderwidth=0)
+        self._study_session_end_btn.pack(side=tk.RIGHT, padx=(8, 0))
         content = tk.Frame(win, bg=BG_DARK)
+        self._study_content_frame = content
         content.pack(fill=tk.BOTH, expand=True, padx=10, pady=8)
+        self._refresh_session_end_button(self._load_handoff_state())
 
         self._study_tab_frames = {}
         self._study_tab_buttons = {}
@@ -30725,12 +31215,17 @@ class BookReader:
             lbl.configure(fg="#22c55e" if total and done == total else FG_MUTED)
 
     def _scoreboard_card(self, frame, mid, text, is_done):
+        # Q11 (2026-12-18): measure ink via _ink(ACCENT_GREEN) (5.42:1 AA)
+        # instead of hardcoding white / pale-green on bright green, and make
+        # every card keyboard-focusable (Tab + Space/Enter) with a focus ring.
         bg = ACCENT_GREEN if is_done else BG_INPUT
-        fg = "white" if is_done else FG_TEXT
+        fg = _ink(ACCENT_GREEN) if is_done else FG_TEXT
+        sub_fg = _ink(ACCENT_GREEN) if is_done else FG_MUTED
         disp = chip_text(text)
         card = tk.Frame(frame, bg=bg, padx=6, pady=2, cursor="hand2",
-                        highlightthickness=1,
-                        highlightbackground="#22c55e" if is_done else "#334155")
+                        takefocus=1, highlightthickness=1,
+                        highlightbackground="#22c55e" if is_done else "#334155",
+                        highlightcolor=ACCENT_CYAN)
         card.pack(fill=tk.X, pady=2)
         mark = "✓" if is_done else "○"
         top = tk.Label(card, text=f"{mark} {disp}", bg=bg, fg=fg,
@@ -30740,11 +31235,14 @@ class BookReader:
         card.bind("<Configure>", lambda e, lbl=top: lbl.configure(
             wraplength=max(1, e.width - 16)))
         sub = tk.Label(card, text=chip_action(is_done),
-                       bg=bg, fg=("#dcfce7" if is_done else FG_MUTED),
+                       bg=bg, fg=sub_fg,
                        font=("Segoe UI", 9))
         sub.pack(anchor="w")
         for wdg in (card, top, sub):
             wdg.bind("<Button-1>", lambda _e, m=mid: self._toggle_lead_measure(m))
+        card.bind("<Return>", lambda _e, m=mid: self._toggle_lead_measure(m))
+        card.bind("<KP_Enter>", lambda _e, m=mid: self._toggle_lead_measure(m))
+        card.bind("<space>", lambda _e, m=mid: self._toggle_lead_measure(m))
         return card
 
     def _toggle_lead_measure(self, mid: int) -> None:
@@ -30791,9 +31289,10 @@ class BookReader:
                 if not card.winfo_exists():
                     return
                 col = "#4ade80" if n % 2 else ACCENT_GREEN
+                ink = _ink(col)
                 card.configure(bg=col)
                 for ch in card.winfo_children():
-                    ch.configure(bg=col)
+                    ch.configure(bg=col, fg=ink)
             except tk.TclError:
                 return
             if n > 0:
@@ -30876,7 +31375,12 @@ class BookReader:
         win.configure(bg=BG_DARK)
         # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
 
+        def _cleanup_hook():
+            if getattr(self, "_ftb_inline_input", None) is _save:
+                self._ftb_inline_input = None
+
         def _close():
+            _cleanup_hook()
             self._scoreboard_editor_win = None
             try:
                 win.destroy()
@@ -30886,20 +31390,31 @@ class BookReader:
 
         tk.Label(win, text="🏆 Daily lead measures", bg=BG_DARK, fg=FG_TEXT,
                  font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=14, pady=(12, 0))
-        tk.Label(win, text="Track 2–3 daily activities you CONTROL (e.g. "
+        # Q13 (2026-12-18): reflow wraplength with window width instead of
+        # locking the subtitle to a pinched 440 px left column.
+        _lead_sub = tk.Label(
+            win,
+            text="Track 2–3 daily activities you CONTROL (e.g. "
                  "“studied 20 min”) — not results like “lost 5 lbs.” Leave a "
-                 "box empty to retire that measure.", bg=BG_DARK, fg=FG_MUTED,
-                 wraplength=440, justify=tk.LEFT, font=("Segoe UI", 9)
-                 ).pack(anchor="w", padx=14, pady=(2, 6))
+                 "box empty to retire that measure.",
+            bg=BG_DARK, fg=FG_MUTED, anchor="w",
+            wraplength=440, justify=tk.LEFT, font=("Segoe UI", 9))
+        _lead_sub.pack(fill=tk.X, padx=14, pady=(2, 6))
+        _lead_sub.bind("<Configure>", lambda e: _lead_sub.configure(
+            wraplength=max(1, e.width - 8)))
 
         if _extra:
-            tk.Label(win, text=(
-                f"Doctrine is 2–3 leads; you have {len(measures)} active. "
-                f"All {len(measures)} are editable here — empty a box to "
-                "retire that measure."),
-                bg=BG_DARK, fg=ACCENT_AMBER, wraplength=440,
-                justify=tk.LEFT, font=("Segoe UI", 9)
-                ).pack(anchor="w", padx=14, pady=(0, 4))
+            _extra_lbl = tk.Label(
+                win,
+                text=(
+                    f"Doctrine is 2–3 leads; you have {len(measures)} active. "
+                    f"All {len(measures)} are editable here — empty a box to "
+                    "retire that measure."),
+                bg=BG_DARK, fg=ACCENT_AMBER, anchor="w", wraplength=440,
+                justify=tk.LEFT, font=("Segoe UI", 9))
+            _extra_lbl.pack(fill=tk.X, padx=14, pady=(0, 4))
+            _extra_lbl.bind("<Configure>", lambda e: _extra_lbl.configure(
+                wraplength=max(1, e.width - 8)))
             _qlog(f"lead-editor: {len(measures)} active measures, "
                   f"{_extra} beyond the 3-slot form — all rendered")
 
@@ -30989,13 +31504,17 @@ class BookReader:
                      font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
             var = tk.StringVar(value=txt)
             _ent = tk.Entry(row, textvariable=var, bg=BG_INPUT, fg=FG_TEXT,
-                            insertbackground=FG_TEXT, relief=tk.FLAT,
+                            insertbackground=FG_TEXT, relief=tk.FLAT, bd=0,
+                            highlightthickness=4, highlightbackground=BG_INPUT,
+                            highlightcolor=ACCENT_CYAN,
                             font=("Segoe UI", 11))
             _ent.pack(side=tk.LEFT, fill=tk.X, expand=True,
                       padx=(6, 0), ipady=3)
+            # Q10 (2026-12-18): enroll in mic/read target so Voice note and
+            # Read on the floating toolbar work inside every lead-measure line.
             self._attach_clipboard_menu(
                 _ent, clear_cmd=lambda w=_ent: self._clear_input(w),
-                clear_label="Clear", track_for_mic=False)
+                clear_label="Clear", track_for_mic=True)
             # W-07b (2026-12-11). `_show_focused` was DEFINED and never
             # BOUND -- it existed, it was correct, and it never ran once.
             # A handler nothing calls is not a feature; it reads as one
@@ -31081,8 +31600,12 @@ class BookReader:
             self.set_status("🏆 Scoreboard updated.")
             _close()
 
-        # The button row now packs ABOVE, bottom-first. Enter still saves.
+        # The button row now packs ABOVE, bottom-first. Enter / KP_Enter save;
+        # Escape cancels; yellow toolbar Save commits via _ftb_inline_input.
+        self._ftb_inline_input = _save
         win.bind("<Return>", lambda _e: _save())
+        win.bind("<KP_Enter>", lambda _e: _save())
+        win.bind("<Escape>", lambda _e: _close())
 
     # ---- "Not-To-Do" list + distraction (site) blocker ----------------
     _HOSTS_MARK_START = "# >>> Sentinel Forge focus block >>>"
@@ -32174,10 +32697,37 @@ class BookReader:
         self._eisenhower_widgets = {}
         self._eisenhower_save_after_ids = {}
 
-        # Title row (just the heading — keeps the controls off the title so
-        # nothing gets squashed).
-        head = tk.Frame(parent, bg=BG_PANEL, padx=12)
+        # Title row (heading on left, optional visible Focus Timer packed
+        # side=RIGHT first so it is never starved off-screen by the ticker).
+        head = tk.Frame(parent, bg=BG_PANEL, padx=12, pady=4)
         head.pack(fill=tk.X, pady=(8, 2))
+        # --- Optional visible Focus Timer (Q22, 2026-12-18) ---
+        # Replaces the invisible front-screen timer: only runs when clicked,
+        # shows live MM:SS countdown, and can be stopped cleanly right here.
+        timer_cluster = tk.Frame(head, bg=BG_PANEL)
+        timer_cluster.pack(side=tk.RIGHT, padx=(8, 0))
+        tk.Label(timer_cluster, text="Focus timer:", bg=BG_PANEL, fg=FG_MUTED,
+                 font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=(0, 4))
+        _tpreset = tk.OptionMenu(timer_cluster, self.timer_preset_var,
+                                 *list(self._timer_presets.keys()))
+        _style_optionmenu(_tpreset)
+        _tpreset.configure(width=7, font=("Segoe UI", 9, "bold"))
+        _tpreset.pack(side=tk.LEFT, padx=(0, 6))
+        tk.Label(timer_cluster, textvariable=self.timer_display_var,
+                 bg=BG_INPUT, fg=FG_TEXT, font=("Consolas", 10, "bold"),
+                 padx=8, pady=4).pack(side=tk.LEFT, padx=(0, 6))
+        self.timer_button = tk.Button(
+            timer_cluster,
+            text=("■ Stop" if self._timer_running else "▶ Timer"),
+            command=self.toggle_timer,
+            font=("Segoe UI", 9, "bold"),
+            bg=(ACCENT_RED if self._timer_running else ACCENT_GREEN),
+            fg=_ink(ACCENT_RED if self._timer_running else ACCENT_GREEN),
+            activebackground=(ACCENT_RED if self._timer_running else ACCENT_GREEN),
+            activeforeground=_ink(ACCENT_RED if self._timer_running else ACCENT_GREEN),
+            relief=tk.FLAT, padx=10, pady=4, cursor="hand2", borderwidth=0)
+        self.timer_button.pack(side=tk.LEFT)
+
         tk.Label(head, text="🎯 Eisenhower Matrix",
                  bg=BG_PANEL, fg=FG_TEXT,
                  font=("Segoe UI", 13, "bold")).pack(side=tk.LEFT)
@@ -33682,6 +34232,12 @@ def main() -> None:
             if getattr(app, "_block_active", False):
                 app._stop_site_block()
         except Exception: pass
+        try:
+            flush = getattr(app, "_flush_session_setup_save", None)
+            if flush is not None:
+                flush(announce=False)
+        except Exception:
+            pass
         try: app._save_notes()
         except Exception: pass
         try:

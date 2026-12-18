@@ -13,6 +13,39 @@ from __future__ import annotations
 
 PLANNING_NEXT = "Planning is next. Open Ideas."
 
+#: Canonical left-to-right room bar order (owner decision 2026-12-18):
+#: Home -> Wheel -> Goals -> Planning -> Treasury -> Track -> Study.
+NAV_DOOR_ORDER: tuple[str, ...] = (
+    "start",
+    "wheel",
+    "goals",
+    "planning",
+    "treasury",
+    "track",
+    "study",
+)
+
+
+def loaded_primary_task(state: dict | None) -> str:
+    """The primary task loaded into Session setup on open.
+
+    Preserves the edited ``session_primary_task`` across restarts and falls
+    back to ``next_session_primary_task`` from the previous handoff when no
+    draft task is saved yet.
+    """
+    if not isinstance(state, dict):
+        return ""
+    cur = (state.get("session_primary_task") or "").strip()
+    if cur:
+        return cur
+    return (state.get("next_session_primary_task") or "").strip()
+
+
+def is_writable_mic_target(widget_state: str | None) -> bool:
+    """False for disabled/readonly widgets so dictation never drops words silently."""
+    st = ("" if widget_state is None else str(widget_state)).strip().lower()
+    return st not in ("disabled", "readonly")
+
 
 def opening_task(primary: str) -> str:
     """The one sentence a person can point to as today's task."""

@@ -11,6 +11,12 @@ with its [accepted schematic](../work-orders/toolbar-groups-2026-12-16.jpg).
 This is the agreed design baseline, not implementation authorization.
 Do not write toolbar code until the owner authorizes the sprint.
 
+The first-screen QA batch and unified room-flow work order for 2026-12-18 is
+recorded in [QA-BATCH-2026-12-18-first-screen.md](../work-orders/QA-BATCH-2026-12-18-first-screen.md)
+(branch `antigravity/qa-first-screen-batch-2026-12-18`, covering defects `Q1`–`Q23`,
+Option B Real Archive viewer, Session End 3-box form, unified left-to-right room bar,
+Matrix/Planner in Planning, and optional visible Focus Timer on Matrix).
+
 The [Sentinel Change Record skill](../../.claude/skills/sentinel-change-record/SKILL.md)
 describes how to update the records. The [repository workflow](Development-Workflow.md#1-the-four-stations-and-the-golden-rule)
 identifies all four stations.

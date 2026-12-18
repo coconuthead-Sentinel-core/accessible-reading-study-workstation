@@ -2,7 +2,8 @@
 import unittest
 
 from lyceum.session_front import (
-    PLANNING_NEXT, do_now_count_label, front_do_now, leftover_line,
+    NAV_DOOR_ORDER, PLANNING_NEXT, do_now_count_label, front_do_now,
+    is_writable_mic_target, leftover_line, loaded_primary_task,
     matrix_ticker, opening_task, treasury_is_peer,
 )
 
@@ -47,3 +48,34 @@ class SessionFrontTest(unittest.TestCase):
         self.assertEqual(do_now_count_label(1), "1 line")
         self.assertFalse(treasury_is_peer(False))
         self.assertTrue(treasury_is_peer(True))
+
+    def test_loaded_primary_task_prefers_edited_session_task_then_next(self):
+        self.assertEqual(loaded_primary_task(None), "")
+        self.assertEqual(
+            loaded_primary_task({
+                "session_primary_task": "Edited today",
+                "next_session_primary_task": "Old next task",
+            }),
+            "Edited today",
+        )
+        self.assertEqual(
+            loaded_primary_task({
+                "session_primary_task": "   ",
+                "next_session_primary_task": "Handoff task",
+            }),
+            "Handoff task",
+        )
+
+    def test_is_writable_mic_target_rejects_disabled_and_readonly(self):
+        self.assertTrue(is_writable_mic_target("normal"))
+        self.assertTrue(is_writable_mic_target("active"))
+        self.assertTrue(is_writable_mic_target(""))
+        self.assertFalse(is_writable_mic_target("disabled"))
+        self.assertFalse(is_writable_mic_target("DISABLED"))
+        self.assertFalse(is_writable_mic_target("readonly"))
+
+    def test_nav_door_order_follows_turn_sequence(self):
+        self.assertEqual(
+            NAV_DOOR_ORDER,
+            ("start", "wheel", "goals", "planning", "treasury", "track", "study"),
+        )
