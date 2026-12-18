@@ -93,7 +93,13 @@ match the accepted schematic on branch `antigravity/toolbar-groups-redesign`
     wrap, zero clipping.
   - All 9 toolbar buttons verified as real `tk.Button` instances firing
     their callbacks, plus recording/reading/Tour-flash state restoration.
+  - Full-path QA walk caught and fixed an undocking bug where
+    `_ftb_size_to_contents` measured the floating `Toplevel` before
+    `_FlowFrame.finalize()` ran (collapsing the undocked bar to `420×78`
+    and opening off the right edge of a 1097 px display). Now opens
+    centered inside the screen at full 2-row size (`933×157`), grows when
+    narrowed, and is pinned by `test_undocked_size_to_contents_fits_all_five_groups_on_two_rows`.
 - **Full CI gate (`scripts/ci_test_gate.py`, Python 3.13):**
-  `ran 1356 | failures 0 | errors 0 | skipped 0` (exit 0).
+  `ran 1357 | failures 0 | errors 0 | skipped 0` (exit 0).
 - **Pending:** owner live-screen acceptance on the Windows install after
   branch review and merge.

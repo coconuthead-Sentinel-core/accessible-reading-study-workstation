@@ -86,6 +86,9 @@ class _ToolbarStub:
         self.clicks.append("delete")
 
     _ftb_grow_host = app.BookReader._ftb_grow_host
+    _ftb_size_to_contents = app.BookReader._ftb_size_to_contents
+    _FTB_MIN_W = app.BookReader._FTB_MIN_W
+    _FTB_MIN_H = app.BookReader._FTB_MIN_H
     _ftb_set_font_toggle = app.BookReader._ftb_set_font_toggle
     _ftb_labeled_picker = app.BookReader._ftb_labeled_picker
     _ftb_group = app.BookReader._ftb_group
@@ -232,6 +235,32 @@ class ToolbarGroupSchematicTest(GuiTestCase):
             self.assertEqual(bar._ftb_read_btn.cget("bg"), orig_read_bg)
         finally:
             top.destroy()
+
+    def test_undocked_size_to_contents_fits_all_five_groups_on_two_rows(self):
+        """Regression for undock QA catch: _ftb_size_to_contents must call
+        body.finalize() synchronously so the floating window opens at its full
+        two-row size instead of collapsing to 420x78 and hiding 4 groups."""
+        win = tk.Toplevel(self.root)
+        win.withdraw()
+        try:
+            bar = _ToolbarStub()
+            bar._ftb_is_docked = False
+            bar._ftb_float_xy = (40, 40)
+            app.BookReader._build_floating_toolbar_widgets(bar, win)
+            bar._ftb_size_to_contents(win)
+            win.deiconify()
+            win.update()
+            bar._ftb_body._reflow()
+            win.update_idletasks()
+            self.assertGreaterEqual(win.winfo_width(), 800)
+            self.assertGreaterEqual(win.winfo_height(), 140)
+            self.assertEqual(
+                _rows(bar._ftb_groups),
+                [["Dictate", "Read", "Voice"], ["Text", "Actions"]],
+            )
+            self._check_chrome_and_edges(win, bar)
+        finally:
+            win.destroy()
 
     def _check_chrome_and_edges(self, host, bar):
         strip = bar._ftb_body.winfo_width()

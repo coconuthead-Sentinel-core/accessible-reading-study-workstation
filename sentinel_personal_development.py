@@ -1990,14 +1990,20 @@ class BookReader:
     def _ftb_grow_host(self, host, body_height: int) -> None:
         """Grow the toolbar's host to fit a wrapped (multi-row) body, so a
         second or third row of controls is never clipped by a fixed-height
-        dock strip. ``host`` is the frame the toolbar was built into."""
+        dock strip or resized floating Toplevel."""
         try:
             shell = getattr(self, "_ftb_shell", None)
             shell_h = 0
             if shell is not None and shell.winfo_exists():
                 shell_h = int(shell.winfo_reqheight()) + 16
             needed = max(34, int(body_height) + 4, shell_h)
-            if int(host.cget("height")) != needed:
+            if isinstance(host, tk.Toplevel):
+                cur_w = host.winfo_width()
+                cur_h = host.winfo_height()
+                if cur_w > 1 and cur_h < needed:
+                    max_h = max(self._FTB_MIN_H, host.winfo_screenheight() - 120)
+                    host.geometry("%dx%d" % (cur_w, min(needed, max_h)))
+            elif int(host.cget("height")) != needed:
                 host.configure(height=needed)
         except (tk.TclError, ValueError):
             pass
@@ -2640,6 +2646,13 @@ class BookReader:
         """
         try:
             win.update_idletasks()
+            body = getattr(self, "_ftb_body", None)
+            if body is not None and body.winfo_exists():
+                # _build_floating_toolbar_widgets schedules finalize via after(0);
+                # run it synchronously here so _FlowFrame has its real 2-row
+                # natural width/height before winfo_reqwidth/reqheight is read.
+                body.finalize()
+                win.update_idletasks()
             need_w = max(win.winfo_reqwidth(), self._FTB_MIN_W)
             need_h = max(win.winfo_reqheight(), self._FTB_MIN_H)
             # Never larger than the screen it has to fit on.
@@ -2647,15 +2660,25 @@ class BookReader:
                                      win.winfo_screenwidth() - 80))
             need_h = min(need_h, max(self._FTB_MIN_H,
                                      win.winfo_screenheight() - 120))
+            sw = win.winfo_screenwidth()
+            sh = win.winfo_screenheight()
             if self._ftb_float_xy:
                 x, y = self._ftb_float_xy[0], self._ftb_float_xy[1]
             else:
-                x, y = 240, 180
+                x = max(8, (sw - need_w) // 2)
+                y = 120
+            x = max(8, min(x, max(8, sw - need_w - 16)))
+            y = max(8, min(y, max(8, sh - need_h - 60)))
             win.geometry("%dx%d+%d+%d" % (need_w, need_h, x, y))
-            # The floor is the measured need, so the owner can shrink the
-            # window but not below the point where controls disappear
-            # again. That is the defect, not a preference.
-            win.minsize(need_w, need_h)
+            # Floor prevents shrinking narrower than the widest single group
+            # plus rails while still letting the user narrow the bar to wrap.
+            groups = getattr(self, "_ftb_groups", ()) or ()
+            widest_grp = max(
+                (g.winfo_reqwidth() for _n, g in groups if g.winfo_exists()),
+                default=0,
+            )
+            min_w = max(self._FTB_MIN_W, min(need_w, widest_grp + 170))
+            win.minsize(min_w, need_h)
         except tk.TclError:
             # A window that cannot be measured still has to open, and
             # opening it too large is recoverable while opening it at
