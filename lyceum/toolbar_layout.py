@@ -1,0 +1,245 @@
+"""Pure layout and geometry kernel for the Sentinel floating toolbar.
+
+UI-free (no Tkinter, no Pillow). Governs the five toolbar groups from the
+accepted 2026-12-16 schematic (docs/work-orders/TOOLBAR-GROUPS-2026-12-16.md):
+
+    Tier 0: Dictate, Read, Voice
+    Tier 1: Text, Actions
+
+At 1097 px wide, Tier 0 fits on Row 1 and Tier 1 fits on Row 2.
+At 760 px wide, Tier 0 wraps whole groups (Dictate + Read, then Voice)
+and Tier 1 lands together on Row 3 (Text + Actions). Every group in a
+visual row shares the row's height so group outlines align cleanly.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Sequence
+
+
+@dataclass(frozen=True)
+class GroupSpec:
+    """Metadata for one visual control group in the toolbar."""
+    name: str
+    tier: int
+    controls: tuple[str, ...]
+
+
+#: Canonical group order and visual tier assignment from the schematic.
+TOOLBAR_GROUPS: tuple[GroupSpec, ...] = (
+    GroupSpec("Dictate", 0, ("Voice note", "Quality")),
+    GroupSpec("Read", 0, ("Read", "Scope", "Highlight")),
+    GroupSpec("Voice", 0, ("Voice", "Speed")),
+    GroupSpec("Text", 1, ("A−", "A+", "Format")),
+    GroupSpec("Actions", 1, ("Add", "Save", "Delete")),
+)
+
+GROUP_TIER_BY_NAME: dict[str, int] = {g.name: g.tier for g in TOOLBAR_GROUPS}
+
+
+#: Toolbar chrome palette harmonized with sentinel_personal_development BG_PANEL (#1e293b).
+CHROME_BG = "#1e293b"
+CHROME_DIVIDER = "#334155"
+GROUP_BORDER = "#5a6b84"
+PICKER_BG = "#162033"
+PICKER_HOVER_BG = "#1c2940"
+PICKER_BORDER = "#4a5c78"
+PICKER_HOVER_BORDER = "#64748b"
+PILL_DARK_BG = "#26334a"
+PILL_DARK_HOVER = "#31415e"
+PILL_DARK_BORDER = "#526582"
+PILL_ACTIVE_BG = "#334155"
+PILL_ACTIVE_BORDER = "#cbd5e1"
+LAMP_GREEN = "#22c55e"
+LAMP_YELLOW = "#facc15"
+LAMP_RED = "#ef4444"
+
+
+@dataclass(frozen=True)
+class FlowItem:
+    """Input measurement for one wrapping group."""
+    key: str
+    width: int
+    height: int
+    tier: int = 0
+
+
+@dataclass(frozen=True)
+class PlacedItem:
+    """Computed rectangle for one group inside the toolbar strip."""
+    key: str
+    x: int
+    y: int
+    width: int
+    height: int
+    row: int
+
+    @property
+    def right(self) -> int:
+        return self.x + self.width
+
+    @property
+    def bottom(self) -> int:
+        return self.y + self.height
+
+
+@dataclass(frozen=True)
+class BorderNotch:
+    """Rounded group-box outline bounds and bottom-center title notch."""
+    left: int
+    top: int
+    right: int
+    bottom: int
+    radius: int
+    gap_left: int
+    gap_right: int
+
+
+def place_tiered_flow(
+    items: Sequence[FlowItem],
+    strip_width: int,
+    hpad: int = 8,
+    vpad: int = 6,
+) -> tuple[list[PlacedItem], int]:
+    """Lay out groups left-to-right, wrapping whole groups inside ``strip_width``.
+
+    Rules:
+    - A change in ``item.tier`` starts a new visual row so the speech/reading
+      tier (Dictate, Read, Voice) stays cleanly above the Text + Actions tier.
+    - Within a tier, an item wraps to a new row whenever adding it would pass
+      ``strip_width - hpad``, except the first item on any row never wraps.
+    - Every group on the same visual row receives that row's maximum height so
+      the top and bottom group borders align across the row.
+
+    Returns ``(placed_items, total_height)``.
+    """
+    if not items:
+        return [], 2 * vpad
+
+    limit = max(1, int(strip_width))
+    rows: list[list[FlowItem]] = []
+    current_row: list[FlowItem] = []
+    cur_x = hpad
+    prev_tier: int | None = None
+
+    for item in items:
+        w = max(1, int(item.width))
+        tier_changed = prev_tier is not None and item.tier != prev_tier
+        overflows = bool(current_row) and (cur_x + w > limit - hpad)
+        if current_row and (tier_changed or overflows):
+            rows.append(current_row)
+            current_row = []
+            cur_x = hpad
+        current_row.append(item)
+        cur_x += w + hpad
+        prev_tier = item.tier
+
+    if current_row:
+        rows.append(current_row)
+
+    placed: list[PlacedItem] = []
+    y = vpad
+    for row_idx, row_items in enumerate(rows):
+        row_h = max(max(1, int(it.height)) for it in row_items)
+        x = hpad
+        for it in row_items:
+            w = max(1, int(it.width))
+            placed.append(PlacedItem(
+                key=it.key,
+                x=x,
+                y=y,
+                width=w,
+                height=row_h,
+                row=row_idx,
+            ))
+            x += w + hpad
+        y += row_h + vpad
+
+    return placed, y
+
+
+def natural_tiered_size(
+    items: Sequence[FlowItem],
+    hpad: int = 8,
+    vpad: int = 6,
+) -> tuple[int, int]:
+    """Return ``(width, height)`` when each tier sits on one horizontal row.
+
+    Used when sizing an unconstrained floating Toplevel so the undocked bar
+    opens in the compact two-row cockpit layout instead of one ultra-wide row.
+    """
+    if not items:
+        return 2 * hpad, 2 * vpad
+
+    tiers: list[list[FlowItem]] = []
+    current: list[FlowItem] = []
+    prev_tier: int | None = None
+    for item in items:
+        if current and prev_tier is not None and item.tier != prev_tier:
+            tiers.append(current)
+            current = []
+        current.append(item)
+        prev_tier = item.tier
+    if current:
+        tiers.append(current)
+
+    max_w = 2 * hpad
+    total_h = vpad
+    for tier_items in tiers:
+        tier_w = hpad + sum(max(1, int(it.width)) + hpad for it in tier_items)
+        tier_h = max(max(1, int(it.height)) for it in tier_items)
+        max_w = max(max_w, tier_w)
+        total_h += tier_h + vpad
+    return max_w, total_h
+
+
+def row_keys(placed: Sequence[PlacedItem]) -> list[list[str]]:
+    """Group placed item keys by visual row index, in top-to-bottom order."""
+    by_row: dict[int, list[str]] = {}
+    for p in placed:
+        by_row.setdefault(p.row, []).append(p.key)
+    return [by_row[r] for r in sorted(by_row)]
+
+
+def group_border_geometry(
+    box_width: int,
+    box_height: int,
+    label_width: int,
+    label_height: int,
+    radius: int = 8,
+    label_pad: int = 6,
+) -> BorderNotch:
+    """Compute the rounded outline bounds and bottom-center title break.
+
+    The bottom border runs horizontally through the vertical midpoint of the
+    bottom title label, leaving a centered gap wide enough for the label text
+    plus ``label_pad`` on each side.
+    """
+    w = max(8, int(box_width))
+    h = max(8, int(box_height))
+    left = 1
+    top = 1
+    right = max(left + 4, w - 2)
+    half_lbl = max(4, int(label_height) // 2)
+    bottom = max(top + 4, h - half_lbl - 1)
+    r = max(2, min(int(radius), (right - left) // 3, (bottom - top) // 3))
+
+    cx = w / 2.0
+    half_gap = max(0, int(label_width)) / 2.0 + max(0, int(label_pad))
+    min_x = left + r + 2
+    max_x = right - r - 2
+    if min_x >= max_x:
+        gap_left = gap_right = int(round(cx))
+    else:
+        gap_left = max(min_x, min(max_x, int(round(cx - half_gap))))
+        gap_right = max(gap_left, min(max_x, int(round(cx + half_gap))))
+
+    return BorderNotch(
+        left=left,
+        top=top,
+        right=right,
+        bottom=bottom,
+        radius=r,
+        gap_left=gap_left,
+        gap_right=gap_right,
+    )

@@ -15,6 +15,7 @@ or after PyInstaller build:
 """
 from __future__ import annotations
 import json
+import math
 import os
 import queue
 import re
@@ -351,6 +352,7 @@ from lyceum import dates as _dates
 from lyceum import tts_status as _tts_status
 from lyceum import wheel as _wheel
 from lyceum import scrollfit as _scrollfit
+from lyceum import toolbar_layout as _toolbar_layout
 
 
 def _ink(background: str) -> str:
@@ -442,53 +444,64 @@ def _style_optionmenu(om: tk.OptionMenu) -> None:
 
 
 class _FlowFrame(tk.Frame):
-    """A horizontal button strip that WRAPS to new rows instead of
-    clipping when its children are wider than the available width.
+    """A horizontal strip that WRAPS to new rows instead of clipping when
+    its children are wider than the available width.
 
-    The Study tab bar and the docked floating toolbar were single
-    non-wrapping ``pack`` rows: on a window narrower than the total
-    button width, Tk silently clipped the right-hand controls
-    (Minimize, Undock, the rightmost tabs) so the user could not click
-    them. This container lays each registered child left-to-right with
-    ``place`` and wraps to the next row when one would cross the right
-    edge, then grows its OWN height to fit — so every control is always
-    visible and clickable at any window width.
+    Supports optional visual tiers (``add(widget, tier=0)``) and per-row
+    height equalization (``equalize_row_height=True``) via the pure
+    ``lyceum.toolbar_layout`` kernel so grouped toolbars wrap whole groups
+    and keep every group box on a row aligned top-to-bottom.
+    """
 
-    Usage: create with a parent, ``add(widget)`` each child (built with
-    this frame as its master, and NOT packed/gridded), and optionally
-    pass ``on_reflow(total_height)`` so a fixed-height dock host can grow
-    to match. Reflow runs on every ``<Configure>`` (width change)."""
-
-    def __init__(self, master, hpad=3, vpad=3, on_reflow=None, **kw):
+    def __init__(self, master, hpad=3, vpad=3, on_reflow=None,
+                 equalize_row_height=False, **kw):
         super().__init__(master, **kw)
         self._flow_items = []
+        self._flow_tiers = {}
         self._hpad = hpad
         self._vpad = vpad
         self._on_reflow = on_reflow
+        self._equalize_row_height = bool(equalize_row_height)
         self._last_h = 0
         self.bind("<Configure>", self._reflow)
 
-    def add(self, widget):
+    def add(self, widget, tier=0):
         """Register an already-created child (master must be this frame)."""
         self._flow_items.append(widget)
+        self._flow_tiers[widget] = int(tier)
         return widget
 
-    def finalize(self):
-        """Set a natural ONE-ROW size so a content-sized parent (e.g. a
-        floating toolbar Toplevel) gets a sensible width instead of
-        collapsing to zero — while a width-constrained parent (a docked
-        host packed fill=X, or the fixed-geometry Study window) still
-        makes us wrap. Call once after all children are added."""
-        total_w = self._hpad
-        max_h = 0
-        for w in self._flow_items:
+    def _measure_items(self):
+        measured = []
+        widgets = {}
+        for idx, w in enumerate(self._flow_items):
             try:
-                total_w += w.winfo_reqwidth() + self._hpad
-                max_h = max(max_h, w.winfo_reqheight())
+                if not w.winfo_exists():
+                    continue
+                rw = max(1, int(w.winfo_reqwidth()))
+                rh = max(1, int(w.winfo_reqheight()))
             except tk.TclError:
                 continue
+            key = str(idx)
+            widgets[key] = w
+            measured.append(_toolbar_layout.FlowItem(
+                key=key,
+                width=rw,
+                height=rh,
+                tier=self._flow_tiers.get(w, 0),
+            ))
+        return measured, widgets
+
+    def finalize(self):
+        """Set a natural size so a content-sized parent (e.g. a floating
+        toolbar Toplevel) opens at its compact multi-tier cockpit size
+        instead of collapsing to zero or stretching wider than the screen,
+        while a width-constrained parent still wraps on resize."""
+        items, _ = self._measure_items()
+        total_w, total_h = _toolbar_layout.natural_tiered_size(
+            items, hpad=self._hpad, vpad=self._vpad)
         try:
-            self.configure(width=total_w, height=max_h + 2 * self._vpad)
+            self.configure(width=total_w, height=total_h)
         except tk.TclError:
             pass
         self._reflow()
@@ -503,30 +516,16 @@ class _FlowFrame(tk.Frame):
             return
         if width <= 1:
             return
-        x = self._hpad
-        y = self._vpad
-        row_h = 0
-        for w in self._flow_items:
+        items, widgets = self._measure_items()
+        placed, total_h = _toolbar_layout.place_tiered_flow(
+            items, strip_width=width, hpad=self._hpad, vpad=self._vpad)
+        for p in placed:
+            w = widgets[p.key]
             try:
-                if not w.winfo_exists():
-                    continue
-                rw = w.winfo_reqwidth()
-                rh = w.winfo_reqheight()
+                h = p.height if self._equalize_row_height else max(1, int(w.winfo_reqheight()))
+                w.place(x=p.x, y=p.y, width=p.width, height=h)
             except tk.TclError:
                 continue
-            # Wrap to a new row when this child would cross the right edge
-            # (but never wrap the very first child in a row).
-            if x + rw > width - self._hpad and x > self._hpad:
-                x = self._hpad
-                y += row_h + self._vpad
-                row_h = 0
-            try:
-                w.place(x=x, y=y, width=rw, height=rh)
-            except tk.TclError:
-                continue
-            x += rw + self._hpad
-            row_h = max(row_h, rh)
-        total_h = y + row_h + self._vpad
         if total_h != self._last_h:
             self._last_h = total_h
             try:
@@ -538,6 +537,556 @@ class _FlowFrame(tk.Frame):
                     self._on_reflow(total_h)
                 except Exception:
                     pass
+
+
+class _ToolbarArt:
+    """Per-root cached, anti-aliased Pillow art for the floating toolbar.
+
+    Every image is scoped to its owning Tk root (``root._ftb_art_cache``)
+    so multi-root test runs never cross Tcl interpreters, and every helper
+    returns ``None`` cleanly if Pillow is unavailable.
+    """
+
+    @staticmethod
+    def _pil():
+        try:
+            from PIL import Image, ImageDraw, ImageTk
+            return Image, ImageDraw, ImageTk
+        except Exception:
+            return None
+
+    @staticmethod
+    def _root_cache(widget):
+        root = widget._root()
+        cache = getattr(root, "_ftb_art_cache", None)
+        if cache is None:
+            cache = {}
+            setattr(root, "_ftb_art_cache", cache)
+        return root, cache
+
+    @staticmethod
+    def _rgba(hex_color: str, alpha: int = 255) -> tuple[int, int, int, int]:
+        h = (hex_color or "#1e293b").strip().lstrip("#")
+        if len(h) == 3:
+            h = "".join(c * 2 for c in h)
+        if len(h) != 6:
+            return (30, 41, 59, alpha)
+        try:
+            return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), alpha)
+        except ValueError:
+            return (30, 41, 59, alpha)
+
+    @classmethod
+    def pill(cls, widget, width: int, height: int, radius: int,
+             fill: str, outline: str | None, host_bg: str,
+             outline_width: int = 1, leading_icon: str | None = None,
+             icon_color: str | None = None):
+        pil = cls._pil()
+        if pil is None:
+            return None
+        Image, ImageDraw, ImageTk = pil
+        w = max(8, int(width))
+        h = max(8, int(height))
+        r = max(2, min(int(radius), w // 2, h // 2))
+        ow = max(1, int(outline_width)) if outline else 0
+        key = ("pill", w, h, r, fill, outline, host_bg, ow,
+               leading_icon, icon_color)
+        root, cache = cls._root_cache(widget)
+        if key in cache:
+            return cache[key]
+        scale = 2
+        im = Image.new("RGBA", (w * scale, h * scale), cls._rgba(host_bg))
+        draw = ImageDraw.Draw(im)
+        inset = 1
+        draw.rounded_rectangle(
+            (inset, inset, w * scale - 1 - inset, h * scale - 1 - inset),
+            radius=r * scale,
+            fill=cls._rgba(fill),
+            outline=cls._rgba(outline) if outline else None,
+            width=ow * scale if outline else 0,
+        )
+        if leading_icon == "play":
+            ic = cls._rgba(icon_color or "#0f172a")
+            cy = (h * scale) // 2
+            x0 = int(12 * scale)
+            x1 = int(20 * scale)
+            half_h = int(4.6 * scale)
+            draw.polygon([(x0, cy - half_h), (x0, cy + half_h), (x1, cy)],
+                         fill=ic)
+        im = im.resize((w, h), Image.Resampling.LANCZOS)
+        photo = ImageTk.PhotoImage(im, master=root)
+        cache[key] = photo
+        return photo
+
+    @classmethod
+    def group_border(cls, widget, width: int, height: int,
+                     notch: _toolbar_layout.BorderNotch,
+                     stroke: str, host_bg: str):
+        pil = cls._pil()
+        if pil is None:
+            return None
+        Image, ImageDraw, ImageTk = pil
+        w = max(8, int(width))
+        h = max(8, int(height))
+        key = ("group", w, h, notch.left, notch.top, notch.right,
+               notch.bottom, notch.radius, notch.gap_left, notch.gap_right,
+               stroke, host_bg)
+        root, cache = cls._root_cache(widget)
+        if key in cache:
+            return cache[key]
+        scale = 2
+        im = Image.new("RGBA", (w * scale, h * scale), cls._rgba(host_bg))
+        draw = ImageDraw.Draw(im)
+        draw.rounded_rectangle(
+            (notch.left * scale, notch.top * scale,
+             notch.right * scale, notch.bottom * scale),
+            radius=notch.radius * scale,
+            outline=cls._rgba(stroke),
+            width=scale,
+        )
+        if notch.gap_right > notch.gap_left:
+            draw.rectangle(
+                (notch.gap_left * scale, (notch.bottom - 2) * scale,
+                 notch.gap_right * scale, (notch.bottom + 2) * scale),
+                fill=cls._rgba(host_bg),
+            )
+        im = im.resize((w, h), Image.Resampling.LANCZOS)
+        photo = ImageTk.PhotoImage(im, master=root)
+        cache[key] = photo
+        return photo
+
+    @classmethod
+    def chevron(cls, widget, size: int = 12, color: str = "#cbd5e1",
+                bg: str = "#162033"):
+        pil = cls._pil()
+        if pil is None:
+            return None
+        Image, ImageDraw, ImageTk = pil
+        s = max(8, int(size))
+        key = ("chev", s, color, bg)
+        root, cache = cls._root_cache(widget)
+        if key in cache:
+            return cache[key]
+        scale = 3
+        im = Image.new("RGBA", (s * scale, s * scale), cls._rgba(bg))
+        draw = ImageDraw.Draw(im)
+        pad_x = int(s * scale * 0.20)
+        y_top = int(s * scale * 0.36)
+        y_bot = int(s * scale * 0.68)
+        cx = (s * scale) // 2
+        pts = [(pad_x, y_top), (cx, y_bot), (s * scale - pad_x, y_top)]
+        draw.line(pts, fill=cls._rgba(color), width=max(2, scale + 1),
+                  joint="curve")
+        im = im.resize((s, s), Image.Resampling.LANCZOS)
+        photo = ImageTk.PhotoImage(im, master=root)
+        cache[key] = photo
+        return photo
+
+    @classmethod
+    def grip(cls, widget, cols: int = 2, rows: int = 4,
+             color: str = "#7b8ba3", bg: str = "#1e293b"):
+        pil = cls._pil()
+        if pil is None:
+            return None
+        Image, ImageDraw, ImageTk = pil
+        w, h = 14, 28
+        key = ("grip", cols, rows, color, bg)
+        root, cache = cls._root_cache(widget)
+        if key in cache:
+            return cache[key]
+        scale = 2
+        im = Image.new("RGBA", (w * scale, h * scale), cls._rgba(bg))
+        draw = ImageDraw.Draw(im)
+        r = 2
+        xs = [4 * scale, 9 * scale]
+        ys = [4 * scale + i * 6 * scale for i in range(rows)]
+        rgba = cls._rgba(color)
+        for cx in xs:
+            for cy in ys:
+                draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=rgba)
+        im = im.resize((w, h), Image.Resampling.LANCZOS)
+        photo = ImageTk.PhotoImage(im, master=root)
+        cache[key] = photo
+        return photo
+
+    @classmethod
+    def beacon_lamp(cls, widget, color: str, bg: str = "#1e293b",
+                    hovered: bool = False, w: int = 34, h: int = 26):
+        """Render a glowing colored beacon dome with light rays on ``bg``."""
+        pil = cls._pil()
+        if pil is None:
+            return None
+        Image, ImageDraw, ImageTk = pil
+        key = ("beacon", color, bg, bool(hovered), w, h)
+        root, cache = cls._root_cache(widget)
+        if key in cache:
+            return cache[key]
+        scale = 3
+        sw, sh = w * scale, h * scale
+        base = Image.new("RGBA", (sw, sh), cls._rgba(bg))
+        layer = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(layer)
+        cr, cg, cb, _ = cls._rgba(color)
+
+        if hovered:
+            draw.rounded_rectangle(
+                (2, 2, sw - 3, sh - 3),
+                radius=6 * scale,
+                fill=(cr, cg, cb, 28),
+                outline=(cr, cg, cb, 120),
+                width=scale,
+            )
+
+        cx = sw // 2
+        dome_cy = int(sh * 0.56)
+
+        # Soft radial glow behind the beacon dome.
+        glow_steps = ((13, 24), (10, 44), (7, 74)) if not hovered else ((14, 38), (10, 68), (7, 105))
+        for rad, alpha in glow_steps:
+            rr = rad * scale
+            draw.ellipse((cx - rr, dome_cy - rr, cx + rr, dome_cy + rr),
+                         fill=(cr, cg, cb, alpha))
+
+        # Five crisp light rays fanning around the dome.
+        ray_angles = (-155, -125, -90, -55, -25)
+        r_in = 7.2 * scale
+        r_out = 10.6 * scale
+        ray_rgba = (min(255, cr + 45), min(255, cg + 45), min(255, cb + 45), 230)
+        for deg in ray_angles:
+            ang = math.radians(deg)
+            x1 = cx + math.cos(ang) * r_in
+            y1 = dome_cy + math.sin(ang) * r_in
+            x2 = cx + math.cos(ang) * r_out
+            y2 = dome_cy + math.sin(ang) * r_out
+            draw.line((x1, y1, x2, y2), fill=ray_rgba, width=max(2, int(1.4 * scale)))
+
+        # Beacon dome body (rounded cap + straight sides down to collar).
+        dome_rx = int(5.4 * scale)
+        dome_top = dome_cy - int(5.8 * scale)
+        dome_bot = int(sh * 0.78)
+        draw.pieslice(
+            (cx - dome_rx, dome_top, cx + dome_rx, dome_top + 2 * dome_rx),
+            start=180, end=360, fill=(cr, cg, cb, 255),
+        )
+        draw.rectangle(
+            (cx - dome_rx, dome_top + dome_rx - 1, cx + dome_rx, dome_bot),
+            fill=(cr, cg, cb, 255),
+        )
+        # Bright specular highlight inside the dome so it reads like a lit lamp.
+        hi_rx = max(2, int(2.2 * scale))
+        hi_ry = max(2, int(3.0 * scale))
+        draw.ellipse(
+            (cx - dome_rx + int(1.6 * scale), dome_top + int(1.6 * scale),
+             cx - dome_rx + int(1.6 * scale) + 2 * hi_rx,
+             dome_top + int(1.6 * scale) + 2 * hi_ry),
+            fill=(255, 255, 255, 165),
+        )
+        # Dark slate metallic pedestal collar under the dome.
+        base_rx = int(7.6 * scale)
+        base_h = int(2.8 * scale)
+        draw.rounded_rectangle(
+            (cx - base_rx, dome_bot - 1, cx + base_rx, dome_bot + base_h),
+            radius=int(1.4 * scale),
+            fill=(148, 163, 184, 240),
+            outline=(71, 85, 105, 255),
+            width=max(1, scale // 2),
+        )
+
+        merged = Image.alpha_composite(base, layer)
+        merged = merged.resize((w, h), Image.Resampling.LANCZOS)
+        photo = ImageTk.PhotoImage(merged, master=root)
+        cache[key] = photo
+        return photo
+
+
+class _PillButton(tk.Button):
+    """Real ``tk.Button`` rendered with an anti-aliased rounded pill plate.
+
+    Keeps full native button semantics (clicks, ``.invoke()``, ``command``,
+    ``cget("text")``, ``cget("bg")`` for Tour flashing, dynamic state colors)
+    while matching the modern rounded-pill aesthetic of the schematic.
+    """
+
+    def __init__(self, master, text="", command=None, fill=None, fg=None,
+                 outline=None, hover_fill=None, radius=6, min_width=0,
+                 pad_x=11, height=28, host_bg=BG_PANEL,
+                 font=("Segoe UI", 9, "bold"), idle_fill_map=None,
+                 outline_width=1, leading_icon=None, **kw):
+        self._pill_host_bg = host_bg
+        self._pill_fill = fill or _toolbar_layout.PILL_DARK_BG
+        self._pill_outline = outline
+        self._pill_outline_w = int(outline_width)
+        self._pill_hover_fill = hover_fill
+        self._pill_radius = int(radius)
+        self._pill_font = font
+        self._pill_pad_x = int(pad_x)
+        self._pill_min_w = int(min_width)
+        self._pill_min_h = int(height)
+        self._pill_idle_map = dict(idle_fill_map or {})
+        self._pill_leading_icon = leading_icon
+        self._pill_text = text
+        self._pill_hovered = False
+        self._pill_explicit_fg = fg is not None
+        self._pill_fg = fg if fg is not None else _contrast.ink_for(self._pill_fill)
+        self._pill_img = None
+
+        char_width = kw.pop("width", None)
+        self._pill_char_w = int(char_width) if char_width else 0
+        # Strip legacy color keys passed via kw if any.
+        kw.pop("bg", None)
+        kw.pop("background", None)
+        kw.pop("activebackground", None)
+        kw.pop("fg", None)
+        kw.pop("foreground", None)
+        kw.pop("activeforeground", None)
+
+        fobj = tkfont.Font(root=master._root(), font=font)
+        text_w = fobj.measure(text)
+        # Estimate width from widest state char count when supplied (QA-03).
+        char_px = int(round(self._pill_char_w * fobj.measure("n") * 1.0)) if self._pill_char_w else 0
+        self._pill_w = max(self._pill_min_w, text_w + 2 * self._pill_pad_x,
+                           char_px + 2 * self._pill_pad_x)
+        self._pill_h = max(self._pill_min_h, fobj.metrics("linespace") + 10)
+
+        super().__init__(
+            master, text=text, command=command, font=font,
+            fg=self._pill_fg, activeforeground=self._pill_fg,
+            bg=self._pill_host_bg, activebackground=self._pill_host_bg,
+            relief=tk.FLAT, bd=0, borderwidth=0, highlightthickness=0,
+            cursor="hand2", padx=0, pady=0, **kw,
+        )
+        self._apply_pill_visual()
+        self.bind("<Enter>", self._on_enter, add="+")
+        self.bind("<Leave>", self._on_leave, add="+")
+
+    def _current_fill(self) -> str:
+        if self._pill_hovered and self._pill_hover_fill:
+            # Only apply hover tint when displaying the default fill.
+            if self._pill_fill == self._base_fill_for_hover:
+                return self._pill_hover_fill
+        return self._pill_fill
+
+    def _apply_pill_visual(self) -> None:
+        if not hasattr(self, "_base_fill_for_hover"):
+            self._base_fill_for_hover = self._pill_fill
+        active_fill = self._current_fill()
+        show_icon = (
+            self._pill_leading_icon
+            if self._pill_leading_icon and "Stop" not in str(self._pill_text)
+            else None
+        )
+        img = _ToolbarArt.pill(
+            self, self._pill_w, self._pill_h, self._pill_radius,
+            fill=active_fill, outline=self._pill_outline,
+            host_bg=self._pill_host_bg, outline_width=self._pill_outline_w,
+            leading_icon=show_icon, icon_color=self._pill_fg,
+        )
+        if img is not None:
+            self._pill_img = img
+            super().configure(
+                image=img, compound="center",
+                width=self._pill_w, height=self._pill_h,
+                bg=self._pill_host_bg, activebackground=self._pill_host_bg,
+                fg=self._pill_fg, activeforeground=self._pill_fg,
+            )
+        else:
+            super().configure(
+                image="",
+                bg=active_fill, activebackground=active_fill,
+                fg=self._pill_fg, activeforeground=self._pill_fg,
+                padx=self._pill_pad_x, pady=2,
+            )
+
+    def _on_enter(self, _event=None) -> None:
+        self._pill_hovered = True
+        self._apply_pill_visual()
+
+    def _on_leave(self, _event=None) -> None:
+        self._pill_hovered = False
+        self._apply_pill_visual()
+
+    def set_pill_style(self, fill: str, outline: str | None = None,
+                       fg: str | None = None, hover_fill: str | None = None,
+                       outline_width: int = 1) -> None:
+        self._pill_fill = fill
+        self._base_fill_for_hover = fill
+        self._pill_outline = outline
+        self._pill_outline_w = int(outline_width)
+        self._pill_hover_fill = hover_fill
+        self._pill_explicit_fg = fg is not None
+        self._pill_fg = fg if fg is not None else _contrast.ink_for(fill)
+        self._apply_pill_visual()
+
+    def configure(self, cnf=None, **kw):
+        merged = {}
+        if isinstance(cnf, dict):
+            merged.update(cnf)
+        merged.update(kw)
+        if not merged:
+            return super().configure()
+        redraw = False
+        new_bg = merged.pop("bg", merged.pop("background", None))
+        merged.pop("activebackground", None)
+        new_fg = merged.pop("fg", merged.pop("foreground", None))
+        merged.pop("activeforeground", None)
+        if new_bg is not None:
+            mapped = self._pill_idle_map.get(new_bg, new_bg)
+            self._pill_fill = mapped
+            if new_fg is None:
+                self._pill_fg = _contrast.ink_for(mapped)
+            redraw = True
+        if new_fg is not None:
+            self._pill_fg = new_fg
+            redraw = True
+        if "text" in merged:
+            self._pill_text = merged["text"]
+            redraw = True
+        res = super().configure(**merged) if merged else None
+        if redraw:
+            self._apply_pill_visual()
+        return res
+
+    config = configure
+
+    def cget(self, key):
+        if key in ("bg", "background", "activebackground"):
+            return self._pill_fill
+        return super().cget(key)
+
+
+class _BeaconButton(tk.Button):
+    """Real ``tk.Button`` displaying a glowing colored action beacon lamp."""
+
+    def __init__(self, master, lamp_color: str, fallback_icon: str,
+                 command=None, host_bg: str = BG_PANEL, **kw):
+        self._lamp_color = lamp_color
+        self._host_bg = host_bg
+        self._cur_bg = host_bg
+        self._hovered = False
+        self._icon_img = None
+        super().__init__(
+            master, text=fallback_icon, command=command,
+            font=("Segoe UI", 11, "bold"),
+            bg=host_bg, activebackground=host_bg,
+            fg=_ink(lamp_color), activeforeground=_ink(lamp_color),
+            relief=tk.FLAT, bd=0, borderwidth=0, highlightthickness=0,
+            cursor="hand2", padx=0, pady=0, **kw,
+        )
+        self._apply_beacon()
+        self.bind("<Enter>", self._on_enter, add="+")
+        self.bind("<Leave>", self._on_leave, add="+")
+
+    def _apply_beacon(self) -> None:
+        img = _ToolbarArt.beacon_lamp(
+            self, self._lamp_color, bg=self._cur_bg, hovered=self._hovered)
+        if img is not None:
+            self._icon_img = img
+            super().configure(
+                image=img, compound="none",
+                width=34, height=26,
+                bg=self._cur_bg, activebackground=self._cur_bg,
+            )
+        else:
+            super().configure(
+                image="",
+                bg=self._lamp_color if self._cur_bg == self._host_bg else self._cur_bg,
+                activebackground=self._lamp_color,
+                width=3, padx=6, pady=1,
+            )
+
+    def _on_enter(self, _event=None) -> None:
+        self._hovered = True
+        self._apply_beacon()
+
+    def _on_leave(self, _event=None) -> None:
+        self._hovered = False
+        self._apply_beacon()
+
+    def configure(self, cnf=None, **kw):
+        merged = {}
+        if isinstance(cnf, dict):
+            merged.update(cnf)
+        merged.update(kw)
+        if not merged:
+            return super().configure()
+        new_bg = merged.pop("bg", merged.pop("background", None))
+        merged.pop("activebackground", None)
+        res = super().configure(**merged) if merged else None
+        if new_bg is not None:
+            self._cur_bg = new_bg
+            self._apply_beacon()
+        return res
+
+    config = configure
+
+    def cget(self, key):
+        if key in ("bg", "background", "activebackground"):
+            return self._cur_bg
+        return super().cget(key)
+
+
+class _GroupCard(tk.Frame):
+    """Rounded-corner toolbar group box with bottom-centered title embedded
+    cleanly in the bottom border line (e.g. ``──── Dictate ────``).
+
+    The outline is drawn onto a lowered decorative Label (no click bindings),
+    so every control inside ``self.row`` remains a native clickable widget.
+    """
+
+    def __init__(self, master, name: str, bg: str = BG_PANEL,
+                 stroke: str = _toolbar_layout.GROUP_BORDER):
+        super().__init__(master, bg=bg, bd=0, highlightthickness=0)
+        self._group_name = name
+        self._bg = bg
+        self._stroke = stroke
+        self._last_size = (0, 0)
+        self._border_img = None
+
+        self._bg_lbl = tk.Label(self, bg=bg, bd=0, highlightthickness=0)
+        self._bg_lbl.place(x=0, y=0, relwidth=1, relheight=1)
+        tk.Misc.lower(self._bg_lbl)
+
+        self.title_lbl = tk.Label(
+            self, text=name, bg=bg, fg=FG_MUTED,
+            font=("Segoe UI", 8), padx=5, pady=0,
+        )
+        self.title_lbl.pack(side=tk.BOTTOM)
+
+        self.row = tk.Frame(self, bg=bg)
+        self.row.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=10, pady=(6, 1))
+
+        self.bind("<Configure>", self._redraw_border)
+
+    def _redraw_border(self, _event=None) -> None:
+        try:
+            w = self.winfo_width()
+            h = self.winfo_height()
+            if w <= 2 or h <= 2:
+                return
+            if (w, h) == self._last_size:
+                return
+            self._last_size = (w, h)
+            lw = max(1, self.title_lbl.winfo_reqwidth())
+            lh = max(1, self.title_lbl.winfo_reqheight())
+        except tk.TclError:
+            return
+        notch = _toolbar_layout.group_border_geometry(
+            w, h, lw, lh, radius=8, label_pad=3)
+        img = _ToolbarArt.group_border(
+            self, w, h, notch, stroke=self._stroke, host_bg=self._bg)
+        if img is not None:
+            self._border_img = img
+            try:
+                self._bg_lbl.configure(image=img)
+                tk.Misc.lower(self._bg_lbl)
+            except tk.TclError:
+                pass
+        else:
+            try:
+                self.configure(highlightthickness=1,
+                               highlightbackground=self._stroke)
+            except tk.TclError:
+                pass
 
 
 def _phonetic_key(word: str) -> str:
@@ -987,9 +1536,8 @@ class BookReader:
         # (_planning_btn, _track_btn, …) are reassigned to the new
         # doors when the Session panel builds; the flashers are
         # getattr-guarded meanwhile.
-        # Mic feature was removed — keep a None stub so dead references
-        # that still touch self.mic_btn / self._whisper_quality_var
-        # don't crash.
+        # Voice note and Quality are built on the floating toolbar.
+        # They start empty so a reference before that build does not crash.
         self.mic_btn = None
         self._whisper_quality_var = None
 
@@ -1417,7 +1965,8 @@ class BookReader:
         # the bar is undocked; populated when docked.
         self._ftb_dock_host = tk.Frame(
             self.root, bg=BG_PANEL, height=34,
-            highlightbackground=BG_DARK, highlightthickness=1)
+            highlightbackground=_toolbar_layout.CHROME_DIVIDER,
+            highlightthickness=1)
         try:
             children = list(self.root.pack_slaves())
             if children:
@@ -1440,225 +1989,366 @@ class BookReader:
 
     def _ftb_grow_host(self, host, body_height: int) -> None:
         """Grow the toolbar's host to fit a wrapped (multi-row) body, so a
-        second row of controls is never clipped by a fixed-height dock
-        strip. ``host`` is the frame the toolbar was built into (a docked
-        host, or the floating bar's own frame)."""
+        second or third row of controls is never clipped by a fixed-height
+        dock strip. ``host`` is the frame the toolbar was built into."""
         try:
-            needed = max(34, int(body_height) + 6)
+            shell = getattr(self, "_ftb_shell", None)
+            shell_h = 0
+            if shell is not None and shell.winfo_exists():
+                shell_h = int(shell.winfo_reqheight()) + 16
+            needed = max(34, int(body_height) + 4, shell_h)
             if int(host.cget("height")) != needed:
                 host.configure(height=needed)
         except (tk.TclError, ValueError):
             pass
 
+    def _ftb_labeled_picker(self, parent, caption, variable, options,
+                            width, command=None):
+        """Caption above a unified rounded dark dropdown pill.
+
+        The native Motif indicator is off; an anti-aliased chevron sits
+        inside the same rounded border beside the OptionMenu, and posts
+        the same menu aligned cleanly under the pill. The textvariable
+        holds only the selected value — never a glyph.
+        """
+        pair = tk.Frame(parent, bg=BG_PANEL)
+        tk.Label(pair, text=caption, bg=BG_PANEL, fg=FG_MUTED,
+                 font=("Segoe UI", 8), anchor="w"
+                 ).pack(side=tk.TOP, anchor="w", padx=(2, 0), pady=(0, 2))
+
+        shell = tk.Frame(pair, bg=BG_PANEL, bd=0, highlightthickness=0)
+        shell.pack(side=tk.TOP, anchor="w")
+
+        pill_bg_lbl = tk.Label(shell, bg=BG_PANEL, bd=0, highlightthickness=0)
+        pill_bg_lbl.place(x=0, y=0, relwidth=1, relheight=1)
+        tk.Misc.lower(pill_bg_lbl)
+
+        inner = tk.Frame(shell, bg=_toolbar_layout.PICKER_BG, bd=0,
+                         highlightthickness=0)
+        inner.pack(fill=tk.BOTH, expand=True, padx=4, pady=3)
+
+        if command is None:
+            om = tk.OptionMenu(inner, variable, *options)
+        else:
+            om = tk.OptionMenu(inner, variable, *options, command=command)
+        _style_optionmenu(om)
+        om.configure(
+            width=width, font=("Segoe UI", 9),
+            bg=_toolbar_layout.PICKER_BG,
+            activebackground=_toolbar_layout.PICKER_BG,
+            fg=FG_TEXT, activeforeground=FG_TEXT,
+            highlightthickness=0, bd=0, relief=tk.FLAT,
+            indicatoron=False, padx=4, pady=0, cursor="hand2",
+        )
+        om["menu"].configure(
+            bg=_toolbar_layout.PICKER_BG, fg=FG_TEXT,
+            activebackground=ACCENT_SLATE, activeforeground="white",
+            font=("Segoe UI", 9),
+        )
+        om.pack(side=tk.LEFT, anchor="center")
+
+        def _post(_event=None, menu=om["menu"], anchor_w=shell):
+            try:
+                menu.tk_popup(anchor_w.winfo_rootx(),
+                              anchor_w.winfo_rooty() + anchor_w.winfo_height())
+            finally:
+                try:
+                    menu.grab_release()
+                except tk.TclError:
+                    pass
+
+        chev_img = _ToolbarArt.chevron(
+            inner, size=12, color="#cbd5e1", bg=_toolbar_layout.PICKER_BG)
+        if chev_img is not None:
+            cue = tk.Button(
+                inner, text="", image=chev_img, command=_post,
+                bg=_toolbar_layout.PICKER_BG,
+                activebackground=_toolbar_layout.PICKER_BG,
+                relief=tk.FLAT, bd=0, borderwidth=0, highlightthickness=0,
+                cursor="hand2", padx=2, pady=0,
+            )
+            cue._chev_img = chev_img
+        else:
+            cue = tk.Button(
+                inner, text="▾", command=_post,
+                font=("Segoe UI", 9, "bold"),
+                bg=_toolbar_layout.PICKER_BG, fg=FG_TEXT,
+                activebackground=ACCENT_SLATE,
+                activeforeground=_ink(ACCENT_SLATE),
+                relief=tk.FLAT, bd=0, borderwidth=0, highlightthickness=0,
+                cursor="hand2", padx=3, pady=0,
+            )
+        cue.pack(side=tk.LEFT, anchor="center", padx=(0, 2))
+
+        state = {"last": (0, 0), "hover": False}
+
+        def _paint_pill(_event=None):
+            try:
+                w = shell.winfo_width()
+                h = shell.winfo_height()
+                if w <= 2 or h <= 2:
+                    return
+                key = (w, h, state["hover"])
+                if key == state["last"]:
+                    return
+                state["last"] = key
+            except tk.TclError:
+                return
+            fill = (_toolbar_layout.PICKER_HOVER_BG
+                    if state["hover"] else _toolbar_layout.PICKER_BG)
+            border = (_toolbar_layout.PICKER_HOVER_BORDER
+                      if state["hover"] else _toolbar_layout.PICKER_BORDER)
+            img = _ToolbarArt.pill(
+                shell, w, h, radius=6, fill=fill, outline=border,
+                host_bg=BG_PANEL,
+            )
+            if img is not None:
+                shell._pill_img = img
+                try:
+                    pill_bg_lbl.configure(image=img)
+                    tk.Misc.lower(pill_bg_lbl)
+                except tk.TclError:
+                    pass
+            else:
+                try:
+                    shell.configure(highlightthickness=1,
+                                    highlightbackground=border)
+                except tk.TclError:
+                    pass
+
+        def _set_hover(hovered: bool):
+            if state["hover"] == hovered:
+                return
+            state["hover"] = hovered
+            fill = (_toolbar_layout.PICKER_HOVER_BG
+                    if hovered else _toolbar_layout.PICKER_BG)
+            try:
+                inner.configure(bg=fill)
+                if om.cget("bg") != ACCENT_AMBER:
+                    om.configure(bg=fill, activebackground=fill)
+                cimg = _ToolbarArt.chevron(
+                    inner, size=12, color="#cbd5e1", bg=fill)
+                if cimg is not None:
+                    cue._chev_img = cimg
+                    cue.configure(image=cimg, bg=fill, activebackground=fill)
+                else:
+                    cue.configure(bg=fill)
+            except tk.TclError:
+                pass
+            _paint_pill()
+
+        shell.bind("<Configure>", _paint_pill)
+        for w_hover in (shell, inner, om, cue):
+            w_hover.bind("<Enter>", lambda _e: _set_hover(True), add="+")
+            w_hover.bind("<Leave>", lambda _e: _set_hover(False), add="+")
+
+        om._ftb_pair = pair
+        om._ftb_shell = shell
+        om._ftb_cue = cue
+        return om
+
+    def _ftb_group(self, body, name):
+        """One rounded-border control group with its title centered in the
+        bottom border line."""
+        box = _GroupCard(body, name=name, bg=BG_PANEL,
+                         stroke=_toolbar_layout.GROUP_BORDER)
+        return box, box.row
+
     def _build_floating_toolbar_widgets(self, parent) -> None:
-        # Drag grip on the left — drag to move the floating Toplevel.
-        grip = tk.Label(parent, text="⋮⋮", bg=BG_PANEL, fg=FG_MUTED,
-                        font=("Segoe UI", 10, "bold"), padx=8,
-                        cursor="fleur")
-        grip.pack(side=tk.LEFT, fill=tk.Y)
+        # Left rail: anti-aliased 2x4 dot drag grip + 1px vertical divider.
+        grip_rail = tk.Frame(parent, bg=BG_PANEL)
+        grip_rail.pack(side=tk.LEFT, fill=tk.Y)
+        grip_img = _ToolbarArt.grip(grip_rail, bg=BG_PANEL)
+        if grip_img is not None:
+            grip = tk.Label(grip_rail, image=grip_img, bg=BG_PANEL,
+                            cursor="fleur", padx=6, pady=4)
+            grip._grip_img = grip_img
+        else:
+            grip = tk.Label(grip_rail, text="⋮⋮", bg=BG_PANEL, fg=FG_MUTED,
+                            font=("Segoe UI", 10, "bold"), padx=8,
+                            cursor="fleur")
+        grip.pack(expand=True)
         grip.bind("<ButtonPress-1>", self._floating_toolbar_drag_start)
         grip.bind("<B1-Motion>", self._floating_toolbar_drag_motion)
         self._ftb_grip = grip
+        self._ftb_left_divider = tk.Frame(
+            parent, bg=_toolbar_layout.CHROME_DIVIDER, width=1)
+        self._ftb_left_divider.pack(side=tk.LEFT, fill=tk.Y, pady=4)
 
-        # Shell controls (Dock/Undock + ❓ Tour) pack RIGHT and FIRST —
-        # owner QA 2026-07-26: packed last, they were the first widgets
-        # Tk starved when the bar ran narrow, clipping "❓ Tour" to
-        # "❓ Tou" (the Save-row law, horizontal edition: pack edge
-        # controls before the expanding middle). Sized to the bar's
-        # standard control spec (same font/padding as 🎤 Voice/🔊 Read)
-        # so the shell is uniform with the features — consistency and
-        # standards (Nielsen #4).
+        # Right rail: 1px vertical divider + stacked rounded Tour over Undock.
+        # Created and packed RIGHT and BEFORE _FlowFrame so Tk never starves
+        # shell controls when the window narrows (F5 / QA 2026-07-26).
         dock_text = "⇱ Undock" if self._ftb_is_docked else "⇲ Dock ▼"
-        self._ftb_dock_btn = tk.Button(
-            parent, text=dock_text,
-            command=self._floating_toolbar_toggle,
-            font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
-            activebackground=ACCENT_SLATE, relief=tk.FLAT,
-            padx=10, pady=2, cursor="hand2", borderwidth=0)
-        self._ftb_dock_btn.pack(side=tk.RIGHT, padx=4, pady=3)
-        tour_btn = tk.Button(
-            parent, text="❓ Tour", command=self._ftb_show_tour,
-            font=("Segoe UI", 9, "bold"), bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
-            activebackground=ACCENT_CYAN, relief=tk.FLAT,
-            padx=10, pady=2, cursor="hand2", borderwidth=0)
-        tour_btn.pack(side=tk.RIGHT, padx=(0, 2), pady=3)
+        shell_rail = tk.Frame(parent, bg=BG_PANEL)
+        shell_rail.pack(side=tk.RIGHT, fill=tk.Y)
+        self._ftb_right_divider = tk.Frame(
+            shell_rail, bg=_toolbar_layout.CHROME_DIVIDER, width=1)
+        self._ftb_right_divider.pack(side=tk.LEFT, fill=tk.Y, pady=4)
 
-        # Content area inside the toolbar. A wrapping strip: when the bar
-        # is docked into a window narrower than the controls, it flows
-        # onto a second row (and grows the dock host) instead of clipping
-        # A+/Format/Undock off the right edge. When floating it keeps its
-        # natural one-row width (see _FlowFrame.finalize).
-        body = _FlowFrame(parent, bg=BG_PANEL,
-                          on_reflow=lambda h: self._ftb_grow_host(parent, h))
-        body.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
+        shell = tk.Frame(shell_rail, bg=BG_PANEL)
+        shell.pack(side=tk.LEFT, anchor="n", padx=10, pady=8)
+        tour_btn = _PillButton(
+            shell, text="❓ Tour", command=self._ftb_show_tour,
+            fill="#06b6d4", outline="#22d3ee", hover_fill="#0891b2",
+            fg=_contrast.ink_for("#06b6d4"), radius=6, min_width=92, height=28,
+            host_bg=BG_PANEL, font=("Segoe UI", 9, "bold"),
+        )
+        tour_btn.pack(side=tk.TOP, fill=tk.X, pady=(0, 6))
+        self._ftb_dock_btn = _PillButton(
+            shell, text=dock_text, command=self._floating_toolbar_toggle,
+            fill="#526176", outline="#64748b", hover_fill="#607188",
+            fg="#f8fafc", radius=6, min_width=92, height=28,
+            host_bg=BG_PANEL, font=("Segoe UI", 9, "bold"),
+        )
+        self._ftb_dock_btn.pack(side=tk.TOP, fill=tk.X)
+        self._ftb_tour_btn = tour_btn
+        self._ftb_shell = shell
+        self._ftb_shell_rail = shell_rail
+
+        # Content area inside the toolbar: two-tier wrapping strip driven by
+        # lyceum.toolbar_layout. At 1097 px -> [Dictate, Read, Voice] /
+        # [Text, Actions]; at 760 px -> [Dictate, Read] / [Voice] /
+        # [Text, Actions], wrapping whole groups without clipping.
+        body = _FlowFrame(
+            parent, bg=BG_PANEL, hpad=8, vpad=6,
+            equalize_row_height=True,
+            on_reflow=lambda h: self._ftb_grow_host(parent, h),
+        )
+        body.pack(side=tk.LEFT, fill=tk.X, expand=True, anchor="n", padx=4)
         self._ftb_body = body
 
-        # Installed: the Fast / Accurate / Best Whisper-quality picker.
         if self._whisper_quality_var is None:
             self._whisper_quality_var = tk.StringVar(value="Accurate")
-        body.add(tk.Label(body, text="Quality:", bg=BG_PANEL, fg=FG_MUTED,
-                 font=("Segoe UI", 9, "bold")))
-        _ftb_q = tk.OptionMenu(body, self._whisper_quality_var,
-                               "Fast", "Accurate", "Best",
-                               command=self._set_mic_quality)
-        _style_optionmenu(_ftb_q)
-        _ftb_q.configure(width=9, font=("Segoe UI", 9, "bold"))
-        body.add(_ftb_q)
-
-        # Installed: 🎤 Voice toggle button. Self.mic_btn is reassigned to
-        # this widget so _start_mic / _stop_mic can flip its label between
-        # "🎤  Voice" and "■  Stop mic", just like the original topbar one.
-        mic_btn = tk.Button(
-            body, text=self.MIC_IDLE, command=self.toggle_mic,
-            font=("Segoe UI", 9, "bold"),
-            bg=ACCENT_MIC, fg=_ink(ACCENT_MIC), activebackground=ACCENT_MIC,
-            relief=tk.FLAT, padx=10, pady=2, cursor="hand2", borderwidth=0,
-            # QA-03: sized for the LONGEST state it will ever be told to
-            # show, not for the one it is born with. The button was
-            # created saying "Voice" and reconfigured to "Voice note"
-            # after the first dictation; inside a PanedWindow the pane
-            # keeps the width it was given, so it rendered "Voice not".
-            width=_labels.widest(self.MIC_LABELS))
-        body.add(mic_btn)
-        self.mic_btn = mic_btn
-
-        # Installed: 🔊 Read toggle for proofreading dictated text.
-        # Reads the widget the user was last typing/dictating into
-        # (self._mic_target); if there's a selection, only the selection
-        # is spoken. Click again to stop. self._ftb_read_btn keeps a
-        # reference so the handler can flip its label.
-        read_btn = tk.Button(
-            body, text="🔊 Read", command=self._ftb_read_toggle,
-            font=("Segoe UI", 9, "bold"),
-            bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN), activebackground=ACCENT_GREEN,
-            relief=tk.FLAT, padx=10, pady=2, cursor="hand2", borderwidth=0)
-        body.add(read_btn)
-        self._ftb_read_btn = read_btn
-
-        # Scope picker for 🔊 Read.
         if self._ftb_read_scope_var is None:
             self._ftb_read_scope_var = tk.StringVar(value="Entire text")
-        _ftb_rs = tk.OptionMenu(
-            body, self._ftb_read_scope_var,
-            "Entire text", "Sentence", "Word")
-        _style_optionmenu(_ftb_rs)
-        _ftb_rs.configure(width=10, font=("Segoe UI", 9, "bold"))
-        body.add(_ftb_rs)
-
-        # Follow-along highlight picker for 🔊 Read. While the toolbar
-        # is reading, the spoken region is painted with this color
-        # (temporary — the highlight is cleared when reading ends).
         if self._ftb_read_color_var is None:
             self._ftb_read_color_var = tk.StringVar(value="Yellow")
-        _ftb_rc = tk.OptionMenu(
-            body, self._ftb_read_color_var,
-            *list(self.HIGHLIGHT_COLORS.keys()))
-        _style_optionmenu(_ftb_rc)
-        _ftb_rc.configure(width=7, font=("Segoe UI", 9, "bold"))
-        body.add(_ftb_rc)
 
-        # Re-installed: TTS Voice picker (to switch between Piper options and Windows SAPI)
-        _ftb_voice = tk.OptionMenu(
-            body, self.voice_var,
-            *self.available_voices,
-            command=self._on_voice_change)
-        _style_optionmenu(_ftb_voice)
-        # QA-03: sized from the voice names actually installed on this
-        # machine rather than a guessed 12, so a long SAPI label like
-        # "Windows: Microsoft David Desktop" does not crowd the control
-        # beside it. Capped so one freakish driver name cannot push the
-        # rest of the bar off the window; past the cap the picker simply
-        # clips its own text instead of its neighbour's.
-        _ftb_voice.configure(
-            width=max(12, min(24, _labels.widest(self.available_voices))),
-            font=("Segoe UI", 9, "bold"))
-        body.add(_ftb_voice)
+        # Group 1: Dictate (Voice note + Quality)
+        dictate, dictate_row = self._ftb_group(body, "Dictate")
+        mic_btn = _PillButton(
+            dictate_row, text=self.MIC_IDLE, command=self.toggle_mic,
+            fill=_toolbar_layout.PILL_DARK_BG,
+            outline=_toolbar_layout.PILL_DARK_BORDER,
+            hover_fill=_toolbar_layout.PILL_DARK_HOVER,
+            fg=FG_TEXT, radius=6, height=28, host_bg=BG_PANEL,
+            font=("Segoe UI", 9, "bold"),
+            idle_fill_map={ACCENT_MIC: _toolbar_layout.PILL_DARK_BG},
+            # QA-03: sized for the longest state, not the birth label.
+            width=_labels.widest(self.MIC_LABELS),
+        )
+        mic_btn.pack(side=tk.LEFT, anchor="s", padx=(0, 6), pady=(0, 2))
+        self.mic_btn = mic_btn
+        _ftb_q = self._ftb_labeled_picker(
+            dictate_row, "Quality", self._whisper_quality_var,
+            ("Fast", "Accurate", "Best"), 8, command=self._set_mic_quality)
+        _ftb_q._ftb_pair.pack(side=tk.LEFT, anchor="s", padx=2, pady=(0, 2))
 
-        # 🐢/🐇 Reading speed picker — rushed speech is garbled speech,
-        # especially for dyslexia; slower Piper output is also clearer.
-        _ftb_sp = tk.OptionMenu(body, self.read_speed_var,
-                                *self.READ_SPEEDS.keys(),
-                                command=self._on_read_speed_change)
-        _style_optionmenu(_ftb_sp)
-        _ftb_sp.configure(width=9, font=("Segoe UI", 9, "bold"))
-        body.add(_ftb_sp)
+        # Group 2: Read (Read + Scope + Highlight)
+        read, read_row = self._ftb_group(body, "Read")
+        read_btn = _PillButton(
+            read_row, text="   Read", command=self._ftb_read_toggle,
+            fill=ACCENT_GREEN, outline="#22c55e", hover_fill="#15803d",
+            fg=_contrast.ink_for(ACCENT_GREEN), radius=6, min_width=78,
+            height=28, host_bg=BG_PANEL, font=("Segoe UI", 9, "bold"),
+            leading_icon="play",
+        )
+        read_btn.pack(side=tk.LEFT, anchor="s", padx=(0, 6), pady=(0, 2))
+        self._ftb_read_btn = read_btn
+        _ftb_rs = self._ftb_labeled_picker(
+            read_row, "Scope", self._ftb_read_scope_var,
+            ("Entire text", "Sentence", "Word"), 9)
+        _ftb_rs._ftb_pair.pack(side=tk.LEFT, anchor="s", padx=(0, 6), pady=(0, 2))
+        _ftb_rc = self._ftb_labeled_picker(
+            read_row, "Highlight", self._ftb_read_color_var,
+            tuple(self.HIGHLIGHT_COLORS.keys()), 6)
+        _ftb_rc._ftb_pair.pack(side=tk.LEFT, anchor="s", padx=2, pady=(0, 2))
 
-        # ── Accessibility: text size (A- / A+) + formatting preset ▾ for
-        # the Study read-panes (Topics / Commentary / Glossary). Sight
-        # impairment → bigger text; ADHD / dyslexia / dysgraphia → a
-        # formatting preset (OpenDyslexic, generous leading). ────────────
-        # A− / A+ — real Buttons. The traffic-light Buttons in THIS SAME bar
-        # click reliably; the earlier Canvas "road-marker" version did not fire
-        # here, so A−/A+ read as dead "empty plugs". Styled as white/black sign
-        # plates via a raised border. Together they are ONE toggle: the
-        # last-pressed is white, the other black.
-        # GATE-03 (owner, 2026-12-04): "there's a minus sign, but
-        # there's no plus sign." A+ WAS drawn -- at the far LEFT of row
-        # 2, while A− ended row 1 at the far right. Registered as two
-        # separate flow items, the wrap was free to put a row boundary
-        # and the full width of the bar between two halves of one
-        # control, and the only user of this application looked at the
-        # bar and concluded a control did not exist.
-        #
-        # They go in one sub-frame added as a SINGLE flow item, so the
-        # wrap moves them together or not at all. Nothing else on the
-        # bar changes position: reordering a toolbar the owner has
-        # learned by position has its own cost, and this finding is
-        # about the PAIR, not the layout.
-        _font_pair = tk.Frame(body, bg=body.cget("bg"))
-        dec_btn = tk.Button(
+        # Group 3: Voice (Voice + Speed)
+        voice, voice_row = self._ftb_group(body, "Voice")
+        # QA-03: width comes from the installed voice names, capped so one
+        # long driver name never pushes Voice off Row 1 at 1097 px.
+        _voice_w = max(14, min(24, _labels.widest(self.available_voices)))
+        _ftb_voice = self._ftb_labeled_picker(
+            voice_row, "Voice", self.voice_var, tuple(self.available_voices),
+            _voice_w, command=self._on_voice_change)
+        _ftb_voice._ftb_pair.pack(side=tk.LEFT, anchor="s", padx=(0, 6), pady=(0, 2))
+        _ftb_sp = self._ftb_labeled_picker(
+            voice_row, "Speed", self.read_speed_var,
+            tuple(self.READ_SPEEDS.keys()), 7,
+            command=self._on_read_speed_change)
+        _ftb_sp._ftb_pair.pack(side=tk.LEFT, anchor="s", padx=2, pady=(0, 2))
+
+        # Group 4: Text (A− / A+ pair + Format)
+        # GATE-03: dec_btn and inc_btn stay in _font_pair inside Text so
+        # no wrap can split the pair across rows.
+        text, text_row = self._ftb_group(body, "Text")
+        _font_pair = tk.Frame(text_row, bg=BG_PANEL)
+        dec_btn = _PillButton(
             _font_pair, text="A−",
             command=lambda: (self._study_font_step(-1),
                              self._ftb_set_font_toggle("dec")),
-            font=("Segoe UI", 13, "bold"), relief=tk.RAISED, bd=3,
-            padx=9, pady=1, cursor="hand2", takefocus=0, borderwidth=3)
-        dec_btn.pack(side=tk.LEFT)
-        inc_btn = tk.Button(
+            fill=_toolbar_layout.PILL_DARK_BG,
+            outline=_toolbar_layout.PILL_DARK_BORDER,
+            hover_fill=_toolbar_layout.PILL_DARK_HOVER,
+            fg=FG_TEXT, radius=6, min_width=38, pad_x=8, height=28,
+            host_bg=BG_PANEL, font=("Segoe UI", 10, "bold"), takefocus=0,
+        )
+        dec_btn.pack(side=tk.LEFT, padx=(0, 4))
+        inc_btn = _PillButton(
             _font_pair, text="A+",
             command=lambda: (self._study_font_step(+1),
                              self._ftb_set_font_toggle("inc")),
-            font=("Segoe UI", 13, "bold"), relief=tk.RAISED, bd=3,
-            padx=9, pady=1, cursor="hand2", takefocus=0, borderwidth=3)
+            fill=_toolbar_layout.PILL_DARK_BG,
+            outline=_toolbar_layout.PILL_DARK_BORDER,
+            hover_fill=_toolbar_layout.PILL_DARK_HOVER,
+            fg=FG_TEXT, radius=6, min_width=38, pad_x=8, height=28,
+            host_bg=BG_PANEL, font=("Segoe UI", 10, "bold"), takefocus=0,
+        )
         inc_btn.pack(side=tk.LEFT)
-        body.add(_font_pair)
+        _font_pair.pack(side=tk.LEFT, anchor="s", padx=(0, 6), pady=(0, 2))
         self._ftb_dec_btn = dec_btn
         self._ftb_inc_btn = inc_btn
         self._ftb_set_font_toggle(getattr(self, "_ftb_font_active", "dec"))
 
         from lyceum.legibility import preset_names as _pnames
-        _ftb_fmt = tk.OptionMenu(body, self.study_preset_var, *_pnames(),
-                                 command=self._on_study_preset_change)
-        _style_optionmenu(_ftb_fmt)
-        _ftb_fmt.configure(width=12, font=("Segoe UI", 9, "bold"))
-        body.add(_ftb_fmt)
+        _ftb_fmt = self._ftb_labeled_picker(
+            text_row, "Format", self.study_preset_var, tuple(_pnames()), 11,
+            command=self._on_study_preset_change)
+        _ftb_fmt._ftb_pair.pack(side=tk.LEFT, anchor="s", padx=2, pady=(0, 2))
 
-        # Universal action group — a TRAFFIC LIGHT with the word ABOVE each
-        # colored lamp: green Add · yellow Save · red Delete. Same cluster,
-        # same colors, same place in every panel — a zero-instruction "safe
-        # spot" (color == meaning; the word names it) for a visual/tactile,
-        # ADHD/dyslexia learner.
-        light = tk.Frame(body, bg=BG_PANEL)
+        # Group 5: Actions — word above each glowing colored beacon lamp
+        # (green Add · yellow Save · red Delete).
+        light, light_row = self._ftb_group(body, "Actions")
 
-        def _signal(word, icon, lamp, lamp_active, cmd, ink="white"):
-            cell = tk.Frame(light, bg=BG_PANEL)
+        def _signal(word, icon, lamp, cmd):
+            cell = tk.Frame(light_row, bg=BG_PANEL)
             tk.Label(cell, text=word, bg=BG_PANEL, fg=FG_TEXT,
-                     font=("Segoe UI", 9, "bold")).pack(side=tk.TOP)
-            b = tk.Button(cell, text=icon, command=cmd,
-                          font=("Segoe UI", 12, "bold"), width=3,
-                          bg=lamp, fg=ink, activebackground=lamp_active,
-                          relief=tk.FLAT, padx=6, pady=1,
-                          cursor="hand2", borderwidth=0)
-            b.pack(side=tk.TOP, fill=tk.X)
-            cell.pack(side=tk.LEFT, padx=3)
+                     font=("Segoe UI", 8, "bold")
+                     ).pack(side=tk.TOP, pady=(0, 1))
+            b = _BeaconButton(cell, lamp_color=lamp, fallback_icon=icon,
+                              command=cmd, host_bg=BG_PANEL)
+            b.pack(side=tk.TOP)
+            cell.pack(side=tk.LEFT, anchor="s", padx=5, pady=(0, 1))
             return b
 
-        add_btn = _signal("Add", "➕", ACCENT_GREEN, "#15803d",
+        add_btn = _signal("Add", "➕", _toolbar_layout.LAMP_GREEN,
                           self._ftb_action_add)
-        save_btn = _signal("Save", "💾", "#eab308", "#ca8a04",
-                           self._ftb_action_save, ink="#0f172a")
-        rem_btn = _signal("Delete", "🗑", "#ef4444", "#dc2626",
+        save_btn = _signal("Save", "💾", _toolbar_layout.LAMP_YELLOW,
+                           self._ftb_action_save)
+        rem_btn = _signal("Delete", "🗑", _toolbar_layout.LAMP_RED,
                           self._ftb_action_remove)
-        body.add(light)
+
+        self._ftb_groups = (
+            ("Dictate", dictate),
+            ("Read", read),
+            ("Voice", voice),
+            ("Text", text),
+            ("Actions", light),
+        )
+        for group_name, group_widget in self._ftb_groups:
+            body.add(group_widget,
+                     tier=_toolbar_layout.GROUP_TIER_BY_NAME[group_name])
         # Lay the strip out now (and it re-flows on every resize).
         try:
             body.after(0, body.finalize)
@@ -1810,7 +2500,10 @@ class BookReader:
         elif hasattr(self, host_attr_name) and getattr(self, host_attr_name, None) and getattr(self, host_attr_name).winfo_exists():
             self._ftb_current_host = getattr(self, host_attr_name)
         else:
-            host_frame = tk.Frame(target_win, bg=BG_PANEL, height=34, highlightbackground=BG_DARK, highlightthickness=1)
+            host_frame = tk.Frame(
+                target_win, bg=BG_PANEL, height=34,
+                highlightbackground=_toolbar_layout.CHROME_DIVIDER,
+                highlightthickness=1)
             try:
                 children = list(target_win.pack_slaves())
                 if children:
@@ -2483,23 +3176,37 @@ class BookReader:
     #  pseudocode survives in Rebuild-Blueprint.md §10 if ever wanted back.)
 
     def _ftb_set_font_toggle(self, active: str) -> None:
-        """A−/A+ are one black/white toggle: the last-pressed BUTTON is WHITE
-        (active), the other BLACK — one always white, one always black.
-        Re-applied whenever the toolbar is rebuilt (dock/undock)."""
+        """A−/A+ toggle cue: both stay sleek rounded dark pills matching the
+        toolbar schematic, and the last-pressed button carries a crisp light
+        ring and slightly elevated surface so direction stays legible at a
+        glance without a jarring white block."""
         self._ftb_font_active = active
-        WHITE_BG, WHITE_FG = "#f8fafc", "#0f172a"
-        BLACK_BG, BLACK_FG = "#0f172a", "#f8fafc"
         dec = getattr(self, "_ftb_dec_btn", None)
         inc = getattr(self, "_ftb_inc_btn", None)
         if dec is None or inc is None:
             return
         try:
-            if active == "dec":
-                dec.configure(bg=WHITE_BG, fg=WHITE_FG, activebackground=WHITE_BG)
-                inc.configure(bg=BLACK_BG, fg=BLACK_FG, activebackground=BLACK_BG)
+            active_btn, idle_btn = (dec, inc) if active == "dec" else (inc, dec)
+            if isinstance(active_btn, _PillButton):
+                active_btn.set_pill_style(
+                    fill=_toolbar_layout.PILL_ACTIVE_BG,
+                    outline=_toolbar_layout.PILL_ACTIVE_BORDER,
+                    fg=FG_TEXT,
+                    hover_fill="#41526d",
+                    outline_width=1,
+                )
+                idle_btn.set_pill_style(
+                    fill=_toolbar_layout.PILL_DARK_BG,
+                    outline=_toolbar_layout.PILL_DARK_BORDER,
+                    fg=FG_TEXT,
+                    hover_fill=_toolbar_layout.PILL_DARK_HOVER,
+                    outline_width=1,
+                )
             else:
-                inc.configure(bg=WHITE_BG, fg=WHITE_FG, activebackground=WHITE_BG)
-                dec.configure(bg=BLACK_BG, fg=BLACK_FG, activebackground=BLACK_BG)
+                active_btn.configure(bg=_toolbar_layout.PILL_ACTIVE_BG,
+                                     fg=FG_TEXT)
+                idle_btn.configure(bg=_toolbar_layout.PILL_DARK_BG,
+                                   fg=FG_TEXT)
         except tk.TclError:
             pass
 
@@ -2660,12 +3367,12 @@ class BookReader:
         return None
 
     def _ftb_read_button_idle(self) -> None:
-        """Restore the toolbar Read button to its idle 🔊 Read look and
+        """Restore the toolbar Read button to its idle Read look and
         clear the follow-along highlight if one is painted."""
         try:
             if self._ftb_read_btn is not None:
                 self._ftb_read_btn.configure(
-                    text="🔊 Read", bg=ACCENT_GREEN,
+                    text="   Read", bg=ACCENT_GREEN,
                     activebackground=ACCENT_GREEN)
         except tk.TclError:
             pass

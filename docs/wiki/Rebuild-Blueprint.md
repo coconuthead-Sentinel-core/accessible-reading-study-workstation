@@ -244,34 +244,43 @@ current when rooms are added.
 The floating toolbar is the ONE fixed command locus — same controls, same
 colors, same place, docked or floating, in every panel. Intent:
 zero-instruction recognition for a visual/tactile, ADHD/dyslexia learner by
-borrowing universal real-world signal grammar.
+borrowing universal real-world signal grammar. Updated 2026-12-17 to the
+owner-approved five-group schematic (`docs/work-orders/TOOLBAR-GROUPS-2026-12-16.md`),
+backed by the UI-free layout kernel `lyceum/toolbar_layout.py`.
 
 ```pseudocode
-build_floating_toolbar(body):
-    ... mic / read / voice / speed / format-preset pickers ...
+layout_kernel (lyceum/toolbar_layout.py — pure, no Tkinter):
+    TOOLBAR_GROUPS = [
+        (Dictate, tier=0), (Read, tier=0), (Voice, tier=0),
+        (Text, tier=1), (Actions, tier=1),
+    ]
+    place_tiered_flow(items, strip_width, hpad, vpad):
+        start new row on tier change OR when x + w > strip_width - hpad (never item 0)
+        equalize height across every group in the same visual row
+    group_border_geometry(w, h, label_w, label_h, radius=8):
+        bottom border runs through label vertical midpoint with centered gap
 
-    # ── A− / A+  as ROAD-MARKER signs = ONE black/white toggle ──
-    make_font_marker(parent, text, dir):
-        canvas 52x40, bg = panel
-        plate  = rounded_rect(canvas, inset, r=9, fill=white, outline=black, w=2)
-        letter = canvas_text(center, text, big bold, fill=black)
-        on click: study_font_step(dir); set_font_toggle(dir<0 ? "dec" : "inc")
-        return (canvas, plate, letter)
-    dec = make_font_marker(body, "A-", -1);  inc = make_font_marker(body, "A+", +1)
-    set_font_toggle(active):                 # ONE always white, ONE always black
-        paint(active_marker, fill=white, ink=black)   # last-pressed = white
-        paint(other_marker,  fill=black, ink=white)
-        persist active                       # survives dock/undock rebuild
-
-    # ── Traffic light: the WORD sits ABOVE a colored lamp ──
-    signal(word, icon, lamp_color, cmd, ink=white):
-        cell = frame
-          label(word)              packed TOP     # names the action
-          button(icon, lamp_color) packed below   # colored lamp == meaning
-        return button
-    signal("Add",    +,   GREEN)          -> ftb_action_add
-    signal("Save",   disk, YELLOW, black) -> ftb_action_save
-    signal("Delete", bin,  RED)           -> ftb_action_remove
+build_floating_toolbar(parent):
+    left rail:  2x4 dot drag grip + 1px vertical divider
+    right rail: 1px vertical divider + stacked rounded pills (Tour over Undock/Dock)
+                created and packed RIGHT BEFORE the wrapping body (F5)
+    body (_FlowFrame, equalize_row_height=True):
+        Dictate card (rounded border, bottom-center "Dictate"):
+            Voice note pill (QA-03 widest state, turns red while recording)
+            Quality labeled rounded dropdown pill (caption above, pure value + chevron)
+        Read card (rounded border, bottom-center "Read"):
+            green Read pill with solid play triangle (turns red "■ Stop" while reading)
+            Scope + Highlight labeled rounded dropdown pills
+        Voice card (rounded border, bottom-center "Voice"):
+            Voice (sized from installed voices) + Speed labeled rounded dropdown pills
+        Text card (rounded border, bottom-center "Text"):
+            _font_pair: A− and A+ rounded pills (last-pressed highlighted with crisp ring)
+            Format labeled rounded dropdown pill
+        Actions card (rounded border, bottom-center "Actions"):
+            word ABOVE each glowing colored beacon lamp (real tk.Button):
+            green Add -> ftb_action_add
+            yellow Save -> ftb_action_save
+            red Delete -> ftb_action_remove
 
     # ── Universal, context-dispatched actions (identical in every panel) ──
     ftb_action_add:    try each panel's add-from-toolbar; else click an
@@ -282,13 +291,15 @@ build_floating_toolbar(body):
                        "delete/remove/clear" button; ALWAYS confirm first
 ```
 
-**Design laws carried here:** color == meaning (green go / yellow hold /
-red stop); the word sits ABOVE the color so it reads without training;
-A−/A+ keep one marker white and one black at all times, so "which way did I
-size it?" is answerable at a glance. Text-size + Format presets touch the
-READING panes only, never the navigation lists (that scaling bug is fixed
-and lint-gated). The three actions are one context-dispatch each, so the
-cluster behaves the same everywhere it appears.
+**Design laws carried here:** every clickable control remains a real
+`tk.Button` or `tk.OptionMenu` (ART-IS-NEVER-A-CONTROL); rounded borders
+and beacon icons use per-root cached Pillow art with pure-Tk fallbacks;
+color == meaning (green go / yellow save / red stop-delete); picker
+captions sit above values while `StringVar` values stay pure; at 1097 px
+the five groups land on 2 rows (`Dictate, Read, Voice` / `Text, Actions`),
+and at 760 px whole groups wrap cleanly into 3 rows (`Dictate, Read` /
+`Voice` / `Text, Actions`) without clipping. Text-size + Format presets
+touch the READING panes only, never the navigation lists.
 
 ## 11. The paste-to-section workflow (traffic light × entry windows)
 
