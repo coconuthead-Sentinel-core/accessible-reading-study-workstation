@@ -1,14 +1,14 @@
-﻿# install_tts.ps1 — download the Piper neural-TTS engine and the two
-# default voices, and lay them out under ./tts where the app expects
-# piper.exe and the .onnx voice files.
+﻿# install_tts.ps1 — download the Piper neural-TTS engine and the curated
+# offline voices (US Female/Male + UK Female/Male), and lay them out under
+# ./tts where the app expects piper.exe and the .onnx voice files.
 #
-# Why this isn't checked into git: the two voice models are about 60 MB
-# each. Distributing binaries via git makes the repo huge.
+# Why this isn't checked into git: each voice model is about 60 MB.
+# Distributing binaries via git makes the repo huge.
 #
 # The voice names live in lyceum/tts_voices.py. This script asks that
 # module for the download list. With no -Voice argument it fetches
-# en_US-amy-medium (female) and en_US-ryan-medium (male). A present
-# file is left in place. -Force downloads again.
+# Amy (US Female), Ryan (US Male), Cori (UK Female), and Alan (UK Male).
+# Present compatible files are left in place. -Force downloads again.
 #
 # Run from the repo root:
 #   powershell -ExecutionPolicy Bypass -File scripts\install_tts.ps1

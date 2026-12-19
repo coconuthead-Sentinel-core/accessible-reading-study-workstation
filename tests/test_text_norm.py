@@ -100,5 +100,38 @@ class CodeSpanTest(unittest.TestCase):
                          "a ` second try")
 
 
+class MarkdownAndEmojiSpeechTest(unittest.TestCase):
+    """Q32 (2026-12-18): strip markdown stars, emojis, arrows, and pipes in
+    speech prose so Piper never says 'asterisk-asterisk' / 'headphone' or loses
+    sentence periods glued to **."""
+
+    def test_bold_and_italic_stripped_and_period_exposed(self):
+        raw = "Research: **low tolerance for robotic voice.** Even *then* it works."
+        got = normalize_for_speech(raw)
+        self.assertNotIn("*", got)
+        self.assertIn("robotic voice. Even then it works.", got)
+
+    def test_emojis_bullets_arrows_and_emdash_cleaned(self):
+        raw = "- 🎧 **Sentinel** — your calm companion → check items 2–5!"
+        got = normalize_for_speech(raw)
+        self.assertNotIn("🎧", got)
+        self.assertNotIn("*", got)
+        self.assertNotIn("→", got)
+        self.assertNotIn("—", got)
+        self.assertEqual(
+            got,
+            "Sentinel, your calm companion, check items two to five!")
+
+    def test_headings_pipes_and_stray_partial_bold_cleaned(self):
+        raw = "### 🏰 City Gates | 🎯 Goals\n- ⏱️ **Speed vs."
+        got = normalize_for_speech(raw)
+        self.assertEqual(got, "City Gates, Goals\nSpeed versus")
+
+    def test_hyphenated_words_not_stripped(self):
+        self.assertEqual(
+            normalize_for_speech("Check-In and twenty-first"),
+            "Check-In and twenty-first")
+
+
 if __name__ == "__main__":
     unittest.main()

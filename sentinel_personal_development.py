@@ -59,7 +59,11 @@ from lyceum.session_front import (NAV_TAB_LABELS, PLANNING_NEXT,
                                   leftover_line, loaded_primary_task,
                                   matrix_ticker, opening_task,
                                   treasury_is_peer)
-from lyceum.tts_voices import voice_config_compatible
+from lyceum.tts_voices import (
+    sort_voice_filenames,
+    voice_config_compatible,
+    voice_display_label,
+)
 from lyceum.ten_goals_view import (GOALS_INSTRUCTION, filled_line_count,
                                    goals_heading, reference_text)
 from lyceum.treasury_board import (DOORS, WHY_CAPTION, board_line,
@@ -1504,11 +1508,10 @@ class BookReader:
         if HAS_PIPER:
             vd = os.path.join(_BR_BASE, "tts", "voices")
             if os.path.isdir(vd):
-                for f in os.listdir(vd):
-                    if f.endswith(".onnx"):
-                        label = f.replace(".onnx", "").replace("en_US-", "").title()
-                        self.available_voices.append(label)
-                        self._voice_paths[label] = os.path.join(vd, f)
+                for f in sort_voice_filenames(os.listdir(vd)):
+                    label = voice_display_label(f)
+                    self.available_voices.append(label)
+                    self._voice_paths[label] = os.path.join(vd, f)
         else:
             # GATE-04 (owner, 2026-12-04): the two neural voices were
             # gone from the picker and the app said NOTHING. He found it
@@ -3505,57 +3508,68 @@ class BookReader:
                 try: self.root.after(0, _highlight)
                 except Exception: pass
                 
-                # Speak it (Q24: never highlight silently if Piper fails —
-                # capture stderr, warn once, and fall back to Windows SAPI).
+                # Speak it (Q24 + Q32: split into Piper-safe utterances so VITS
+                # never hits its long-sequence "running water" duration collapse,
+                # capture stderr, warn once, and fall back to Windows SAPI on error).
                 try:
                     import tempfile, os, subprocess
+                    utterances = _reading.piper_utterances(chunk_text)
+                    if not utterances:
+                        continue
                     spoke_with_piper = False
                     if (getattr(self, "tts_mode", "") == "piper"
                             and getattr(self, "current_piper_voice", None)):
                         import winsound
-                        fd, wav_path = tempfile.mkstemp(suffix=".wav")
-                        os.close(fd)
-                        try:
-                            proc = subprocess.Popen(
-                                [PIPER_EXE, "--model", self.current_piper_voice,
-                                 "--length_scale", f"{self._read_speed()[0]:g}",
-                                 "--output_file", wav_path],
-                                stdin=subprocess.PIPE,
-                                stdout=subprocess.DEVNULL,
-                                stderr=subprocess.PIPE,
-                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                            if self._ftb_worker_id == current_worker_id:
-                                self._ftb_speak_proc = proc
-                            _out, _err = proc.communicate(
-                                input=chunk_text.encode("utf-8"), timeout=60)
-                            if (proc.returncode == 0 and os.path.exists(wav_path)
-                                    and os.path.getsize(wav_path) > 44):
-                                spoke_with_piper = True
-                                if (getattr(self, "_ftb_reading", False)
+                        spoke_with_piper = True
+                        for utt in utterances:
+                            if (self._ftb_worker_id != current_worker_id
+                                    or not getattr(self, "_ftb_reading", False)):
+                                break
+                            fd, wav_path = tempfile.mkstemp(suffix=".wav")
+                            os.close(fd)
+                            try:
+                                proc = subprocess.Popen(
+                                    [PIPER_EXE, "--model", self.current_piper_voice,
+                                     "--length_scale", f"{self._read_speed()[0]:g}",
+                                     "--sentence_silence", "0.25",
+                                     "--output_file", wav_path],
+                                    stdin=subprocess.PIPE,
+                                    stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.PIPE,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                                if self._ftb_worker_id == current_worker_id:
+                                    self._ftb_speak_proc = proc
+                                _out, _err = proc.communicate(
+                                    input=utt.encode("utf-8"), timeout=60)
+                                if (proc.returncode == 0 and os.path.exists(wav_path)
+                                        and os.path.getsize(wav_path) > 44):
+                                    if (getattr(self, "_ftb_reading", False)
+                                            and self._ftb_worker_id == current_worker_id):
+                                        winsound.PlaySound(
+                                            wav_path,
+                                            winsound.SND_FILENAME
+                                            | winsound.SND_NODEFAULT)
+                                elif (getattr(self, "_ftb_reading", False)
                                         and self._ftb_worker_id == current_worker_id):
-                                    winsound.PlaySound(
-                                        wav_path,
-                                        winsound.SND_FILENAME
-                                        | winsound.SND_NODEFAULT)
-                            elif (getattr(self, "_ftb_reading", False)
-                                    and self._ftb_worker_id == current_worker_id):
-                                err_tail = (_err or b"").decode(
-                                    "utf-8", "replace").strip().splitlines()
-                                err_line = err_tail[-1][:140] if err_tail else f"exit {proc.returncode}"
-                                _qlog(f"ftb-read: piper FAILED ({proc.returncode}) — {err_line}")
-                                _vlog(f"ftb-read: piper FAILED ({proc.returncode}) — {err_line}")
-                                try:
-                                    self.root.after(
-                                        0,
-                                        lambda: self.set_status(
-                                            "⚠ Piper voice failed — switched to Windows voice. "
-                                            "Run scripts\\install_tts.ps1 to repair."))
-                                except Exception:
-                                    pass
-                        finally:
-                            if os.path.exists(wav_path):
-                                try: os.unlink(wav_path)
-                                except Exception: pass
+                                    spoke_with_piper = False
+                                    err_tail = (_err or b"").decode(
+                                        "utf-8", "replace").strip().splitlines()
+                                    err_line = err_tail[-1][:140] if err_tail else f"exit {proc.returncode}"
+                                    _qlog(f"ftb-read: piper FAILED ({proc.returncode}) — {err_line}")
+                                    _vlog(f"ftb-read: piper FAILED ({proc.returncode}) — {err_line}")
+                                    try:
+                                        self.root.after(
+                                            0,
+                                            lambda: self.set_status(
+                                                "⚠ Piper voice failed — switched to Windows voice. "
+                                                "Run scripts\\install_tts.ps1 to repair."))
+                                    except Exception:
+                                        pass
+                                    break
+                            finally:
+                                if os.path.exists(wav_path):
+                                    try: os.unlink(wav_path)
+                                    except Exception: pass
                     if not spoke_with_piper and getattr(self, "_ftb_reading", False):
                         fd, tmp = tempfile.mkstemp(suffix=".txt", text=False)
                         os.close(fd)
@@ -19227,70 +19241,66 @@ class BookReader:
                 if not self.is_reading:
                     break
                 chunk_text = _norm_speech_logged(text[char_s:char_e].strip())
-                if not chunk_text:
+                utterances = _reading.piper_utterances(chunk_text)
+                if not utterances:
                     continue
                 self._highlight_queue.put(("highlight", tk_s, tk_e))
-                wav_path = None
-                try:
-                    fd, wav_path = tempfile.mkstemp(suffix=".wav")
-                    os.close(fd)
-                    # Piper reads text from stdin, writes wav to file.
-                    # Capture stderr so subprocess failures are visible
-                    # (Piper logs voice-load + RTF info to stderr on
-                    # success; a non-zero exit means real trouble).
-                    _vlog(f"  piper.Popen  --model {self.current_piper_voice!r}  chunk_len={len(chunk_text)}")
-                    proc = subprocess.Popen(
-                        [PIPER_EXE, "--model", self.current_piper_voice,
-                          "--length_scale", f"{self._read_speed()[0]:g}",
-                          "--output_file", wav_path],
-                        stdin=subprocess.PIPE,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.PIPE,
-                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                    )
-                    self._ps_proc = proc  # reuse the kill-switch slot
-                    try:
-                        _stdout, _stderr = proc.communicate(
-                            input=chunk_text.encode("utf-8"), timeout=60,
-                        )
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
-                        continue
-                    finally:
-                        self._ps_proc = None
-                    if proc.returncode != 0:
-                        err_tail = (_stderr or b"").decode("utf-8", "replace")[-400:]
-                        self._highlight_queue.put((
-                            "error",
-                            f"piper.exe exit {proc.returncode}: {err_tail}",
-                        ))
-                        return
+                for utt in utterances:
                     if not self.is_reading:
                         break
-                    if os.path.exists(wav_path) and os.path.getsize(wav_path) > 44:
+                    wav_path = None
+                    try:
+                        fd, wav_path = tempfile.mkstemp(suffix=".wav")
+                        os.close(fd)
+                        # Piper reads text from stdin, writes wav to file.
+                        # Q32: split into short utterances + sentence silence so
+                        # VITS never collapses on long paragraphs.
+                        _vlog(f"  piper.Popen  --model {self.current_piper_voice!r}  utt_len={len(utt)}")
+                        proc = subprocess.Popen(
+                            [PIPER_EXE, "--model", self.current_piper_voice,
+                             "--length_scale", f"{self._read_speed()[0]:g}",
+                             "--sentence_silence", "0.25",
+                             "--output_file", wav_path],
+                            stdin=subprocess.PIPE,
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.PIPE,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        )
+                        self._ps_proc = proc  # reuse the kill-switch slot
                         try:
-                            # Stdlib winmm playback, exactly as the design
-                            # note above says. A pyaudio version swapped in
-                            # by a refactor died with PortAudio
-                            # "Unanticipated host error" on this hardware
-                            # and swallowed the exception — the highlight
-                            # marched on with NO audio. winsound plays the
-                            # chunk synchronously (which paces the loop) and
-                            # stop_reading()'s SND_PURGE cuts it instantly.
-                            winsound.PlaySound(
-                                wav_path,
-                                winsound.SND_FILENAME | winsound.SND_NODEFAULT)
-                        except Exception as e:
-                            self._highlight_queue.put(
-                                ("error", f"audio playback: {e}"))
+                            _stdout, _stderr = proc.communicate(
+                                input=utt.encode("utf-8"), timeout=60,
+                            )
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                            continue
+                        finally:
+                            self._ps_proc = None
+                        if proc.returncode != 0:
+                            err_tail = (_stderr or b"").decode("utf-8", "replace")[-400:]
+                            self._highlight_queue.put((
+                                "error",
+                                f"piper.exe exit {proc.returncode}: {err_tail}",
+                            ))
                             return
-                except Exception as e:
-                    self._highlight_queue.put(("error", str(e)))
-                    return
-                finally:
-                    if wav_path and os.path.exists(wav_path):
-                        try: os.unlink(wav_path)
-                        except Exception: pass
+                        if not self.is_reading:
+                            break
+                        if os.path.exists(wav_path) and os.path.getsize(wav_path) > 44:
+                            try:
+                                winsound.PlaySound(
+                                    wav_path,
+                                    winsound.SND_FILENAME | winsound.SND_NODEFAULT)
+                            except Exception as e:
+                                self._highlight_queue.put(
+                                    ("error", f"audio playback: {e}"))
+                                return
+                    except Exception as e:
+                        self._highlight_queue.put(("error", str(e)))
+                        return
+                    finally:
+                        if wav_path and os.path.exists(wav_path):
+                            try: os.unlink(wav_path)
+                            except Exception: pass
             self._highlight_queue.put(("done",))
 
         self._tts_thread = threading.Thread(target=_run, daemon=True)

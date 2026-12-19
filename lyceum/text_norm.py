@@ -131,8 +131,56 @@ def _normalize_code_span(code: str) -> str:
                 .strip())
 
 
+# Markdown & non-speech ornament cleaners (Q32, 2026-12-18).
+# Emojis, markdown bold/italic asterisks, arrows, and pipes are visual cues
+# that cause espeak-ng/Piper to say "asterisk-asterisk" / "headphone" and break
+# sentence boundaries (e.g. `voice.**` merges two sentences into one oversized
+# VITS call that collapses into garbled "running water").
+_MD_LINE_PREFIX = re.compile(r"(?m)^([ \t]*)(?:#{1,6}[ \t]+|>[ \t]*|[-*•][ \t]+)")
+_MD_BOLD_ITALIC = re.compile(r"\*{3}([^*\n]+?)\*{3}")
+_MD_BOLD = re.compile(r"\*{2}([^*\n]+?)\*{2}")
+_MD_UNDER_BOLD = re.compile(r"__([^_\n]+?)__")
+_MD_ITALIC = re.compile(r"(?<!\w)\*([^\s*\n](?:[^*\n]*?[^\s*\n])?)\*(?!\w)")
+_MD_STRAY_STARS = re.compile(r"\*{2,}|_{2,}")
+_NUM_RANGE = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*[–—]\s*(\d[\d,]*(?:\.\d+)?)")
+_SEP_PAUSE = re.compile(r"\s*(?:—|→|←|->|<-|\|)\s*|\s+–\s+")
+# Unicode emoji / pictograph / dingbat / presentation-selector / UI symbol range.
+_NON_SPEECH_SYMBOLS = re.compile(
+    r"[\u200d\ufe0e\ufe0f"
+    r"\u2190-\u21ff"     # arrows
+    r"\u2300-\u23ff"     # misc technical (⏱, ⏹, etc.)
+    r"\u25a0-\u27bf"     # geometric shapes, misc symbols, dingbats (▶, ■, ✓, ⚠, ☸)
+    r"\u2b00-\u2bff"     # misc symbols & arrows (⭐, etc.)
+    r"\U0001f000-\U0001faff"  # Mahjong through Symbols & Pictographs Extended-A
+    r"]+"
+)
+_DUP_COMMAS = re.compile(r"(?:,\s*){2,}")
+_MULTI_SPACES = re.compile(r"[ \t]{2,}")
+
+
+def _strip_markdown_and_symbols(s: str) -> str:
+    """Remove visual markdown/emojis/arrows from prose for clean speech."""
+    s = _MD_LINE_PREFIX.sub(r"\1", s)
+    s = _MD_BOLD_ITALIC.sub(r"\1", s)
+    s = _MD_BOLD.sub(r"\1", s)
+    s = _MD_UNDER_BOLD.sub(r"\1", s)
+    s = _MD_ITALIC.sub(r"\1", s)
+    s = _MD_STRAY_STARS.sub("", s)
+    s = _NUM_RANGE.sub(r"\1 to \2", s)
+    s = _SEP_PAUSE.sub(", ", s)
+    s = _NON_SPEECH_SYMBOLS.sub(" ", s)
+    s = _DUP_COMMAS.sub(", ", s)
+    # Clean stray leading comma/space on a line caused by stripping an emoji/arrow.
+    s = re.sub(r"(?m)^[ \t]*,[ \t]+", "", s)
+    # Clean space immediately before punctuation (", ." / " ,").
+    s = re.sub(r"[ \t]+([,.;:!?])", r"\1", s)
+    s = _MULTI_SPACES.sub(" ", s)
+    return s
+
+
 def _normalize_prose(s: str) -> str:
-    """The English-text pipeline (abbrev/money/percent/ordinal/year/number)."""
+    """The English-text pipeline (markdown/emoji strip + abbrev/money/percent/ordinal/year/number)."""
+    s = _strip_markdown_and_symbols(s)
     for abbr, full in _ABBREV.items():
         s = s.replace(abbr, full)
     # $1,234.50  ->  dollars (and cents).  Do money before bare numbers.
@@ -171,6 +219,9 @@ def normalize_for_speech(text: str) -> str:
         for i, seg in enumerate(parts):
             out.append(_normalize_code_span(seg) if i % 2
                        else _normalize_prose(seg))
-        return "".join(out)
+        joined = "".join(out)
+        # Trim outer horizontal whitespace per line while keeping clean joining.
+        lines = [line.strip() for line in joined.split("\n")]
+        return "\n".join(lines).strip()
     except Exception:
         return text

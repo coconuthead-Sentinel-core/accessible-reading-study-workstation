@@ -26,6 +26,13 @@ standalone Plan-owned Priority Table & Weekly Schedule windows with no duplicate
 `Begin Session` or Study tabs, unified responsive Plan/Treasury/Track hub cards,
 and Check-In-only Purpose/Scoreboard layout).
 
+The Round 3 QA batch work order for 2026-12-18 is recorded in
+[QA-BATCH-2026-12-18-batch3-voices.md](../work-orders/QA-BATCH-2026-12-18-batch3-voices.md)
+(branch `antigravity/qa-batch3-voices-speech-2026-12-18`, covering `Q32`–`Q33`:
+speech-only Markdown/emoji cleaner, Piper-safe `piper_utterances()` sentence
+chunker preventing VITS "running water" duration collapse, and curated 4-voice
+`v1.0.0` US+UK offline Piper pack with friendly Voice picker labels).
+
 The [Sentinel Change Record skill](../../.claude/skills/sentinel-change-record/SKILL.md)
 describes how to update the records. The [repository workflow](Development-Workflow.md#1-the-four-stations-and-the-golden-rule)
 identifies all four stations.

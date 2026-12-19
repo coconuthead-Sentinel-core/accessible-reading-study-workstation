@@ -17,7 +17,27 @@ import re
 
 FEMALE_VOICE = "en_US-amy-medium"
 MALE_VOICE = "en_US-ryan-medium"
-DEFAULT_VOICES = (FEMALE_VOICE, MALE_VOICE)
+UK_FEMALE_VOICE = "en_GB-cori-medium"
+UK_MALE_VOICE = "en_GB-alan-medium"
+DEFAULT_VOICES = (FEMALE_VOICE, MALE_VOICE, UK_FEMALE_VOICE, UK_MALE_VOICE)
+
+# Friendly toolbar labels for curated voices (Q33, 2026-12-18).
+VOICE_LABELS: dict[str, str] = {
+    FEMALE_VOICE: "Amy (US Female)",
+    MALE_VOICE: "Ryan (US Male)",
+    UK_FEMALE_VOICE: "Cori (UK Female)",
+    UK_MALE_VOICE: "Alan (UK Male)",
+}
+
+# Region code -> short human label for any extra .onnx voice dropped in tts/voices.
+_REGION_SHORT: dict[str, str] = {
+    "US": "US",
+    "GB": "UK",
+    "AU": "AU",
+    "MX": "MX",
+    "ES": "ES",
+    "AR": "AR",
+}
 
 # Q24 (2026-12-18): pin to v1.0.0 rather than main — upstream main upgraded
 # en_US-amy-medium and en_US-ryan-medium to Piper 1.5.0 with 2-character
@@ -25,7 +45,32 @@ DEFAULT_VOICES = (FEMALE_VOICE, MALE_VOICE)
 # with '"aɪ" is not a single codepoint' and leave Read highlighting silently.
 _HUB = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0"
 _VOICE_ID = re.compile(
-    r"^([a-z]{2})_([A-Z]{2})-([a-z0-9]+)-(low|medium|high)$")
+    r"^([a-z]{2})_([A-Z]{2})-([a-z0-9_]+)-(x_low|low|medium|high)$")
+
+
+def voice_display_label(voice_id_or_filename: str) -> str:
+    """Clean, readable Voice picker label for a Piper voice id or .onnx filename."""
+    stem = (voice_id_or_filename or "").strip()
+    if stem.endswith(".onnx.json"):
+        stem = stem[:-10]
+    elif stem.endswith(".onnx"):
+        stem = stem[:-5]
+    if stem in VOICE_LABELS:
+        return VOICE_LABELS[stem]
+    match = _VOICE_ID.fullmatch(stem)
+    if match is not None:
+        _lang, region, speaker, _quality = match.groups()
+        pretty = " ".join(part.capitalize() for part in speaker.split("_") if part)
+        tag = _REGION_SHORT.get(region, region)
+        return f"{pretty} ({tag})"
+    return stem.replace("en_US-", "").replace("en_GB-", "").replace("_", " ").title()
+
+
+def sort_voice_filenames(filenames: list[str] | tuple[str, ...]) -> list[str]:
+    """Order curated DEFAULT_VOICES first (US pair, then UK pair), then extras A-Z."""
+    rank = {f"{vid}.onnx": i for i, vid in enumerate(DEFAULT_VOICES)}
+    onnx_only = [f for f in filenames if str(f).endswith(".onnx")]
+    return sorted(onnx_only, key=lambda f: (rank.get(f, len(rank)), f.lower()))
 
 
 def voice_config_compatible(config: dict | None) -> tuple[bool, str]:

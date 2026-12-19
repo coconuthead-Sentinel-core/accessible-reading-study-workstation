@@ -10,18 +10,64 @@ _INSTALLER = os.path.join(
 
 
 class DefaultPairTest(unittest.TestCase):
-    def test_the_default_pair_is_amy_then_ryan(self):
+    def test_the_default_pack_has_us_pair_then_uk_pair(self):
         self.assertEqual(
             tts_voices.DEFAULT_VOICES,
-            ("en_US-amy-medium", "en_US-ryan-medium"))
+            (
+                "en_US-amy-medium",
+                "en_US-ryan-medium",
+                "en_GB-cori-medium",
+                "en_GB-alan-medium",
+            ),
+        )
 
-    def test_the_manifest_lists_both_files(self):
+    def test_the_manifest_lists_all_four_curated_voices(self):
         rows = tts_voices.install_manifest()["voices"]
         self.assertEqual(
             [row["id"] for row in rows],
-            ["en_US-amy-medium", "en_US-ryan-medium"])
+            [
+                "en_US-amy-medium",
+                "en_US-ryan-medium",
+                "en_GB-cori-medium",
+                "en_GB-alan-medium",
+            ],
+        )
         self.assertEqual(rows[0]["onnx_name"], "en_US-amy-medium.onnx")
         self.assertEqual(rows[1]["json_name"], "en_US-ryan-medium.onnx.json")
+        self.assertEqual(rows[2]["onnx_name"], "en_GB-cori-medium.onnx")
+        self.assertEqual(rows[3]["json_name"], "en_GB-alan-medium.onnx.json")
+
+    def test_display_labels_and_ordering_are_friendly(self):
+        self.assertEqual(
+            tts_voices.voice_display_label("en_US-amy-medium.onnx"),
+            "Amy (US Female)")
+        self.assertEqual(
+            tts_voices.voice_display_label("en_US-ryan-medium"),
+            "Ryan (US Male)")
+        self.assertEqual(
+            tts_voices.voice_display_label("en_GB-cori-medium.onnx"),
+            "Cori (UK Female)")
+        self.assertEqual(
+            tts_voices.voice_display_label("en_GB-alan-medium.onnx"),
+            "Alan (UK Male)")
+        self.assertEqual(
+            tts_voices.voice_display_label("en_GB-alba-medium.onnx"),
+            "Alba (UK)")
+        ordered = tts_voices.sort_voice_filenames([
+            "en_GB-alan-medium.onnx",
+            "en_GB-alba-medium.onnx",
+            "en_US-ryan-medium.onnx",
+            "en_US-amy-medium.onnx",
+            "en_GB-cori-medium.onnx",
+            "en_US-amy-medium.onnx.json",
+        ])
+        self.assertEqual(ordered, [
+            "en_US-amy-medium.onnx",
+            "en_US-ryan-medium.onnx",
+            "en_GB-cori-medium.onnx",
+            "en_GB-alan-medium.onnx",
+            "en_GB-alba-medium.onnx",
+        ])
 
 
 class VoiceUrlTest(unittest.TestCase):
