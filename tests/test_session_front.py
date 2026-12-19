@@ -89,9 +89,13 @@ class SessionFrontTest(unittest.TestCase):
         )
         self.assertEqual(STUDY_BAR_ORDER[0], "🤖 AI Chat")
         self.assertEqual(STUDY_BAR_ORDER[1], "📝 Study Notes")
+        self.assertEqual(
+            STUDY_BAR_ORDER[-4:],
+            ("📂 Open", "📚 Library", "🧠 Review", "🗒 Prompts"),
+        )
         self.assertEqual(WINDOW_END_LABEL, "⏹ End")
         self.assertEqual(WINDOW_MIN_LABEL, "— Minimize")
-        self.assertGreaterEqual(WINDOW_CTRL_WIDTH, 10)
+        self.assertEqual(WINDOW_CTRL_WIDTH, 9)
 
     def test_ensure_session_started_auto_opens_on_task_or_notes(self):
         # Blank draft does not open a session.

@@ -166,7 +166,7 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
 ---
 
 ## Q37 — Retire Unstable `en_US-ryan-medium`, Upgrade to 5 Stable Offline Voices, & Strip Backtick Emojis (2026-12-19)
-- **Area:** `lyceum/tts_voices.py`, `lyceum/text_norm.py`, `scripts/install_tts.ps1` · **Branch:** `antigravity/qa-batch5-voices-bar-symmetry-2026-12-19` · **Guard:** `tests/test_tts_voices.py`, `tests/test_text_norm.py`, `tests/test_qa_batch5_2026_12_19.py`
+- **Area:** `lyceum/tts_voices.py`, `lyceum/text_norm.py`, `scripts/install_tts.ps1` · **Commit:** `8ecd431` · **Guard:** `tests/test_tts_voices.py`, `tests/test_text_norm.py`, `tests/test_qa_batch5_2026_12_19.py`
 - **Proof:** Live owner UAT across all four voices on the same Batch 4 paragraph proved that `Amy`, `Cori`, and `Alan` passed cleanly while only `en_US-ryan-medium` collapsed to `3.88–5.16 words/sec` even on a clean 17-word sentence with a trailing period, isolating a checkpoint-level duration-predictor defect inside `en_US-ryan-medium` plus leaked emojis (`🐢`, `🐇`) inside atomic backtick spans. Upgrading `MALE_VOICE` to `en_US-ryan-high` (`v1.0.0`, measured `2.06–2.82 w/s`), adding `en_US-joe-medium` (`Joe (US Male)`, `2.09–2.68 w/s`), and retiring `en_US-ryan-medium` via `RETIRED_VOICES` in both `sort_voice_filenames()` and `scripts/install_tts.ps1` removes the broken checkpoint permanently while expanding offline choice to five calm voices. Stripping `_NON_SPEECH_SYMBOLS` inside `_normalize_code_span()` stops emoji names from leaking out of backtick spans without disturbing code-token protection. Verified by headless unit tests, `scripts/ci_test_gate.py`, and live `piper.exe` synthesis across all five voices on the exact failing Batch 4 sentence.
 - **Pseudocode:**
   ```text
@@ -189,7 +189,7 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
 ---
 
 ## Q38–Q40 — Matched `⏹ End` / `— Minimize` Controls, Unified Bar Symmetry, & `_FlowFrame.finalize()` Clipping Fix (2026-12-19)
-- **Area:** `lyceum/session_front.py`, `sentinel_personal_development.py` · **Branch:** `antigravity/qa-batch5-voices-bar-symmetry-2026-12-19` · **Guard:** `tests/test_session_front.py`, `tests/test_qa_batch5_2026_12_19.py`
+- **Area:** `lyceum/session_front.py`, `sentinel_personal_development.py` · **Commit:** `8ecd431` · **Guard:** `tests/test_session_front.py`, `tests/test_qa_batch5_2026_12_19.py`
 - **Proof:** On Study Workspace `End session` sat misaligned underneath `Minimize` on a separate bar, Main Dashboard lacked `Minimize` and duplicated `Chat`/`End session` at the bottom of `Check-In`, and `_FlowFrame.finalize()` shrank height back to one row without updating `_last_h` — silently clipping wrapped Study tabs (`🗒 Prompts`). Pinning matched `width=10` `⏹ End` and `— Minimize` buttons (identical `86x30 px` geometry, `End` left of `Minimize`) onto the top-right of both bars, anchoring `🤖 AI Chat` at slot #1 on both bars (`AI Chat -> Check-In -> ...` and `AI Chat -> Study Notes -> Journal -> ... -> Review -> Open -> Library -> Prompts`), and dropping inline `Check-In`'s redundant bottom row establishes one consistent left-to-right muscle memory across both windows. Updating `self._last_h = total_h` inside `_FlowFrame.finalize()` ensures wrapped Study rows expand cleanly at narrow widths (`1037 px`) while fitting all 11 tabs + controls on one row at `1200 px`. Verified by real-Tk pixel-equality tests (`test_qa_batch5_2026_12_19.py`) and live `PrintWindow` captures at both `1200 px` and `1037 px`.
 - **Pseudocode:**
   ```text
@@ -207,4 +207,24 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
       self.configure(width=total_w, height=total_h)
       self._last_h = total_h   # keep _reflow() height-change detector in sync
       self._reflow()
+  ```
+
+---
+
+## Q41 — Study Workspace Single-Row Top Bar (Choice A) & Live Due-Badge Reflow (2026-12-19 · 9:25 AM)
+- **Area:** `lyceum/session_front.py`, `sentinel_personal_development.py` · **Blueprint:** [QA-BATCH-2026-12-19-batch6-study-bar.md](../work-orders/QA-BATCH-2026-12-19-batch6-study-bar.md) (`e682c95`, Nano Banana diagram) · **Guard:** `tests/test_session_front.py`, `tests/test_qa_batch5_2026_12_19.py`
+- **Proof:** Live owner QA on a 175%-scaled laptop (`1087 px` maximized logical width) confirmed the left seven dark Study tabs were 100% on point, while the live `🧠 Review (12)` badge pushed the row ~10 pixels over budget, leaving a ~68 px gap before `⏹ End` and dropping `🗒 Prompts` alone onto Row 2. Reordering the four colored pop-out tools to `📂 Open → 📚 Library → 🧠 Review (12) → 🗒 Prompts` with `padx=3` (all matching `30 px` height), trimming matched `⏹ End` / `— Minimize` controls to `width=9` (`75 × 30 px` on both Main Dashboard and Study), and calling `btn.master.reflow()` inside `_srs_update_review_badge()` eliminates both the gap and any badge-resize overlap. All 11 Study buttons plus both matched window controls now sit cleanly on Row 0 with ~50 px safety margin even with two-digit `Review (12)` counts. Verified by a real-Tk `1087 px` single-row proof (`test_qa_batch5_2026_12_19.py`), live `PrintWindow` inspection, and full `scripts/ci_test_gate.py`.
+- **Pseudocode:**
+  ```text
+  STUDY_BAR_ORDER = (
+      "🤖 AI Chat", "📝 Study Notes", "📅 Journal", "📌 Topics",
+      "📒 Glossary", "📑 Commentary", "🗂 Card Grid",    # unchanged left block
+      "📂 Open", "📚 Library", "🧠 Review", "🗒 Prompts",  # Choice A colored block
+  )
+  WINDOW_CTRL_WIDTH = 9   # 75 x 30 px matched on BOTH Main & Study
+
+  in _srs_update_review_badge():
+      btn.configure(text=f"🧠 Review ({n})" if n else "🧠 Review")
+      if hasattr(btn.master, "reflow"):
+          btn.master.reflow()
   ```

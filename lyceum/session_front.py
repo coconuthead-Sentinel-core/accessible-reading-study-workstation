@@ -38,8 +38,8 @@ NAV_TAB_LABELS: tuple[str, ...] = (
     "📓 Study",
 )
 
-#: Owner-approved Study Workspace left-to-right bar order (Batch 5, Q39):
-#: Companion -> Study & Notes -> Library & Prompts.
+#: Owner-approved Study Workspace left-to-right bar order (Batch 6, Choice A):
+#: 7 dark Study tabs (unchanged) -> 4 colored pop-out tools (Open, Library, Review, Prompts).
 STUDY_BAR_ORDER: tuple[str, ...] = (
     "🤖 AI Chat",
     "📝 Study Notes",
@@ -48,16 +48,16 @@ STUDY_BAR_ORDER: tuple[str, ...] = (
     "📒 Glossary",
     "📑 Commentary",
     "🗂 Card Grid",
-    "🧠 Review",
     "📂 Open",
     "📚 Library",
+    "🧠 Review",
     "🗒 Prompts",
 )
 
-#: Matched top-right window controls shared by Main Dashboard & Study bars (Q38).
+#: Matched top-right window controls shared by Main Dashboard & Study bars (Q38/Q41).
 WINDOW_END_LABEL = "⏹ End"
 WINDOW_MIN_LABEL = "— Minimize"
-WINDOW_CTRL_WIDTH = 10
+WINDOW_CTRL_WIDTH = 9
 
 
 def ensure_session_started(

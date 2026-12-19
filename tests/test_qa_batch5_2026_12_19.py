@@ -211,15 +211,22 @@ class RealTkBatch5BarSymmetryTest(unittest.TestCase):
         self.assertEqual(study_min.winfo_width(), main_min.winfo_width())
         self.assertEqual(study_min.winfo_height(), main_min.winfo_height())
 
-        # Study bar order: AI Chat -> Study Notes (active) -> Journal -> ... -> Prompts.
+        # Study bar order (Choice A, Q41): 7 untouched dark Study tabs ->
+        # Open -> Library -> Review -> Prompts.
         flow = self.app._study_tab_buttons["ai_chat"].master
+        # Simulate live 2-digit due count badge on owner's 1087 px maximized screen.
+        self.app._srs_review_btn.configure(text="🧠 Review (12)")
+        win.geometry("1087x600+20+20")
+        win.update()
+        win.update_idletasks()
         flow.finalize()
+        win.update()
         win.update_idletasks()
         actual_labels = [
             str(w.cget("text")).lstrip("▸ ").strip()
             for w in flow._flow_items
         ]
-        # Review button may carry a due badge like "🧠 Review (3)"; strip count.
+        # Review button may carry a due badge like "🧠 Review (12)"; strip count.
         norm_labels = [
             "🧠 Review" if lbl.startswith("🧠 Review") else lbl
             for lbl in actual_labels
@@ -227,10 +234,21 @@ class RealTkBatch5BarSymmetryTest(unittest.TestCase):
         self.assertEqual(tuple(norm_labels), STUDY_BAR_ORDER)
         self.assertEqual(self.app._study_active_tab, "study_notes")
 
-        # Every Study tab (including Prompts at the tail) must be fully visible
-        # inside flow's height — never clipped off Row 2 by _FlowFrame.finalize().
+        # Q41 single-row proof: ALL 11 Study buttons (including Prompts) share
+        # Row 0 on a 1087 px screen even with "🧠 Review (12)" active — zero orphan Row 2!
         flow_h = flow.winfo_height()
+        first_y = flow._flow_items[0].winfo_y()
+        first_h = flow._flow_items[0].winfo_height()
+        self.assertLessEqual(flow_h, 38, f"Study bar wrapped onto Row 2 (height={flow_h})")
         for item in flow._flow_items:
+            self.assertEqual(
+                item.winfo_y(), first_y,
+                f"Study tab {item.cget('text')!r} dropped off Row 0 (y={item.winfo_y()} != {first_y})",
+            )
+            self.assertEqual(
+                item.winfo_height(), first_h,
+                f"Study tab {item.cget('text')!r} height mismatch ({item.winfo_height()} != {first_h})",
+            )
             self.assertLessEqual(
                 item.winfo_y() + item.winfo_height(),
                 flow_h,

@@ -34,12 +34,14 @@ chunker preventing VITS "running water" duration collapse, and curated 4-voice
 `v1.0.0` US+UK offline Piper pack with friendly Voice picker labels).
 
 For the latest shift handoff, permanent pseudocode fix log, **Batch 4**
-(`Q34`–`Q35`), and **Batch 5** (`Q37`–`Q40`: 5 rock-solid offline voices,
-matched `⏹ End` / `— Minimize` controls, and symmetrical Main + Study bars),
-start at the
+(`Q34`–`Q35`), **Batch 5** (`Q37`–`Q40`: 5 rock-solid offline voices, matched
+`⏹ End` / `— Minimize` controls, and symmetrical Main + Study bars), and
+**Batch 6** (`Q41` Choice A: Study Workspace single-row bar with Nano Banana
+visual blueprint), start at the
 [Sentinel Running Fix Log](Sentinel-Fix-Log.md) (governed by
 [.claude/skills/sentinel-fix-log/SKILL.md](../../.claude/skills/sentinel-fix-log/SKILL.md)),
 [Shop Foreman Handoff Log (2026-12-19)](../foreman/FOREMAN_LOG_2026-12-19.md),
+[Batch 6 Work Order & Nano Banana Diagram](../work-orders/QA-BATCH-2026-12-19-batch6-study-bar.md),
 [Batch 5 Work Order](../work-orders/QA-BATCH-2026-12-19-batch5.md),
 [Batch 4 Work Order](../work-orders/QA-BATCH-2026-12-19-batch4.md),
 [Shop Punch List](Shop-Punch-List.md#december-19-2026--batch-5-qa-intake--fixes-q37q40),

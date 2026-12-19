@@ -16186,7 +16186,7 @@ class BookReader:
                 font=("Segoe UI", 9, "bold"),
                 bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                 activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
-                relief=tk.FLAT, padx=6, pady=5, cursor="hand2", borderwidth=0,
+                relief=tk.FLAT, padx=4, pady=5, cursor="hand2", borderwidth=0,
             )
             self._main_min_btn.pack(side=tk.RIGHT, pady=3)
             self._session_end_button = tk.Button(
@@ -16196,7 +16196,7 @@ class BookReader:
                 font=("Segoe UI", 9, "bold"),
                 bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                 activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
-                relief=tk.FLAT, padx=6, pady=5, cursor="hand2", borderwidth=0,
+                relief=tk.FLAT, padx=4, pady=5, cursor="hand2", borderwidth=0,
             )
 
         # Q40 (Batch 5, 2026-12-19): Companion leads on the left of BOTH bars
@@ -22069,7 +22069,7 @@ class BookReader:
             font=("Segoe UI", 9, "bold"),
             bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
             activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
-            relief=tk.FLAT, padx=6, pady=5, cursor="hand2", borderwidth=0,
+            relief=tk.FLAT, padx=4, pady=5, cursor="hand2", borderwidth=0,
         )
         self._study_min_btn.pack(side=tk.RIGHT)
         self._study_session_end_btn = tk.Button(
@@ -22079,7 +22079,7 @@ class BookReader:
             font=("Segoe UI", 9, "bold"),
             bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
             activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
-            relief=tk.FLAT, padx=6, pady=5, cursor="hand2", borderwidth=0,
+            relief=tk.FLAT, padx=4, pady=5, cursor="hand2", borderwidth=0,
         )
         tabbar = _FlowFrame(study_top, bg=BG_PANEL, hpad=2, vpad=3, height=36)
         tabbar.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
@@ -22147,32 +22147,33 @@ class BookReader:
             except Exception as e:
                 print(f"[study] build tab {key}: {e}", file=sys.stderr)
 
-        # 🧠 Review — FSRS spaced-repetition flashcards stay grouped with the
-        # Study tools right before Open / Library / Prompts (Q39).
+        # Q41 (Batch 6, Choice A, 2026-12-19): 4 colored pop-out tools follow
+        # the 7 dark Study tabs in owner-approved order (Open -> Library ->
+        # Review -> Prompts), all matching 30 px height and tidy padx=3 so all
+        # 11 Study buttons + [⏹ End] [— Minimize] fit cleanly on 1 single row.
+        # QA-22: ACCENT_FILE avoids colliding with the active cyan tab color.
+        tabbar.add(tk.Button(tabbar, text="📂 Open", command=self.open_file,
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_FILE, fg=_ink(ACCENT_FILE),
+                  activebackground=ACCENT_FILE, relief=tk.FLAT, padx=3, pady=5,
+                  cursor="hand2", borderwidth=0))
+        tabbar.add(tk.Button(tabbar, text="📚 Library", command=self.open_library,
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_PURPLE, fg=_ink(ACCENT_PURPLE),
+                  activebackground=ACCENT_PURPLE, relief=tk.FLAT, padx=3, pady=5,
+                  cursor="hand2", borderwidth=0))
+        # 🧠 Review — FSRS spaced-repetition flashcards with live due badge.
         self._srs_review_btn = tk.Button(
             tabbar, text="🧠 Review", command=self.open_srs_review,
             font=("Segoe UI", 9, "bold"), bg=ACCENT_INDIGO, fg=_ink(ACCENT_INDIGO),
-            activebackground=ACCENT_INDIGO, relief=tk.FLAT, padx=4, pady=5,
+            activebackground=ACCENT_INDIGO, relief=tk.FLAT, padx=3, pady=5,
             cursor="hand2", borderwidth=0)
         tabbar.add(self._srs_review_btn)
         try:
             self.root.after(3000, self._srs_update_review_badge)
         except tk.TclError:
             pass
-
-        # Open + Library + Prompts — Library tools follow Study tools (Q39).
-        # QA-22: ACCENT_FILE avoids colliding with the active cyan tab color.
-        tabbar.add(tk.Button(tabbar, text="📂 Open", command=self.open_file,
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_FILE, fg=_ink(ACCENT_FILE),
-                  activebackground=ACCENT_FILE, relief=tk.FLAT, padx=4, pady=5,
-                  cursor="hand2", borderwidth=0))
-        tabbar.add(tk.Button(tabbar, text="📚 Library", command=self.open_library,
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_PURPLE, fg=_ink(ACCENT_PURPLE),
-                  activebackground=ACCENT_PURPLE, relief=tk.FLAT, padx=4, pady=5,
-                  cursor="hand2", borderwidth=0))
         tabbar.add(tk.Button(tabbar, text="🗒 Prompts", command=self.open_prompt_library,
                   font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
-                  activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=4, pady=5,
+                  activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=3, pady=5,
                   cursor="hand2", borderwidth=0))
         # Lay the strip out now and whenever the window resizes.
         try:
@@ -24306,6 +24307,8 @@ class BookReader:
                 return
             n = svc.stats().due_now
             btn.configure(text=(f"🧠 Review ({n})" if n else "🧠 Review"))
+            if hasattr(btn.master, "reflow"):
+                btn.master.reflow()
         except Exception:
             pass
 

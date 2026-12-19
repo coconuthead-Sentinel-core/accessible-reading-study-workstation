@@ -8,7 +8,7 @@
 
 ## 1. Current Verified Baseline
 
-- **Latest branch & stack:** `antigravity/qa-batch5-voices-bar-symmetry-2026-12-19` (built directly on Batch 4 `0795571`, cumulative over toolbar redesign `e35b5bb` → Batch 1 `82f5b64` → Batch 2 `1143bf9` → Batch 3 `4f413a0` → Batch 4 `0795571` → Batch 5).
+- **Latest branch & stack:** `antigravity/qa-batch6-study-bar-1row-2026-12-19` (Choice A design + Nano Banana diagram committed first at `e682c95`, built over Batch 5 `8ecd431` → Batch 4 `0795571` → Batch 3 `4f413a0` → Batch 2 `1143bf9` → Batch 1 `82f5b64` → Toolbar `e35b5bb`).
 - **Live install sync:** `%USERPROFILE%\OneDrive\Sentinel personal development` synced to the same branch, with **5 rock-solid offline Piper `v1.0.0` voice models** under `tts\voices\` (and unstable `en_US-ryan-medium` automatically removed by `scripts/install_tts.ps1`):
   1. `en_US-amy-medium` → `Amy (US Female)`
   2. `en_US-ryan-high` → `Ryan (US Male)` *(replaces unstable `en_US-ryan-medium`)*
@@ -48,15 +48,16 @@ Full ≤4-sentence proofs and permanent pseudocode live in [Sentinel-Fix-Log.md]
 | Batch 1 (`Q1`–`Q23`) | `82f5b64` | WCAG `_ink()` fix, non-modal 3-box Session End, Option B Real Archive, Session notes scrollbar + toolbar-Save, read-only mic guard, unified room bar, visible Matrix Focus Timer | `tests/test_qa_batch_2026_12_18.py` | **PASSED** |
 | Batch 2 (`Q24`–`Q31`) | `1143bf9` | Piper `v1.0.0` pin + stderr/SAPI fallback, high-contrast City Gates slider thumbs + `N / 10` badges, 7-tab Sentinel naming & brand scrub, `_pulse_button` base-color fix, Plan-owned Priority Table & Weekly Schedule, unified responsive Plan/Treasury/Track cards, Check-In-only home board | `tests/test_qa_batch2_2026_12_18.py` | Study bar & Piper **PASSED**; remaining rooms queued for visual walk |
 | Batch 3 (`Q32`–`Q33`) | `4f413a0` | Speech-only Markdown/emoji cleaner (`lyceum/text_norm.py`), Piper-safe sentence splitter `piper_utterances()` (`lyceum/reading.py`), curated US+UK offline Piper pack | `tests/test_qa_batch3_voices_2026_12_18.py` | `Cori`, `Alan`, `Amy` **PASSED 100%** (Teal/Yellow/Indigo, Faster/Normal/Slower) |
-| Batch 4 (`Q34`–`Q35`) | `0795571` | Permanent `sentinel-fix-log` skill + `Sentinel-Fix-Log.md`, speech-only Markdown link / URL / Windows path / UUID sanitizer (`Q34`), emoji-aware `widest_display()` Speed dropdown width (`Q35`) | `tests/test_qa_batch4_2026_12_19.py` | Isolated `Q37` (`en_US-ryan-medium` only) |
-| Batch 5 (`Q37`–`Q40`) | `antigravity/qa-batch5-voices-bar-symmetry-2026-12-19` | 5 stable offline voices (`en_US-ryan-high` + `en_US-joe-medium`, retiring `en_US-ryan-medium`), backtick emoji strip, matched `86x30` `[⏹ End] [— Minimize]` on Main & Study top bars, symmetrical `🤖 AI Chat` slot #1 + ordered Study bar, `_FlowFrame.finalize()` row-clip fix | `tests/test_qa_batch5_2026_12_19.py` | **Awaiting owner UAT (`3C`)** |
+| Batch 4 (`Q34`–`Q35`) | `0795571` | Permanent `sentinel-fix-log` skill + `Sentinel-Fix-Log.md`, speech-only Markdown link / URL / Windows path / UUID sanitizer (`Q34`), emoji-aware `widest_display()` Speed dropdown width (`Q35`) | `tests/test_qa_batch4_2026_12_19.py` | **`Q35` PASSED UAT** (live screenshots show zero clipping on `🐢 Slower` / `🐇 Faster`); `Q34` passed on Joe |
+| Batch 5 (`Q37`–`Q40`) | `8ecd431` | 5 stable offline voices (`en_US-ryan-high` + `en_US-joe-medium`, retiring `en_US-ryan-medium`), backtick emoji strip, matched `[⏹ End] [— Minimize]` on Main & Study top bars, symmetrical `🤖 AI Chat` slot #1 + ordered Study bar, `_FlowFrame.finalize()` row-clip fix | `tests/test_qa_batch5_2026_12_19.py` | **`Joe (US Male)` PASSED ALL 3 PASSES** (`Yellow/Entire/Normal`, `Teal/Sentence/Slower`, `Indigo/Word/Faster`); Study left 7 tabs **PASSED**; `Ryan (high)` ear check next |
+| Batch 6 (`Q41`, Choice A) | `antigravity/qa-batch6-study-bar-1row-2026-12-19` (`e682c95` blueprint + code) | Nano Banana visual pseudocode diagram (`2026-12-19 09:25 AM`), Choice A Study bar (`Open → Library → Review (12) → Prompts`), matched `75×30 px` (`width=9`) `[⏹ End]` / `[— Minimize]` fitting all 11 Study tabs on 1 single row at `1087 px`, `_srs_update_review_badge()` live reflow fix | `tests/test_qa_batch5_2026_12_19.py`, `tests/test_session_front.py` | **Awaiting owner UAT** |
 
 ---
 
 ## 4. Remaining Live Owner Visual Checks (No Code Needed Yet)
 
-- **Voices (`3C`):** `Ryan (US Male)` (upgraded high model) & `Joe (US Male)` on the Batch 4 sentence + Study Notes flow.
-- **Top Bars (`Q38`–`Q40`):** Main Dashboard (`🤖 AI Chat` left, `[⏹ End] [— Minimize]` right, clean Check-In bottom) + Study Workspace (`🤖 AI Chat` -> `📝 Study Notes` -> `📅 Journal` -> ... -> `🧠 Review` -> `📂 Open` -> `📚 Library` -> `🗒 Prompts` + `[⏹ End] [— Minimize]`).
+- **Voice (`3C`):** `Ryan (US Male)` (upgraded `en_US-ryan-high` model — `Amy`, `Cori`, `Alan`, and `Joe` have all PASSED live 3-pass UAT!).
+- **Top Bars (`Q41` Choice A):** Study Workspace single-row bar (`AI Chat .. Card Grid` untouched → `📂 Open` → `📚 Library` → `🧠 Review (12)` → `🗒 Prompts` → `[⏹ End]` `[— Minimize]` at `75×30 px`, zero orphan Row 2) + Main Dashboard (`🤖 AI Chat` left, matched `[⏹ End]` `[— Minimize]` right).
 - **Remaining Batch 2 Rooms:** **🏰 City Gates** (bright raised sliders + `N / 10`), **🎯 Goals**, **📋 Plan** (standalone Priority Table & Weekly Schedule), **💰 Treasury** (maximized 3-column cards), **📊 Track**.
 
 ---
