@@ -33,6 +33,12 @@ speech-only Markdown/emoji cleaner, Piper-safe `piper_utterances()` sentence
 chunker preventing VITS "running water" duration collapse, and curated 4-voice
 `v1.0.0` US+UK offline Piper pack with friendly Voice picker labels).
 
+For the latest shift handoff, verified breadcrumb trail, and **Batch 4** open
+queue (`Q34`–`Q36`), start at the
+[Shop Foreman Handoff Log (2026-12-19)](../foreman/FOREMAN_LOG_2026-12-19.md),
+[Shop Punch List](Shop-Punch-List.md#december-19-2026--batch-4-qa-intake-next-batch),
+and [Former Bugs & Regressions](Former-Bugs-and-Regressions.md#2026-12-18--2026-12-19--session-breadcrumb-trail-toolbar-rooms--piper-voices).
+
 The [Sentinel Change Record skill](../../.claude/skills/sentinel-change-record/SKILL.md)
 describes how to update the records. The [repository workflow](Development-Workflow.md#1-the-four-stations-and-the-golden-rule)
 identifies all four stations.

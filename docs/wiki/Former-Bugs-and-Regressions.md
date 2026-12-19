@@ -413,3 +413,30 @@ error at least stops you.
   recurrence of the save-confirmation class: that class reports success
   before a write; this one reported failure after a write that had
   already committed.
+
+---
+
+## 2026-12-18 / 2026-12-19 — Session Breadcrumb Trail (Toolbar, Rooms, & Piper Voices)
+
+*Recorded so any engineer or assistant stepping in as Shop Foreman has the full root-cause history and regression guards in one place.*
+
+### Floating Toolbar Five-Group Schematic Rebuild (`e35b5bb`)
+- **Symptom:** The toolbar rendered as an ungrouped strip with plain titles over old widgets instead of matching the approved five-group schematic (`Dictate`, `Read`, `Voice`, `Text`, `Actions`), and clipped controls when undocked.
+- **Cause:** Layout geometry was scattered inline with no pure wrapping kernel and deferred finalization on undock.
+- **Fix and guard:** Extracted pure layout kernel `lyceum/toolbar_layout.py` (whole-group wrapping at 2 rows / 3 rows), rendered crisp rounded group borders, dropdown pills, and glowing beacon lamps, and finalized undocked geometry synchronously. Guarded by `tests/test_toolbar_groups.py`. Owner live UAT: **PASSED**.
+
+### First-Screen QA Batch `Q1`–`Q23` (`82f5b64`)
+- **Symptom:** Bright green/gold/cyan buttons showed low-contrast white text (`_ink()` passed `"white"` instead of `"#ffffff"` to `contrast.ink_for()`); `Session End` held `grab_set()` freezing the floating toolbar; leftover archiving lacked a viewer/restore path; `Session notes` lacked a scrollbar and toolbar-Save flush; clicking read-only `Last session` left dictation silently dropping words; `Timer (min): 25` started an invisible background clock with no Stop button.
+- **Fix and guard:** Fixed `_ink()` hex white parameter, replaced `Session End` with a non-modal 3-box form matching `Last session`, built Option B Real Archive (`archived_work` viewer + atomic restore/delete), added read-only mic guard (`is_writable_mic_target`), unified the 7-tab room bar, and replaced the phantom timer with an optional visible Focus Timer on the Priority Table. Guarded by `tests/test_qa_batch_2026_12_18.py`. Owner live UAT: **PASSED**.
+
+### Round 2 QA Batch `Q24`–`Q31` (`1143bf9`)
+- **Symptom (Piper silent highlight, `Q24`):** Selecting Piper Amy or Ryan highlighted text on screen with zero sound.
+- **Cause (`Q24`):** HuggingFace `resolve/main` upgraded voice configs to Piper `1.5.0` with multi-codepoint vowel-cluster keys (`"aɪ"`, `"aʊ"`), causing bundled `piper.exe 2023.11.14-2` to abort immediately (`exit -1073740791`), while `_ftb_read_toggle()` discarded `stderr=subprocess.DEVNULL` and silently kept highlighting.
+- **Symptom (Rooms, sliders & hubs, `Q25`–`Q31`):** City Gates slider handles blended into the dark track; nudge flashers left `Plan`/`Track` stuck pink/purple; three duplicate doors led to Matrix while Matrix/Planner cluttered the Study bar; `Treasury` froze at a narrow width leaving 60% blank space on maximize; Purpose and Scoreboard consumed the top half of every dashboard tab.
+- **Fix and guard:** Pinned `lyceum/tts_voices.py` to `resolve/v1.0.0`, added `voice_config_compatible()` auto-repair in `scripts/install_tts.ps1`, captured Piper stderr with automatic SAPI fallback, styled raised high-contrast City Gates slider thumbs + `N / 10` badges, unified `_pulse_button` restoring `_base_bg`, removed `Begin Session ▶` and moved `Priority Table` / `Weekly Schedule` out of `Study` into dedicated `Plan` windows, unified `Plan` / `Treasury` / `Track` onto responsive bordered cards, and scoped Purpose/Scoreboard inside `Check-In` only. Guarded by `tests/test_qa_batch2_2026_12_18.py` + `tests/test_tts_voices.py`.
+
+### Round 3 QA Batch `Q32`–`Q33` (`4f413a0`)
+- **Symptom:** Piper voices sounded like garbled "running water" on large pasted AI blocks and spoke `"asterisk-asterisk"` / emoji names out loud.
+- **Cause:** `normalize_for_speech()` passed raw `**bold**`, `*italics*`, `—`, `→`, and emojis to `espeak-ng` (with `**` glued to periods breaking sentence boundaries), and `Entire text` sent oversized 500–1,000+ phoneme blocks to VITS, collapsing `en_US-ryan-medium` to `4.85 words/sec` (~291 WPM).
+- **Fix and guard:** Added speech-only Markdown/emoji cleaning in `lyceum/text_norm.py`, added `piper_utterances()` sentence splitting (`<= 220` chars, `--sentence_silence 0.25`) in `lyceum/reading.py` wired into both `_ftb_read_toggle()` and `_speak_piper()`, and added `v1.0.0`-verified British voices `en_GB-cori-medium` (`Cori (UK Female)`) and `en_GB-alan-medium` (`Alan (UK Male)`). Guarded by `tests/test_text_norm.py`, `tests/test_reading.py`, `tests/test_tts_voices.py`, and `tests/test_qa_batch3_voices_2026_12_18.py`.
+- **Owner live UAT (2026-12-19):** `Cori (UK Female)` (Teal / Entire text), `Alan (UK Male)` (Yellow / Sentence), and `Amy (US Female)` (Indigo / Word, Entire text at Faster, Sentence at Slower) all **PASSED 100%** with zero garbling. Live testing on `Ryan (US Male)` passed all English prose and isolated one remaining edge case: raw pasted Markdown/file URLs containing spaceless UUIDs (`Q34`, boarded on the Shop Punch List for Batch 4).
