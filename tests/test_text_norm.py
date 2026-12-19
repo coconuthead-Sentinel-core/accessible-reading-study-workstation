@@ -132,6 +132,40 @@ class MarkdownAndEmojiSpeechTest(unittest.TestCase):
             normalize_for_speech("Check-In and twenty-first"),
             "Check-In and twenty-first")
 
+    def test_q34_markdown_file_link_with_uuid_reads_cleanly(self):
+        raw = (
+            "I logged **`Q35`** in "
+            "[qa_walk_2026-12-18.md](file:///C:/Users/example/.gemini/antigravity/"
+            "brain/718c1302-a824-412c-9b12-6ac5af2ad811/qa_walk_2026-12-18.md) "
+            "alongside `Q34` so we widen that Speed box."
+        )
+        got = normalize_for_speech(raw)
+        self.assertNotIn("file://", got)
+        self.assertNotIn("718c1302", got)
+        self.assertNotIn("[", got)
+        self.assertIn("qa walk twenty twenty-six twelve eighteen", got)
+        self.assertIn("Q35", got)
+        self.assertIn("Q34", got)
+
+    def test_q34_bare_urls_windows_paths_and_uuids_shortened(self):
+        raw = (
+            "Open https://github.com/org/repo/pull/new/branch-name. "
+            "Also check file:///C:/docs/notes.md, C:\\Temp\\demo.txt, "
+            "and session 718c1302-a824-412c-9b12-6ac5af2ad811!"
+        )
+        got = normalize_for_speech(raw)
+        self.assertEqual(
+            got,
+            "Open web link. Also check file link, file path, and session id!",
+        )
+
+    def test_q34_human_markdown_link_preserves_readable_label(self):
+        raw = "See [Engineering Index](docs/wiki/Engineering-Index.md) or [GitHub](https://example.com)."
+        self.assertEqual(
+            normalize_for_speech(raw),
+            "See Engineering Index or GitHub.",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2199,9 +2199,13 @@ class BookReader:
             voice_row, "Voice", self.voice_var, tuple(self.available_voices),
             _voice_w, command=self._on_voice_change)
         _ftb_voice._ftb_pair.pack(side=tk.LEFT, anchor="s", padx=(0, 6), pady=(0, 2))
+        # Q35 (2026-12-19): size Speed pill from emoji-aware display width so
+        # '🐇 Faster', '🐢 Slower', and '🐢 Slowest' never clip their last letter
+        # under the chevron (red-plum clipped-controls class).
+        _speed_w = max(10, _labels.widest_display(self.READ_SPEEDS.keys()) + 1)
         _ftb_sp = self._ftb_labeled_picker(
             voice_row, "Speed", self.read_speed_var,
-            tuple(self.READ_SPEEDS.keys()), 7,
+            tuple(self.READ_SPEEDS.keys()), _speed_w,
             command=self._on_read_speed_change)
         _ftb_sp._ftb_pair.pack(side=tk.LEFT, anchor="s", padx=2, pady=(0, 2))
 

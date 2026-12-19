@@ -158,8 +158,72 @@ _DUP_COMMAS = re.compile(r"(?:,\s*){2,}")
 _MULTI_SPACES = re.compile(r"[ \t]{2,}")
 
 
+# Link, URL, Windows path, & UUID cleaners (Q34, 2026-12-19).
+# Raw file:/// or https:// links and 36-char UUIDs pasted into Study Notes
+# have zero spaces and expand into hundreds of unbroken phonemes inside one
+# Piper VITS call, re-triggering Ryan's "running water" duration collapse.
+_MD_LINK = re.compile(
+    r"\[([^\]\n]+)\]\(\s*"
+    r"(?:(?:https?://|file://|www\.|/|\.{1,2}/|#)[^)\s]*"
+    r"|[^)\s]+(?:/[^)\s]*|\.(?:md|markdown|html?|py|txt|json|pdf)))"
+    r"\s*\)",
+    re.IGNORECASE,
+)
+_LINK_EXT = re.compile(
+    r"\.(?:md|markdown|py|txt|json|html?|ps1|bat|log|csv|docx|xlsx|pdf)$",
+    re.IGNORECASE,
+)
+_BARE_FILE_URL = re.compile(r"file://[^\s<>)\]]+", re.IGNORECASE)
+_BARE_WEB_URL = re.compile(r"(?:https?://|www\.)[^\s<>)\]]+", re.IGNORECASE)
+_WIN_DRIVE_PATH = re.compile(r"\b[A-Za-z]:\\[^\s<>)\]]+")
+_UUID_RE = re.compile(
+    r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
+_LONG_HEX_RE = re.compile(r"\b(?=[0-9a-fA-F]{12,}\b)(?=.*\d)[0-9a-fA-F]{12,}\b")
+_TRAILING_URL_PUNCT = ".,;:!?\"')]"
+
+
+def _clean_link_label(label: str) -> str:
+    """Turn a Markdown link's visible label into natural speech text."""
+    text = (label or "").strip()
+    if not text:
+        return "link"
+    if _BARE_FILE_URL.fullmatch(text):
+        return "file link"
+    if _BARE_WEB_URL.fullmatch(text):
+        return "web link"
+    if _LINK_EXT.search(text):
+        text = _LINK_EXT.sub("", text)
+        text = text.replace("_", " ")
+        # Replace hyphens between digits (e.g. 2026-12-18 -> 2026 12 18).
+        text = re.sub(r"(?<=\d)-(?=\d)", " ", text)
+    return text.strip() or "link"
+
+
+def _replace_url_preserve_punct(replacement: str):
+    def _sub(match: re.Match) -> str:
+        raw = match.group(0)
+        tail = ""
+        while raw and raw[-1] in _TRAILING_URL_PUNCT:
+            tail = raw[-1] + tail
+            raw = raw[:-1]
+        return replacement + tail
+    return _sub
+
+
+def _strip_links_and_urls(s: str) -> str:
+    """Shorten Markdown links, raw URLs, Windows paths, and UUIDs for speech."""
+    s = _MD_LINK.sub(lambda m: _clean_link_label(m.group(1)), s)
+    s = _BARE_FILE_URL.sub(_replace_url_preserve_punct("file link"), s)
+    s = _BARE_WEB_URL.sub(_replace_url_preserve_punct("web link"), s)
+    s = _WIN_DRIVE_PATH.sub(_replace_url_preserve_punct("file path"), s)
+    s = _UUID_RE.sub("id", s)
+    s = _LONG_HEX_RE.sub("id", s)
+    return s
+
+
 def _strip_markdown_and_symbols(s: str) -> str:
-    """Remove visual markdown/emojis/arrows from prose for clean speech."""
+    """Remove visual markdown/emojis/arrows/links from prose for clean speech."""
+    s = _strip_links_and_urls(s)
     s = _MD_LINE_PREFIX.sub(r"\1", s)
     s = _MD_BOLD_ITALIC.sub(r"\1", s)
     s = _MD_BOLD.sub(r"\1", s)

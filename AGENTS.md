@@ -15,8 +15,12 @@ Read this first; it is short on purpose.
    neuromyth claims — ever).
 3. **The records.** Start at the [engineering index](docs/wiki/Engineering-Index.md).
    Use the [Sentinel Change Record skill](.claude/skills/sentinel-change-record/SKILL.md)
-   when storing pseudocode, filing a fix, or counting a recurring defect.
-   The index links the changelog, blueprint, open punch list, and defect history.
+   and the [Sentinel Fix Log skill](.claude/skills/sentinel-fix-log/SKILL.md)
+   when writing pseudocode first, logging a fix (≤4-sentence proof + permanent
+   pseudocode in [Sentinel-Fix-Log.md](docs/wiki/Sentinel-Fix-Log.md)), or
+   counting a recurring defect.
+   The index links the changelog, blueprint, open punch list, running fix log,
+   and defect history.
 4. **Tests:** run them through the gate, not the runner:
 
        scripts/ci_test_gate.py

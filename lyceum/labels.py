@@ -70,6 +70,28 @@ def widest(labels) -> int:
     return max((len(str(x)) for x in labels if x is not None), default=0)
 
 
+def display_width(text: str) -> int:
+    """Approximate display cell width for Tk controls holding wide emojis (Q35).
+
+    Tk OptionMenu `width` counts average ASCII character cells, whereas emoji
+    pictographs (🐢, 🐇, etc.) occupy ~2 cells in Segoe UI. Counting codepoints
+    >= U+2600 as 2 cells (and ignoring zero-width joiners/variation selectors)
+    prevents Speed labels like '🐢 Slowest' and '🐇 Faster' from clipping their
+    final letter under the dropdown chevron.
+    """
+    total = 0
+    for ch in "" if text is None else str(text):
+        if ch in ("\ufe0e", "\ufe0f", "\u200d"):
+            continue
+        total += 2 if ord(ch) >= 0x2600 else 1
+    return total
+
+
+def widest_display(labels) -> int:
+    """Maximum emoji-aware display width across all labels a control shows."""
+    return max((display_width(x) for x in labels if x is not None), default=0)
+
+
 def clean_title(title: str) -> str:
     """A title with no dangling separator and no doubled spacing.
 
