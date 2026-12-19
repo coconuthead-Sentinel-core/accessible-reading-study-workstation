@@ -54,6 +54,8 @@ from lyceum.archive_counts import (ARCHIVE_BUTTON, VIEW_ARCHIVE_BUTTON,
                                    split_do_now)
 from lyceum.plan_tomorrow import advance_schedule_day, empty_day_sentence
 from lyceum.session_front import (NAV_TAB_LABELS, PLANNING_NEXT,
+                                  WINDOW_CTRL_WIDTH, WINDOW_END_LABEL,
+                                  WINDOW_MIN_LABEL,
                                   do_now_count_label, ensure_session_started,
                                   front_do_now, is_writable_mic_target,
                                   leftover_line, loaded_primary_task,
@@ -513,6 +515,7 @@ class _FlowFrame(tk.Frame):
             items, hpad=self._hpad, vpad=self._vpad)
         try:
             self.configure(width=total_w, height=total_h)
+            self._last_h = total_h
         except tk.TclError:
             pass
         self._reflow()
@@ -1444,8 +1447,11 @@ class BookReader:
         self._mdp_var = tk.StringVar()
         self._mdp_label = None
         self._session_end_button = None
+        self._main_min_btn = None
+        self._main_ai_chat_btn = None
         self._study_session_end_bar = None
         self._study_session_end_btn = None
+        self._study_min_btn = None
         self._study_session_end_lbl = None
         self._matrix_win = None
         self._planner_win = None
@@ -5097,17 +5103,23 @@ class BookReader:
 
     def _refresh_session_end_button(self, state: dict | None) -> None:
         needs = session_needs_handoff(state)
-        button = getattr(self, "_session_end_button", None)
-        if button is not None:
-            try:
-                if button.winfo_exists():
-                    if needs:
-                        if not button.winfo_manager():
-                            button.pack(side=tk.RIGHT, padx=(8, 0))
-                    else:
-                        button.pack_forget()
-            except tk.TclError:
-                pass
+        # Q38 (Batch 5, 2026-12-19): show/hide matched ⏹ End right beside
+        # — Minimize on BOTH the Main Dashboard bar and Study Workspace bar.
+        for btn_attr, pady_val in (
+            ("_session_end_button", 3),
+            ("_study_session_end_btn", 0),
+        ):
+            button = getattr(self, btn_attr, None)
+            if button is not None:
+                try:
+                    if button.winfo_exists():
+                        if needs:
+                            if not button.winfo_manager():
+                                button.pack(side=tk.RIGHT, padx=(0, 3), pady=pady_val)
+                        else:
+                            button.pack_forget()
+                except tk.TclError:
+                    pass
         task = ""
         if isinstance(state, dict):
             task = (state.get("session_primary_task") or "").strip()
@@ -16163,35 +16175,67 @@ class BookReader:
         if inline:
             self._show_ss = _show_ss
             self._ss_frames = ss_frames
+            # Q38 (Batch 5, 2026-12-19): right-aligned matched window controls
+            # ([⏹ End] [— Minimize]) packed FIRST so narrow widths never starve them.
+            main_ctrl = tk.Frame(tabbar, bg=BG_PANEL)
+            main_ctrl.pack(side=tk.RIGHT, padx=(6, 0))
+            self._main_min_btn = tk.Button(
+                main_ctrl, text=WINDOW_MIN_LABEL,
+                command=lambda: self.root.iconify(),
+                width=WINDOW_CTRL_WIDTH,
+                font=("Segoe UI", 9, "bold"),
+                bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
+                activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+                relief=tk.FLAT, padx=6, pady=5, cursor="hand2", borderwidth=0,
+            )
+            self._main_min_btn.pack(side=tk.RIGHT, pady=3)
+            self._session_end_button = tk.Button(
+                main_ctrl, text=WINDOW_END_LABEL,
+                command=self.open_session_end_wizard,
+                width=WINDOW_CTRL_WIDTH,
+                font=("Segoe UI", 9, "bold"),
+                bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
+                activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+                relief=tk.FLAT, padx=6, pady=5, cursor="hand2", borderwidth=0,
+            )
+
+        # Q40 (Batch 5, 2026-12-19): Companion leads on the left of BOTH bars
+        # (🤖 AI Chat -> Check-In -> City Gates -> Goals -> Plan -> Treasury -> Track -> Study).
+        self._main_ai_chat_btn = tk.Button(
+            tabbar, text="🤖 AI Chat", command=self.open_ai_chat,
+            font=("Segoe UI", 10, "bold"), bg=BG_INPUT, fg=FG_TEXT,
+            activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+            relief=tk.FLAT, padx=8, pady=6, cursor="hand2", borderwidth=0)
+        self._main_ai_chat_btn.pack(side=tk.LEFT, padx=(0, 3))
 
         page_buttons["start"] = tk.Button(
             tabbar, text="Check-In", command=lambda: _show_ss("start"),
             font=page_font, bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
             activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
-            relief=tk.FLAT, padx=10, pady=6, cursor="hand2", borderwidth=2)
+            relief=tk.FLAT, padx=8, pady=6, cursor="hand2", borderwidth=2)
         page_buttons["start"].pack(side=tk.LEFT, padx=(0, 3))
         wheel_color = self._WHEEL_TAB_COLOR
         page_buttons["wheel"] = tk.Button(
             tabbar, text="🏰 City Gates", command=lambda: _show_ss("wheel"),
             font=page_font, bg=wheel_color, fg=_ink(wheel_color),
             activebackground=wheel_color, activeforeground=_ink(wheel_color),
-            relief=tk.FLAT, padx=10, pady=6, cursor="hand2", borderwidth=2)
+            relief=tk.FLAT, padx=8, pady=6, cursor="hand2", borderwidth=2)
         page_buttons["wheel"].pack(side=tk.LEFT, padx=(0, 3))
         page_buttons["goals"] = tk.Button(
             tabbar, text="🎯 Goals", command=_show_goals,
             font=page_font, bg=ACCENT_PURPLE, fg=_ink(ACCENT_PURPLE),
             activebackground=ACCENT_PURPLE, activeforeground=_ink(ACCENT_PURPLE),
-            relief=tk.FLAT, padx=10, pady=6, cursor="hand2", borderwidth=2)
+            relief=tk.FLAT, padx=8, pady=6, cursor="hand2", borderwidth=2)
         page_buttons["goals"].pack(side=tk.LEFT, padx=(0, 3))
 
-        # Unified left-to-right room bar (owner decision 2026-12-18, Q23/Q26):
-        # Check-In -> City Gates -> Goals -> Plan -> Treasury -> Track -> Study.
+        # Unified left-to-right room bar (Q23/Q26/Q40):
+        # AI Chat -> Check-In -> City Gates -> Goals -> Plan -> Treasury -> Track -> Study.
         self._planning_btn = tk.Button(
             tabbar, text="📋 Plan", command=self.open_planning_hub,
             font=("Segoe UI", 10, "bold"), bg=ACCENT_CYAN,
             fg=_ink(ACCENT_CYAN), activebackground=ACCENT_CYAN,
             activeforeground=_ink(ACCENT_CYAN),
-            relief=tk.FLAT, padx=10, pady=6, cursor="hand2", borderwidth=0)
+            relief=tk.FLAT, padx=8, pady=6, cursor="hand2", borderwidth=0)
         self._planning_btn._base_bg = ACCENT_CYAN
         self._planning_btn.pack(side=tk.LEFT, padx=(0, 3))
         self._ideas_btn = self._ten_goals_btn = self._vision_btn = \
@@ -16202,7 +16246,7 @@ class BookReader:
             font=("Segoe UI", 10, "bold"), bg=ACCENT_GOLD,
             fg=_ink(ACCENT_GOLD), activebackground=ACCENT_GOLD,
             activeforeground=_ink(ACCENT_GOLD),
-            relief=tk.FLAT, padx=10, pady=6, cursor="hand2", borderwidth=0)
+            relief=tk.FLAT, padx=8, pady=6, cursor="hand2", borderwidth=0)
         self._treasury_btn._base_bg = ACCENT_GOLD
         self._treasury_btn.pack(side=tk.LEFT, padx=(0, 3))
         self._treasury_wait = None
@@ -16212,14 +16256,14 @@ class BookReader:
             font=("Segoe UI", 10, "bold"), bg=self._TRACK_TAB_COLOR,
             fg=_ink(self._TRACK_TAB_COLOR), activebackground=self._TRACK_TAB_COLOR,
             activeforeground=_ink(self._TRACK_TAB_COLOR),
-            relief=tk.FLAT, padx=10, pady=6, cursor="hand2", borderwidth=0)
+            relief=tk.FLAT, padx=8, pady=6, cursor="hand2", borderwidth=0)
         self._track_btn._base_bg = self._TRACK_TAB_COLOR
         self._track_btn.pack(side=tk.LEFT, padx=(0, 3))
         tk.Button(tabbar, text="📓 Study", command=self.open_study_workspace,
                   font=("Segoe UI", 10, "bold"), bg=self._STUDY_TAB_COLOR,
                   fg=_ink(self._STUDY_TAB_COLOR), activebackground=self._STUDY_TAB_COLOR,
                   activeforeground=_ink(self._STUDY_TAB_COLOR),
-                  relief=tk.FLAT, padx=10, pady=6, cursor="hand2",
+                  relief=tk.FLAT, padx=8, pady=6, cursor="hand2",
                   borderwidth=0).pack(side=tk.LEFT, padx=(0, 3))
 
         start_body = tk.Frame(ss_frames["start"], bg=BG_DARK, padx=18, pady=12)
@@ -16594,20 +16638,13 @@ class BookReader:
             tip_lbl.bind("<Configure>", lambda e: tip_lbl.configure(
                 wraplength=max(200, e.width - 12)))
 
-        # Keep the action row visible while the form grows or scrolls.
-        btn_row = tk.Frame(start_body, bg=BG_DARK)
-        btn_row.pack(side=tk.BOTTOM, fill=tk.X, pady=(12, 0), before=form_area)
-
-        # Q22 / Q28 (owner decision 2026-12-18): Timer dropdown and green
-        # Begin Session button removed from Check-In. Typing your primary task
-        # or notes auto-opens the sitting; Priority Table lives under Plan.
-        tk.Button(btn_row, text="🤖 Chat", command=self.open_ai_chat,
-                  bg=BG_INPUT, fg=FG_TEXT, font=("Segoe UI", 11),
-                  activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
-                  relief=tk.FLAT,
-                  padx=18, pady=8, cursor="hand2", borderwidth=0
-                  ).pack(side=tk.LEFT, padx=(0, 8))
+        # Q40 (Batch 5, 2026-12-19): Inline Check-In no longer duplicates Chat
+        # or End session at the bottom — both now bookend the top room bar
+        # ([🤖 AI Chat] on the left; [⏹ End] [— Minimize] on the right).
+        # Popup Session Start dialogs still keep a Skip button when dismiss is passed.
         if dismiss is not None:
+            btn_row = tk.Frame(start_body, bg=BG_DARK)
+            btn_row.pack(side=tk.BOTTOM, fill=tk.X, pady=(12, 0), before=form_area)
             tk.Button(btn_row, text="Skip for now", command=dismiss,
                       bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                       font=("Segoe UI", 10),
@@ -16615,15 +16652,6 @@ class BookReader:
                       cursor="hand2", borderwidth=0
                       ).pack(side=tk.LEFT)
         if inline:
-            self._session_end_button = tk.Button(
-                btn_row, text="⏹ End session",
-                command=self.open_session_end_wizard,
-                bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
-                activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
-                font=("Segoe UI", 10, "bold"),
-                relief=tk.FLAT, padx=14, pady=8,
-                cursor="hand2", borderwidth=0,
-            )
             self._refresh_session_end_button(self._load_handoff_state())
 
         wheel_body = ss_frames["wheel"]
@@ -22027,27 +22055,43 @@ class BookReader:
                 pass
         win.protocol("WM_DELETE_WINDOW", on_close)
 
-        # Wrapping tab bar: on a narrow window the row flows onto a second
-        # line instead of clipping the rightmost tabs / Minimize off-screen.
-        tabbar = _FlowFrame(win, bg=BG_PANEL, height=42)
-        tabbar.pack(fill=tk.X)
-        # Q9 (2026-12-18): ⏹ End session lives right where the sitting ends
-        # (inside the Study/Matrix workspace), visible only while a sitting
-        # is open.
-        study_session_bar = tk.Frame(win, bg=BG_INPUT, padx=12, pady=5)
+        # Q38 / Q39 (Batch 5, 2026-12-19): top bar hosts the wrapping tab strip
+        # on the left and the matched [⏹ End] [— Minimize] window controls pinned
+        # to the top-right on the exact same line (identical geometry to Main bar).
+        study_top = tk.Frame(win, bg=BG_PANEL)
+        study_top.pack(fill=tk.X)
+        study_ctrl = tk.Frame(study_top, bg=BG_PANEL)
+        study_ctrl.pack(side=tk.RIGHT, anchor="n", padx=(4, 6), pady=3)
+        self._study_min_btn = tk.Button(
+            study_ctrl, text=WINDOW_MIN_LABEL,
+            command=lambda: win.iconify(),
+            width=WINDOW_CTRL_WIDTH,
+            font=("Segoe UI", 9, "bold"),
+            bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
+            activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+            relief=tk.FLAT, padx=6, pady=5, cursor="hand2", borderwidth=0,
+        )
+        self._study_min_btn.pack(side=tk.RIGHT)
+        self._study_session_end_btn = tk.Button(
+            study_ctrl, text=WINDOW_END_LABEL,
+            command=self.open_session_end_wizard,
+            width=WINDOW_CTRL_WIDTH,
+            font=("Segoe UI", 9, "bold"),
+            bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
+            activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+            relief=tk.FLAT, padx=6, pady=5, cursor="hand2", borderwidth=0,
+        )
+        tabbar = _FlowFrame(study_top, bg=BG_PANEL, hpad=2, vpad=3, height=36)
+        tabbar.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        # Slim 1-line active-sitting banner underneath (button now sits aligned
+        # beside Minimize in study_ctrl above).
+        study_session_bar = tk.Frame(win, bg=BG_INPUT, padx=12, pady=4)
         self._study_session_end_bar = study_session_bar
         self._study_session_end_lbl = tk.Label(
             study_session_bar, text="🎯 Sitting in progress",
             bg=BG_INPUT, fg=FG_TEXT, font=("Segoe UI", 9, "bold"), anchor="w")
         self._study_session_end_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        self._study_session_end_btn = tk.Button(
-            study_session_bar, text="⏹ End session",
-            command=self.open_session_end_wizard,
-            bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
-            activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
-            font=("Segoe UI", 9, "bold"), relief=tk.FLAT,
-            padx=12, pady=4, cursor="hand2", borderwidth=0)
-        self._study_session_end_btn.pack(side=tk.RIGHT, padx=(8, 0))
         content = tk.Frame(win, bg=BG_DARK)
         self._study_content_frame = content
         content.pack(fill=tk.BOTH, expand=True, padx=10, pady=8)
@@ -22068,15 +22112,15 @@ class BookReader:
         except Exception:
             pass
 
-        # Q28 (owner decision 2026-12-18): Priority Table (matrix) and Weekly
-        # Schedule (planner) belong in Plan as their own windows, not Study.
+        # Q39 (Batch 5, 2026-12-19): Companion leads on slot #1, then Study &
+        # Notes tools (Study Notes opens active), then Review, then Library tools.
         tabs = [
-            ("study_notes", "📝 Study Notes", self._build_tab_study_notes),
             ("ai_chat",     "🤖 AI Chat",     self._build_tab_ai_chat),
+            ("study_notes", "📝 Study Notes", self._build_tab_study_notes),
+            ("journal",     "📅 Journal",     self._build_tab_journal),
             ("topics",      "📌 Topics",      self._build_tab_topics),
             ("glossary",    "📒 Glossary",    self._build_tab_glossary),
             ("commentary",  "📑 Commentary",  self._build_tab_commentary),
-            ("journal",     "📅 Journal",     self._build_tab_journal),
             ("grid",        "🗂 Card Grid", self._build_tab_grid),
         ]
         for key, label, builder in tabs:
@@ -22086,7 +22130,7 @@ class BookReader:
                 font=("Segoe UI", 9, "bold"),
                 bg=BG_INPUT, fg=FG_TEXT,
                 activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
-                relief=tk.FLAT, padx=6, pady=5, cursor="hand2", borderwidth=0,
+                relief=tk.FLAT, padx=4, pady=5, cursor="hand2", borderwidth=0,
             )
             tabbar.add(b)
             self._study_tab_buttons[key] = b
@@ -22103,30 +22147,12 @@ class BookReader:
             except Exception as e:
                 print(f"[study] build tab {key}: {e}", file=sys.stderr)
 
-        # Open + Library — flow right after the last tab, same compact
-        # size, so the whole strip wraps as one uniform row.
-        # QA-22: was bg=ACCENT_CYAN — the active tab's colour. See
-        # ACCENT_FILE's definition for why this had to stop being blue.
-        tabbar.add(tk.Button(tabbar, text="📂 Open", command=self.open_file,
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_FILE, fg=_ink(ACCENT_FILE),
-                  activebackground=ACCENT_FILE, relief=tk.FLAT, padx=6, pady=5,
-                  cursor="hand2", borderwidth=0))
-        tabbar.add(tk.Button(tabbar, text="📚 Library", command=self.open_library,
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_PURPLE, fg=_ink(ACCENT_PURPLE),
-                  activebackground=ACCENT_PURPLE, relief=tk.FLAT, padx=6, pady=5,
-                  cursor="hand2", borderwidth=0))
-        # Prompts library — moved here from the top action bar so it lives
-        # with the rest of the Study tools, at the same compact button size.
-        tabbar.add(tk.Button(tabbar, text="🗒 Prompts", command=self.open_prompt_library,
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
-                  activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=6, pady=5,
-                  cursor="hand2", borderwidth=0))
-        # 🧠 Review — FSRS spaced-repetition flashcards over the Glossary
-        # (Sprint 2 of RELAY-SRS-001). Badge shows how many cards are due.
+        # 🧠 Review — FSRS spaced-repetition flashcards stay grouped with the
+        # Study tools right before Open / Library / Prompts (Q39).
         self._srs_review_btn = tk.Button(
             tabbar, text="🧠 Review", command=self.open_srs_review,
             font=("Segoe UI", 9, "bold"), bg=ACCENT_INDIGO, fg=_ink(ACCENT_INDIGO),
-            activebackground=ACCENT_INDIGO, relief=tk.FLAT, padx=6, pady=5,
+            activebackground=ACCENT_INDIGO, relief=tk.FLAT, padx=4, pady=5,
             cursor="hand2", borderwidth=0)
         tabbar.add(self._srs_review_btn)
         try:
@@ -22134,16 +22160,20 @@ class BookReader:
         except tk.TclError:
             pass
 
-        # Minimize button — sends the Study window to the taskbar.
-        # (Expand/Restore removed; use the window's own title-bar controls.)
-        min_btn = tk.Button(
-            tabbar, text="—  Minimize",
-            command=lambda: win.iconify(),
-            font=("Segoe UI", 9, "bold"),
-            bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE), activebackground=ACCENT_SLATE,
-            relief=tk.FLAT, padx=8, pady=5, cursor="hand2", borderwidth=0,
-        )
-        tabbar.add(min_btn)
+        # Open + Library + Prompts — Library tools follow Study tools (Q39).
+        # QA-22: ACCENT_FILE avoids colliding with the active cyan tab color.
+        tabbar.add(tk.Button(tabbar, text="📂 Open", command=self.open_file,
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_FILE, fg=_ink(ACCENT_FILE),
+                  activebackground=ACCENT_FILE, relief=tk.FLAT, padx=4, pady=5,
+                  cursor="hand2", borderwidth=0))
+        tabbar.add(tk.Button(tabbar, text="📚 Library", command=self.open_library,
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_PURPLE, fg=_ink(ACCENT_PURPLE),
+                  activebackground=ACCENT_PURPLE, relief=tk.FLAT, padx=4, pady=5,
+                  cursor="hand2", borderwidth=0))
+        tabbar.add(tk.Button(tabbar, text="🗒 Prompts", command=self.open_prompt_library,
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
+                  activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=4, pady=5,
+                  cursor="hand2", borderwidth=0))
         # Lay the strip out now and whenever the window resizes.
         try:
             tabbar.after(0, tabbar.finalize)

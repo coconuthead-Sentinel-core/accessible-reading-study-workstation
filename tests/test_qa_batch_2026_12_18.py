@@ -99,7 +99,7 @@ class StaticContractBatch20261218Test(unittest.TestCase):
                             self.assertIs(kw.value.value, True,
                                           f"{fn_name} regressed to track_for_mic=False")
 
-    def test_tabbar_carries_all_seven_rooms_in_left_to_right_order(self):
+    def test_tabbar_carries_ai_chat_and_all_seven_rooms_in_left_to_right_order(self):
         fn = self._func("_build_session_start_panel")
         texts = []
         for call in sorted((n for n in ast.walk(fn) if isinstance(n, ast.Call)),
@@ -112,6 +112,7 @@ class StaticContractBatch20261218Test(unittest.TestCase):
         self.assertEqual(
             texts,
             [
+                "🤖 AI Chat",
                 "Check-In",
                 "🏰 City Gates",
                 "🎯 Goals",
@@ -209,8 +210,9 @@ class RealTkBatch20261218Test(unittest.TestCase):
         self.app._refresh_session_end_button(state)
         self.root.update_idletasks()
 
-        # Q9: End session appears on BOTH Study workspace bar and Session setup.
+        # Q9 / Q38: End sitting control appears on BOTH Study top bar and Main bar.
         self.assertTrue(self.app._study_session_end_bar.winfo_manager())
+        self.assertTrue(self.app._study_session_end_btn.winfo_manager())
         self.assertTrue(self.app._session_end_button.winfo_manager())
 
         # Open Session End wizard: must NOT grab, must have 3 inputs + hook.
@@ -247,6 +249,7 @@ class RealTkBatch20261218Test(unittest.TestCase):
         self.assertEqual(saved["next_session_primary_task"], "Next sitting goal")
         self.assertEqual(saved["session_primary_task"], "Next sitting goal")
         self.assertEqual(self.app._study_session_end_bar.winfo_manager(), "")
+        self.assertEqual(self.app._study_session_end_btn.winfo_manager(), "")
         self.assertEqual(self.app._session_end_button.winfo_manager(), "")
         self.assertIsNone(getattr(self.app, "_ftb_inline_input", None))
 

@@ -124,11 +124,12 @@ _CODE_SPAN = re.compile(r"`([^`\n]+)`")
 
 def _normalize_code_span(code: str) -> str:
     """Minimal, stable spoken form for an inline code span: name the two
-    separators a listener can't hear, leave everything else verbatim, and
-    skip ALL English expansion (no abbreviations, numbers, or years)."""
-    return (code.replace("_", " underscore ")
-                .replace("/", " slash ")
-                .strip())
+    separators a listener can't hear, strip non-speech emojis/pictographs
+    (Q37 / 2B so `🐢 Slowest` never leaks 'turtle' into espeak-ng), leave
+    code tokens verbatim, and skip ALL English expansion."""
+    cleaned = _NON_SPEECH_SYMBOLS.sub(" ", code)
+    cleaned = cleaned.replace("_", " underscore ").replace("/", " slash ")
+    return _MULTI_SPACES.sub(" ", cleaned).strip()
 
 
 # Markdown & non-speech ornament cleaners (Q32, 2026-12-18).
@@ -284,8 +285,8 @@ def normalize_for_speech(text: str) -> str:
             out.append(_normalize_code_span(seg) if i % 2
                        else _normalize_prose(seg))
         joined = "".join(out)
-        # Trim outer horizontal whitespace per line while keeping clean joining.
-        lines = [line.strip() for line in joined.split("\n")]
+        # Trim outer and duplicate horizontal whitespace per line cleanly.
+        lines = [_MULTI_SPACES.sub(" ", line).strip() for line in joined.split("\n")]
         return "\n".join(lines).strip()
     except Exception:
         return text

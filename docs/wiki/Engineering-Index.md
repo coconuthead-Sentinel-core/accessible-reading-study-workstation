@@ -33,13 +33,16 @@ speech-only Markdown/emoji cleaner, Piper-safe `piper_utterances()` sentence
 chunker preventing VITS "running water" duration collapse, and curated 4-voice
 `v1.0.0` US+UK offline Piper pack with friendly Voice picker labels).
 
-For the latest shift handoff, permanent pseudocode fix log, and **Batch 4**
-(`Q34`–`Q35`), start at the
+For the latest shift handoff, permanent pseudocode fix log, **Batch 4**
+(`Q34`–`Q35`), and **Batch 5** (`Q37`–`Q40`: 5 rock-solid offline voices,
+matched `⏹ End` / `— Minimize` controls, and symmetrical Main + Study bars),
+start at the
 [Sentinel Running Fix Log](Sentinel-Fix-Log.md) (governed by
 [.claude/skills/sentinel-fix-log/SKILL.md](../../.claude/skills/sentinel-fix-log/SKILL.md)),
 [Shop Foreman Handoff Log (2026-12-19)](../foreman/FOREMAN_LOG_2026-12-19.md),
+[Batch 5 Work Order](../work-orders/QA-BATCH-2026-12-19-batch5.md),
 [Batch 4 Work Order](../work-orders/QA-BATCH-2026-12-19-batch4.md),
-[Shop Punch List](Shop-Punch-List.md#december-19-2026--batch-4-qa-intake-next-batch),
+[Shop Punch List](Shop-Punch-List.md#december-19-2026--batch-5-qa-intake--fixes-q37q40),
 and [Former Bugs & Regressions](Former-Bugs-and-Regressions.md#2026-12-18--2026-12-19--session-breadcrumb-trail-toolbar-rooms--piper-voices).
 
 The [Sentinel Change Record skill](../../.claude/skills/sentinel-change-record/SKILL.md)

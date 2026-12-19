@@ -7,7 +7,8 @@
 #
 # The voice names live in lyceum/tts_voices.py. This script asks that
 # module for the download list. With no -Voice argument it fetches
-# Amy (US Female), Ryan (US Male), Cori (UK Female), and Alan (UK Male).
+# Amy (US Female), Ryan (US Male, high), Joe (US Male), Cori (UK Female),
+# and Alan (UK Male), and removes retired unstable checkpoints.
 # Present compatible files are left in place. -Force downloads again.
 #
 # Run from the repo root:
@@ -67,6 +68,19 @@ function Test-VoiceConfigCompatible([string]$JsonPath) {
     if ($LASTEXITCODE -eq 0) { return $true }
     if ($msg) { Write-Host "Re-downloading incompatible voice config: $msg" }
     return $false
+}
+
+# --- 1b. Remove retired unstable voice checkpoints (Q37) ------------
+if ($manifest.retired) {
+    foreach ($oldId in $manifest.retired) {
+        foreach ($ext in @(".onnx", ".onnx.json")) {
+            $oldPath = Join-Path $voicesDir "$oldId$ext"
+            if (Test-Path $oldPath) {
+                Write-Host "Removing retired unstable voice file: $oldId$ext"
+                Remove-Item $oldPath -Force
+            }
+        }
+    }
 }
 
 # --- 2. Voice models ------------------------------------------------

@@ -166,6 +166,17 @@ class MarkdownAndEmojiSpeechTest(unittest.TestCase):
             "See Engineering Index or GitHub.",
         )
 
+    def test_q37_backtick_emojis_stripped_without_expanding_numbers(self):
+        raw = "Screenshots showing `🐢 Slowest` and `🐇 Faster` plus `1024` and `🎯` cleanly."
+        got = normalize_for_speech(raw)
+        self.assertNotIn("🐢", got)
+        self.assertNotIn("🐇", got)
+        self.assertNotIn("🎯", got)
+        self.assertEqual(
+            got,
+            "Screenshots showing Slowest and Faster plus 1024 and cleanly.",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,9 +13,10 @@ from __future__ import annotations
 
 PLANNING_NEXT = "Planning is next. Open Ideas."
 
-#: Canonical left-to-right room bar order (owner decision 2026-12-18):
-#: Check-In -> City Gates -> Goals -> Plan -> Treasury -> Track -> Study.
+#: Canonical left-to-right room bar order (Batch 5, Q40, 2026-12-19):
+#: AI Chat -> Check-In -> City Gates -> Goals -> Plan -> Treasury -> Track -> Study.
 NAV_DOOR_ORDER: tuple[str, ...] = (
+    "ai_chat",
     "start",
     "wheel",
     "goals",
@@ -25,8 +26,9 @@ NAV_DOOR_ORDER: tuple[str, ...] = (
     "study",
 )
 
-#: Owner-approved 7-tab Sentinel labels (Batch 2, 2026-12-18).
+#: Owner-approved Main Dashboard room bar labels (Batch 5, Q40).
 NAV_TAB_LABELS: tuple[str, ...] = (
+    "🤖 AI Chat",
     "Check-In",
     "🏰 City Gates",
     "🎯 Goals",
@@ -35,6 +37,27 @@ NAV_TAB_LABELS: tuple[str, ...] = (
     "📊 Track",
     "📓 Study",
 )
+
+#: Owner-approved Study Workspace left-to-right bar order (Batch 5, Q39):
+#: Companion -> Study & Notes -> Library & Prompts.
+STUDY_BAR_ORDER: tuple[str, ...] = (
+    "🤖 AI Chat",
+    "📝 Study Notes",
+    "📅 Journal",
+    "📌 Topics",
+    "📒 Glossary",
+    "📑 Commentary",
+    "🗂 Card Grid",
+    "🧠 Review",
+    "📂 Open",
+    "📚 Library",
+    "🗒 Prompts",
+)
+
+#: Matched top-right window controls shared by Main Dashboard & Study bars (Q38).
+WINDOW_END_LABEL = "⏹ End"
+WINDOW_MIN_LABEL = "— Minimize"
+WINDOW_CTRL_WIDTH = 10
 
 
 def ensure_session_started(

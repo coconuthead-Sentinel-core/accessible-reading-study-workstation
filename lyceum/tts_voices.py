@@ -1,14 +1,16 @@
-"""The two Piper voices the toolbar is supposed to offer.
+"""The curated offline Piper voices and download URLs.
 
-GATE-04 came back on 2026-12-15. The installer fetched one female
-voice. The owner asked for a female voice and a male voice. Amy is
-the female file the installer already named. Ryan is the male file
-named in the 2026-12-04 note. No other male file was written down.
+GATE-04 came back on 2026-12-15 asking for US female + male offline voices;
+Q33 (2026-12-18) added British female + male voices; Q37 (2026-12-19)
+retired the unstable ``en_US-ryan-medium`` v1.0.0 checkpoint (whose VITS
+duration predictor collapsed to ~5 w/s) in favor of ``en_US-ryan-high``
+and added ``en_US-joe-medium`` for five rock-solid offline voices.
 
 Pseudocode
-    the default pair is Amy, then Ryan
+    the default pack is Amy, Ryan (high), Joe, Cori, and Alan
+    retired unstable voice files are filtered out of the Voice picker
     a voice id is locale, speaker, and quality
-    the download URL is built from those three parts
+    the download URL is built from those three parts (pinned to v1.0.0)
     a bad id is refused
 """
 from __future__ import annotations
@@ -16,15 +18,28 @@ from __future__ import annotations
 import re
 
 FEMALE_VOICE = "en_US-amy-medium"
-MALE_VOICE = "en_US-ryan-medium"
+MALE_VOICE = "en_US-ryan-high"
+US_MALE_VOICE_2 = "en_US-joe-medium"
 UK_FEMALE_VOICE = "en_GB-cori-medium"
 UK_MALE_VOICE = "en_GB-alan-medium"
-DEFAULT_VOICES = (FEMALE_VOICE, MALE_VOICE, UK_FEMALE_VOICE, UK_MALE_VOICE)
+DEFAULT_VOICES = (
+    FEMALE_VOICE,
+    MALE_VOICE,
+    US_MALE_VOICE_2,
+    UK_FEMALE_VOICE,
+    UK_MALE_VOICE,
+)
 
-# Friendly toolbar labels for curated voices (Q33, 2026-12-18).
+# Q37 (2026-12-19): en_US-ryan-medium (v1.0.0) collapses its VITS duration
+# predictor into rapid garbled speech (~5 w/s) even on clean 17-word clauses.
+# Excluded from the picker and removed by scripts/install_tts.ps1.
+RETIRED_VOICES: tuple[str, ...] = ("en_US-ryan-medium",)
+
+# Friendly toolbar labels for curated voices (Q33 + Q37).
 VOICE_LABELS: dict[str, str] = {
     FEMALE_VOICE: "Amy (US Female)",
     MALE_VOICE: "Ryan (US Male)",
+    US_MALE_VOICE_2: "Joe (US Male)",
     UK_FEMALE_VOICE: "Cori (UK Female)",
     UK_MALE_VOICE: "Alan (UK Male)",
 }
@@ -67,9 +82,17 @@ def voice_display_label(voice_id_or_filename: str) -> str:
 
 
 def sort_voice_filenames(filenames: list[str] | tuple[str, ...]) -> list[str]:
-    """Order curated DEFAULT_VOICES first (US pair, then UK pair), then extras A-Z."""
+    """Order curated DEFAULT_VOICES first (US, then UK), then extras A-Z.
+
+    Excludes any model in RETIRED_VOICES so retired unstable checkpoints
+    disappear from the Voice picker even before disk cleanup runs.
+    """
+    retired = {f"{vid}.onnx" for vid in RETIRED_VOICES}
     rank = {f"{vid}.onnx": i for i, vid in enumerate(DEFAULT_VOICES)}
-    onnx_only = [f for f in filenames if str(f).endswith(".onnx")]
+    onnx_only = [
+        f for f in filenames
+        if str(f).endswith(".onnx") and str(f) not in retired
+    ]
     return sorted(onnx_only, key=lambda f: (rank.get(f, len(rank)), f.lower()))
 
 
@@ -125,10 +148,10 @@ def voice_record(voice_id: str) -> dict:
 
 
 def install_manifest(voice_ids: tuple[str, ...] | None = None) -> dict:
-    """The voices the installer fetches. The default is Amy and Ryan.
+    """The voices the installer fetches plus retired unstable ids to clean up.
 
-    None means the default pair. An explicit empty list is refused,
-    so a blank argument cannot quietly install nothing.
+    None means the curated DEFAULT_VOICES pack. An explicit empty list is
+    refused, so a blank argument cannot quietly install nothing.
     """
     if voice_ids is None:
         chosen = DEFAULT_VOICES
@@ -136,4 +159,7 @@ def install_manifest(voice_ids: tuple[str, ...] | None = None) -> dict:
         chosen = tuple(voice_ids)
         if not chosen:
             raise ValueError("the installer needs at least one voice id")
-    return {"voices": [voice_record(voice_id) for voice_id in chosen]}
+    return {
+        "voices": [voice_record(voice_id) for voice_id in chosen],
+        "retired": list(RETIRED_VOICES),
+    }

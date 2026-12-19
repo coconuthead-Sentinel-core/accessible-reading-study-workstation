@@ -2,7 +2,8 @@
 import unittest
 
 from lyceum.session_front import (
-    NAV_DOOR_ORDER, NAV_TAB_LABELS, PLANNING_NEXT, do_now_count_label,
+    NAV_DOOR_ORDER, NAV_TAB_LABELS, PLANNING_NEXT, STUDY_BAR_ORDER,
+    WINDOW_CTRL_WIDTH, WINDOW_END_LABEL, WINDOW_MIN_LABEL, do_now_count_label,
     ensure_session_started, front_do_now, is_writable_mic_target,
     leftover_line, loaded_primary_task, matrix_ticker, opening_task,
     treasury_is_peer,
@@ -78,13 +79,19 @@ class SessionFrontTest(unittest.TestCase):
     def test_nav_door_order_follows_turn_sequence(self):
         self.assertEqual(
             NAV_DOOR_ORDER,
-            ("start", "wheel", "goals", "planning", "treasury", "track", "study"),
+            ("ai_chat", "start", "wheel", "goals", "planning",
+             "treasury", "track", "study"),
         )
         self.assertEqual(
             NAV_TAB_LABELS,
-            ("Check-In", "🏰 City Gates", "🎯 Goals", "📋 Plan",
+            ("🤖 AI Chat", "Check-In", "🏰 City Gates", "🎯 Goals", "📋 Plan",
              "💰 Treasury", "📊 Track", "📓 Study"),
         )
+        self.assertEqual(STUDY_BAR_ORDER[0], "🤖 AI Chat")
+        self.assertEqual(STUDY_BAR_ORDER[1], "📝 Study Notes")
+        self.assertEqual(WINDOW_END_LABEL, "⏹ End")
+        self.assertEqual(WINDOW_MIN_LABEL, "— Minimize")
+        self.assertGreaterEqual(WINDOW_CTRL_WIDTH, 10)
 
     def test_ensure_session_started_auto_opens_on_task_or_notes(self):
         # Blank draft does not open a session.

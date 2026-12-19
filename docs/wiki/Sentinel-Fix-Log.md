@@ -122,7 +122,7 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
 ---
 
 ## Q34 — Stop Raw Markdown Links, URLs, & UUIDs From Triggering Piper "Running Water" (2026-12-19)
-- **Area:** `lyceum/text_norm.py` · **Branch:** `antigravity/qa-batch4-fixlog-urls-speed-2026-12-19` · **Guard:** `tests/test_text_norm.py`, `tests/test_qa_batch4_2026_12_19.py`
+- **Area:** `lyceum/text_norm.py` · **Commit:** `0795571` · **Guard:** `tests/test_text_norm.py`, `tests/test_qa_batch4_2026_12_19.py`
 - **Proof:** Live owner UAT on `Ryan (US Male)` passed all English prose cleanly but garbled back into "running water" whenever a pasted note contained a raw Markdown file link with a 36-character UUID path (`[qa_walk_2026-12-18.md](file:///.../718c1302-...)`). Because spaceless URLs and hex UUIDs cannot split cleanly at whitespace, `espeak-ng` expanded them into hundreds of unbroken slash, colon, letter, and digit phonemes that overflowed one Piper VITS call. Replacing Markdown links `[label](url)` with a readable spoken form of `label` and shortening bare `file:///`, `https://`, Windows drive paths, and long hex UUIDs to brief spoken cues (`"file link"`, `"web link"`, `"file path"`, `"id"`) removes the overflow while leaving on-screen text and backtick code spans untouched. Verified by unit tests and live `piper.exe` playback measurement on `Ryan (US Male)` at both `Slower` and `Normal` speeds.
 - **Pseudocode:**
   ```text
@@ -144,7 +144,7 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
 ---
 
 ## Q35 — Widen Floating-Toolbar Speed Dropdown Pill to Prevent Emoji Clipping (2026-12-19)
-- **Area:** `lyceum/labels.py`, `sentinel_personal_development.py` · **Branch:** `antigravity/qa-batch4-fixlog-urls-speed-2026-12-19` · **Guard:** `tests/test_qa_batch4_2026_12_19.py`, `tests/test_toolbar_groups.py`
+- **Area:** `lyceum/labels.py`, `sentinel_personal_development.py` · **Commit:** `0795571` · **Guard:** `tests/test_qa_batch4_2026_12_19.py`, `tests/test_toolbar_groups.py`
 - **Proof:** Owner live screenshots showed the floating toolbar's Speed box clipping `🐇 Faster` to `🐇 Faste▾` and `🐢 Slower` to `🐢 Slowe▾` because the picker width was hardcoded to `7` characters while `"🐢 Slowest"` is 10 characters plus a double-wide emoji. Adding `display_width()` and `widest_display()` to `lyceum/labels.py` counts wide emoji symbols as two character cells so controls size themselves from their true visual width instead of a magic number. Wiring `_speed_w = max(10, _labels.widest_display(self.READ_SPEEDS.keys()) + 1)` gives `🐇 Faster`, `🐢 Slower`, and `🐢 Slowest` full breathing room without pushing the `Voice` group off Row 1 at `1097 px`. Verified by a real-Tk font-pixel width test, `test_toolbar_groups.py`, and live `PrintWindow` inspection.
 - **Pseudocode:**
   ```text
@@ -161,4 +161,50 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
   in _build_floating_toolbar_widgets():
       _speed_w = max(10, _labels.widest_display(self.READ_SPEEDS.keys()) + 1)
       build Speed picker with width=_speed_w
+  ```
+
+---
+
+## Q37 — Retire Unstable `en_US-ryan-medium`, Upgrade to 5 Stable Offline Voices, & Strip Backtick Emojis (2026-12-19)
+- **Area:** `lyceum/tts_voices.py`, `lyceum/text_norm.py`, `scripts/install_tts.ps1` · **Branch:** `antigravity/qa-batch5-voices-bar-symmetry-2026-12-19` · **Guard:** `tests/test_tts_voices.py`, `tests/test_text_norm.py`, `tests/test_qa_batch5_2026_12_19.py`
+- **Proof:** Live owner UAT across all four voices on the same Batch 4 paragraph proved that `Amy`, `Cori`, and `Alan` passed cleanly while only `en_US-ryan-medium` collapsed to `3.88–5.16 words/sec` even on a clean 17-word sentence with a trailing period, isolating a checkpoint-level duration-predictor defect inside `en_US-ryan-medium` plus leaked emojis (`🐢`, `🐇`) inside atomic backtick spans. Upgrading `MALE_VOICE` to `en_US-ryan-high` (`v1.0.0`, measured `2.06–2.82 w/s`), adding `en_US-joe-medium` (`Joe (US Male)`, `2.09–2.68 w/s`), and retiring `en_US-ryan-medium` via `RETIRED_VOICES` in both `sort_voice_filenames()` and `scripts/install_tts.ps1` removes the broken checkpoint permanently while expanding offline choice to five calm voices. Stripping `_NON_SPEECH_SYMBOLS` inside `_normalize_code_span()` stops emoji names from leaking out of backtick spans without disturbing code-token protection. Verified by headless unit tests, `scripts/ci_test_gate.py`, and live `piper.exe` synthesis across all five voices on the exact failing Batch 4 sentence.
+- **Pseudocode:**
+  ```text
+  DEFAULT_VOICES = (en_US-amy-medium, en_US-ryan-high, en_US-joe-medium,
+                    en_GB-cori-medium, en_GB-alan-medium)
+  RETIRED_VOICES = (en_US-ryan-medium,)
+
+  function sort_voice_filenames(files):
+      exclude any file matching RETIRED_VOICES
+      return *.onnx ordered by DEFAULT_VOICES first, then extras A-Z
+
+  in scripts/install_tts.ps1:
+      delete any .onnx / .onnx.json in manifest.retired before installing DEFAULT_VOICES
+
+  function _normalize_code_span(code):
+      strip _NON_SPEECH_SYMBOLS (emojis/pictographs)
+      expand "_" -> " underscore ", "/" -> " slash ", collapse spaces
+  ```
+
+---
+
+## Q38–Q40 — Matched `⏹ End` / `— Minimize` Controls, Unified Bar Symmetry, & `_FlowFrame.finalize()` Clipping Fix (2026-12-19)
+- **Area:** `lyceum/session_front.py`, `sentinel_personal_development.py` · **Branch:** `antigravity/qa-batch5-voices-bar-symmetry-2026-12-19` · **Guard:** `tests/test_session_front.py`, `tests/test_qa_batch5_2026_12_19.py`
+- **Proof:** On Study Workspace `End session` sat misaligned underneath `Minimize` on a separate bar, Main Dashboard lacked `Minimize` and duplicated `Chat`/`End session` at the bottom of `Check-In`, and `_FlowFrame.finalize()` shrank height back to one row without updating `_last_h` — silently clipping wrapped Study tabs (`🗒 Prompts`). Pinning matched `width=10` `⏹ End` and `— Minimize` buttons (identical `86x30 px` geometry, `End` left of `Minimize`) onto the top-right of both bars, anchoring `🤖 AI Chat` at slot #1 on both bars (`AI Chat -> Check-In -> ...` and `AI Chat -> Study Notes -> Journal -> ... -> Review -> Open -> Library -> Prompts`), and dropping inline `Check-In`'s redundant bottom row establishes one consistent left-to-right muscle memory across both windows. Updating `self._last_h = total_h` inside `_FlowFrame.finalize()` ensures wrapped Study rows expand cleanly at narrow widths (`1037 px`) while fitting all 11 tabs + controls on one row at `1200 px`. Verified by real-Tk pixel-equality tests (`test_qa_batch5_2026_12_19.py`) and live `PrintWindow` captures at both `1200 px` and `1037 px`.
+- **Pseudocode:**
+  ```text
+  constants: WINDOW_END_LABEL = "⏹ End", WINDOW_MIN_LABEL = "— Minimize", WINDOW_CTRL_WIDTH = 10
+
+  on BOTH Main Dashboard bar and Study Workspace top bar:
+      pack right_ctrl (side=RIGHT) FIRST so narrow widths never starve controls:
+          pack min_btn (side=RIGHT, width=WINDOW_CTRL_WIDTH)
+          when sitting is active: pack end_btn (side=RIGHT, width=WINDOW_CTRL_WIDTH) left of min_btn
+          when sitting ends:      end_btn.pack_forget()
+      left-most slot #1: [🤖 AI Chat]
+      slot #2 (opens active): [Check-In] on Main; [📝 Study Notes] on Study
+
+  in _FlowFrame.finalize():
+      self.configure(width=total_w, height=total_h)
+      self._last_h = total_h   # keep _reflow() height-change detector in sync
+      self._reflow()
   ```

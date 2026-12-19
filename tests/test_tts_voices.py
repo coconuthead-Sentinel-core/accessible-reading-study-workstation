@@ -10,40 +10,49 @@ _INSTALLER = os.path.join(
 
 
 class DefaultPairTest(unittest.TestCase):
-    def test_the_default_pack_has_us_pair_then_uk_pair(self):
+    def test_the_default_pack_has_five_stable_curated_voices(self):
         self.assertEqual(
             tts_voices.DEFAULT_VOICES,
             (
                 "en_US-amy-medium",
-                "en_US-ryan-medium",
+                "en_US-ryan-high",
+                "en_US-joe-medium",
                 "en_GB-cori-medium",
                 "en_GB-alan-medium",
             ),
         )
+        self.assertIn("en_US-ryan-medium", tts_voices.RETIRED_VOICES)
 
-    def test_the_manifest_lists_all_four_curated_voices(self):
-        rows = tts_voices.install_manifest()["voices"]
+    def test_the_manifest_lists_all_five_curated_voices_and_retired(self):
+        manifest = tts_voices.install_manifest()
+        rows = manifest["voices"]
         self.assertEqual(
             [row["id"] for row in rows],
             [
                 "en_US-amy-medium",
-                "en_US-ryan-medium",
+                "en_US-ryan-high",
+                "en_US-joe-medium",
                 "en_GB-cori-medium",
                 "en_GB-alan-medium",
             ],
         )
         self.assertEqual(rows[0]["onnx_name"], "en_US-amy-medium.onnx")
-        self.assertEqual(rows[1]["json_name"], "en_US-ryan-medium.onnx.json")
-        self.assertEqual(rows[2]["onnx_name"], "en_GB-cori-medium.onnx")
-        self.assertEqual(rows[3]["json_name"], "en_GB-alan-medium.onnx.json")
+        self.assertEqual(rows[1]["json_name"], "en_US-ryan-high.onnx.json")
+        self.assertEqual(rows[2]["onnx_name"], "en_US-joe-medium.onnx")
+        self.assertEqual(rows[3]["onnx_name"], "en_GB-cori-medium.onnx")
+        self.assertEqual(rows[4]["json_name"], "en_GB-alan-medium.onnx.json")
+        self.assertIn("en_US-ryan-medium", manifest["retired"])
 
-    def test_display_labels_and_ordering_are_friendly(self):
+    def test_display_labels_ordering_and_retired_exclusion(self):
         self.assertEqual(
             tts_voices.voice_display_label("en_US-amy-medium.onnx"),
             "Amy (US Female)")
         self.assertEqual(
-            tts_voices.voice_display_label("en_US-ryan-medium"),
+            tts_voices.voice_display_label("en_US-ryan-high"),
             "Ryan (US Male)")
+        self.assertEqual(
+            tts_voices.voice_display_label("en_US-joe-medium.onnx"),
+            "Joe (US Male)")
         self.assertEqual(
             tts_voices.voice_display_label("en_GB-cori-medium.onnx"),
             "Cori (UK Female)")
@@ -57,13 +66,17 @@ class DefaultPairTest(unittest.TestCase):
             "en_GB-alan-medium.onnx",
             "en_GB-alba-medium.onnx",
             "en_US-ryan-medium.onnx",
+            "en_US-joe-medium.onnx",
+            "en_US-ryan-high.onnx",
             "en_US-amy-medium.onnx",
             "en_GB-cori-medium.onnx",
             "en_US-amy-medium.onnx.json",
         ])
+        self.assertNotIn("en_US-ryan-medium.onnx", ordered)
         self.assertEqual(ordered, [
             "en_US-amy-medium.onnx",
-            "en_US-ryan-medium.onnx",
+            "en_US-ryan-high.onnx",
+            "en_US-joe-medium.onnx",
             "en_GB-cori-medium.onnx",
             "en_GB-alan-medium.onnx",
             "en_GB-alba-medium.onnx",
@@ -78,11 +91,14 @@ class VoiceUrlTest(unittest.TestCase):
         self.assertTrue(config.endswith(
             "/en/en_US/amy/medium/en_US-amy-medium.onnx.json"))
 
-    def test_ryan_url_uses_ryan(self):
-        onnx, config = tts_voices.voice_urls("en_US-ryan-medium")
-        self.assertIn("/en/en_US/ryan/medium/en_US-ryan-medium.onnx", onnx)
+    def test_ryan_high_and_joe_urls_use_correct_speakers_and_quality(self):
+        onnx, config = tts_voices.voice_urls("en_US-ryan-high")
+        self.assertIn("/en/en_US/ryan/high/en_US-ryan-high.onnx", onnx)
         self.assertTrue(config.endswith(".onnx.json"))
         self.assertNotIn("/amy/", onnx)
+        joe_onnx, joe_cfg = tts_voices.voice_urls("en_US-joe-medium")
+        self.assertIn("/en/en_US/joe/medium/en_US-joe-medium.onnx", joe_onnx)
+        self.assertTrue(joe_cfg.endswith(".onnx.json"))
 
     def test_a_bad_id_is_refused(self):
         for bad in ("", "amy", "en_US-amy-medium.onnx", "../amy",
@@ -92,8 +108,8 @@ class VoiceUrlTest(unittest.TestCase):
                     tts_voices.voice_urls(bad)
 
     def test_one_requested_id_does_not_silently_add_the_other(self):
-        rows = tts_voices.install_manifest(("en_US-ryan-medium",))["voices"]
-        self.assertEqual([row["id"] for row in rows], ["en_US-ryan-medium"])
+        rows = tts_voices.install_manifest(("en_US-ryan-high",))["voices"]
+        self.assertEqual([row["id"] for row in rows], ["en_US-ryan-high"])
 
     def test_an_empty_request_is_refused(self):
         with self.assertRaises(ValueError):
@@ -106,6 +122,7 @@ class InstallerScriptTest(unittest.TestCase):
             text = handle.read()
         self.assertIn("install_manifest", text)
         self.assertIn("voice_config_compatible", text)
+        self.assertIn("manifest.retired", text)
         self.assertNotIn("/en/en_US/amy/medium/", text)
         self.assertNotIn("tts/ already exists", text)
 
