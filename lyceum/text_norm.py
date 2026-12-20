@@ -125,9 +125,11 @@ _CODE_SPAN = re.compile(r"`([^`\n]+)`")
 def _normalize_code_span(code: str) -> str:
     """Minimal, stable spoken form for an inline code span: name the two
     separators a listener can't hear, strip non-speech emojis/pictographs
-    (Q37 / 2B so `🐢 Slowest` never leaks 'turtle' into espeak-ng), leave
-    code tokens verbatim, and skip ALL English expansion."""
+    (Q37 / 2B so `🐢 Slowest` never leaks 'turtle' into espeak-ng), speak
+    dimension crosses (`75×30` -> `75 by 30`, Q42), leave code tokens
+    verbatim, and skip ALL English expansion."""
     cleaned = _NON_SPEECH_SYMBOLS.sub(" ", code)
+    cleaned = _DIM_CROSS.sub(r"\1 by \2", cleaned)
     cleaned = cleaned.replace("_", " underscore ").replace("/", " slash ")
     return _MULTI_SPACES.sub(" ", cleaned).strip()
 
@@ -144,6 +146,7 @@ _MD_UNDER_BOLD = re.compile(r"__([^_\n]+?)__")
 _MD_ITALIC = re.compile(r"(?<!\w)\*([^\s*\n](?:[^*\n]*?[^\s*\n])?)\*(?!\w)")
 _MD_STRAY_STARS = re.compile(r"\*{2,}|_{2,}")
 _NUM_RANGE = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*[–—]\s*(\d[\d,]*(?:\.\d+)?)")
+_DIM_CROSS = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*×\s*(\d[\d,]*(?:\.\d+)?)")
 _SEP_PAUSE = re.compile(r"\s*(?:—|→|←|->|<-|\|)\s*|\s+–\s+")
 # Unicode emoji / pictograph / dingbat / presentation-selector / UI symbol range.
 _NON_SPEECH_SYMBOLS = re.compile(
@@ -232,11 +235,10 @@ def _strip_markdown_and_symbols(s: str) -> str:
     s = _MD_ITALIC.sub(r"\1", s)
     s = _MD_STRAY_STARS.sub("", s)
     s = _NUM_RANGE.sub(r"\1 to \2", s)
+    s = _DIM_CROSS.sub(r"\1 by \2", s)
     s = _SEP_PAUSE.sub(", ", s)
     s = _NON_SPEECH_SYMBOLS.sub(" ", s)
     s = _DUP_COMMAS.sub(", ", s)
-    # Clean stray leading comma/space on a line caused by stripping an emoji/arrow.
-    s = re.sub(r"(?m)^[ \t]*,[ \t]+", "", s)
     # Clean space immediately before punctuation (", ." / " ,").
     s = re.sub(r"[ \t]+([,.;:!?])", r"\1", s)
     s = _MULTI_SPACES.sub(" ", s)
@@ -285,6 +287,10 @@ def normalize_for_speech(text: str) -> str:
             out.append(_normalize_code_span(seg) if i % 2
                        else _normalize_prose(seg))
         joined = "".join(out)
+        # Q42 (2026-12-19): clean stray line-leading commas ONLY on true lines
+        # AFTER rejoining code spans, so mid-line `, ` separators between
+        # backtick filenames (`A.md`, `B.md`) are never stripped and glued.
+        joined = re.sub(r"(?m)^[ \t]*,[ \t]+", "", joined)
         # Trim outer and duplicate horizontal whitespace per line cleanly.
         lines = [_MULTI_SPACES.sub(" ", line).strip() for line in joined.split("\n")]
         return "\n".join(lines).strip()

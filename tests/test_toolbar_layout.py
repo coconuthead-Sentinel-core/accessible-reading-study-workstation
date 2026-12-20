@@ -23,50 +23,58 @@ def _sample_items():
         tl.FlowItem("Voice", width=310, height=60, tier=0),
         tl.FlowItem("Text", width=235, height=62, tier=1),
         tl.FlowItem("Actions", width=165, height=66, tier=1),
+        tl.FlowItem("Toolbar", width=192, height=62, tier=1),
+        tl.FlowItem("Focus", width=330, height=62, tier=1),
     ]
 
 
 class TieredFlowLayoutTest(unittest.TestCase):
-    def test_canonical_five_groups_and_tiers(self):
+    def test_canonical_seven_groups_and_tiers(self):
         names = [g.name for g in tl.TOOLBAR_GROUPS]
-        self.assertEqual(names, ["Dictate", "Read", "Voice", "Text", "Actions"])
+        self.assertEqual(
+            names,
+            ["Dictate", "Read", "Voice", "Text", "Actions", "Toolbar", "Focus"],
+        )
         self.assertEqual(tl.GROUP_TIER_BY_NAME["Dictate"], 0)
         self.assertEqual(tl.GROUP_TIER_BY_NAME["Read"], 0)
         self.assertEqual(tl.GROUP_TIER_BY_NAME["Voice"], 0)
         self.assertEqual(tl.GROUP_TIER_BY_NAME["Text"], 1)
         self.assertEqual(tl.GROUP_TIER_BY_NAME["Actions"], 1)
+        self.assertEqual(tl.GROUP_TIER_BY_NAME["Toolbar"], 1)
+        self.assertEqual(tl.GROUP_TIER_BY_NAME["Focus"], 1)
 
     def test_wide_1097_lands_on_two_schematic_rows(self):
-        placed, total_h = tl.place_tiered_flow(_sample_items(), strip_width=940)
+        # Without a right rail, a 1097 px window gives ~1050 px to the strip.
+        placed, total_h = tl.place_tiered_flow(_sample_items(), strip_width=1050)
         self.assertEqual(
             tl.row_keys(placed),
-            [["Dictate", "Read", "Voice"], ["Text", "Actions"]],
+            [["Dictate", "Read", "Voice"], ["Text", "Actions", "Toolbar", "Focus"]],
         )
         for p in placed:
-            self.assertLessEqual(p.right, 940)
+            self.assertLessEqual(p.right, 1050)
         self.assertGreater(total_h, 120)
 
-    def test_narrow_760_wraps_whole_groups_into_three_schematic_rows(self):
-        placed, total_h = tl.place_tiered_flow(_sample_items(), strip_width=600)
+    def test_narrow_760_wraps_whole_groups_without_clipping(self):
+        placed, total_h = tl.place_tiered_flow(_sample_items(), strip_width=720)
         self.assertEqual(
             tl.row_keys(placed),
-            [["Dictate", "Read"], ["Voice"], ["Text", "Actions"]],
+            [["Dictate", "Read"], ["Voice"], ["Text", "Actions", "Toolbar"], ["Focus"]],
         )
         for p in placed:
-            self.assertLessEqual(p.right, 600)
-        self.assertGreater(total_h, 180)
+            self.assertLessEqual(p.right, 720)
+        self.assertGreater(total_h, 240)
 
     def test_very_narrow_wraps_every_group_without_splitting(self):
-        placed, _ = tl.place_tiered_flow(_sample_items(), strip_width=340)
+        placed, _ = tl.place_tiered_flow(_sample_items(), strip_width=350)
         self.assertEqual(
             tl.row_keys(placed),
-            [["Dictate"], ["Read"], ["Voice"], ["Text"], ["Actions"]],
+            [["Dictate"], ["Read"], ["Voice"], ["Text"], ["Actions"], ["Toolbar"], ["Focus"]],
         )
         for p in placed:
-            self.assertLessEqual(p.right, 340)
+            self.assertLessEqual(p.right, 350)
 
     def test_groups_on_same_row_equalize_height(self):
-        placed, _ = tl.place_tiered_flow(_sample_items(), strip_width=940)
+        placed, _ = tl.place_tiered_flow(_sample_items(), strip_width=1050)
         by_key = {p.key: p for p in placed}
         # Row 0 max height is Read (64)
         self.assertEqual(by_key["Dictate"].height, 64)
@@ -75,13 +83,31 @@ class TieredFlowLayoutTest(unittest.TestCase):
         # Row 1 max height is Actions (66)
         self.assertEqual(by_key["Text"].height, 66)
         self.assertEqual(by_key["Actions"].height, 66)
+        self.assertEqual(by_key["Toolbar"].height, 66)
+        self.assertEqual(by_key["Focus"].height, 66)
 
     def test_natural_tiered_size_is_compact_two_row_cockpit(self):
         w, h = tl.natural_tiered_size(_sample_items(), hpad=8, vpad=6)
-        # Tier 0 = 8 + 215 + 8 + 300 + 8 + 310 + 8 = 857
-        self.assertEqual(w, 857)
+        # Tier 1 = 8 + 235 + 8 + 165 + 8 + 192 + 8 + 330 + 8 = 962
+        self.assertEqual(w, 962)
         # Height = 6 + 64 + 6 + 66 + 6 = 148
         self.assertEqual(h, 148)
+
+    def test_format_focus_banner_active_idle_and_truncation(self):
+        idle = tl.format_focus_banner("Ignored while inactive", active=False)
+        self.assertIn("No active sitting", idle)
+        self.assertEqual(
+            tl.format_focus_banner("  Walk   first-screen   fixes  ", active=True),
+            "🎯 Walk first-screen fixes",
+        )
+        self.assertEqual(
+            tl.format_focus_banner("", active=True),
+            "🎯 Active sitting in progress",
+        )
+        long_task = "word " * 40
+        out = tl.format_focus_banner(long_task, active=True, max_chars=50)
+        self.assertLessEqual(len(out), 50)
+        self.assertTrue(out.endswith("…"))
 
     def test_empty_items(self):
         placed, h = tl.place_tiered_flow([], strip_width=800, hpad=8, vpad=6)

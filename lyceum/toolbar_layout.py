@@ -1,14 +1,14 @@
 """Pure layout and geometry kernel for the Sentinel floating toolbar.
 
-UI-free (no Tkinter, no Pillow). Governs the five toolbar groups from the
-accepted 2026-12-16 schematic (docs/work-orders/TOOLBAR-GROUPS-2026-12-16.md):
+UI-free (no Tkinter, no Pillow). Governs the toolbar groups from the
+accepted 2026-12-16 schematic plus the 2026-12-19 Batch 7 Row-2 upgrade:
 
     Tier 0: Dictate, Read, Voice
-    Tier 1: Text, Actions
+    Tier 1: Text, Actions, Toolbar, Focus
 
 At 1097 px wide, Tier 0 fits on Row 1 and Tier 1 fits on Row 2.
 At 760 px wide, Tier 0 wraps whole groups (Dictate + Read, then Voice)
-and Tier 1 lands together on Row 3 (Text + Actions). Every group in a
+and Tier 1 wraps cleanly whole-group without clipping. Every group in a
 visual row shares the row's height so group outlines align cleanly.
 """
 from __future__ import annotations
@@ -25,16 +25,43 @@ class GroupSpec:
     controls: tuple[str, ...]
 
 
-#: Canonical group order and visual tier assignment from the schematic.
+#: Canonical group order and visual tier assignment (Batch 7, Q45–Q46).
 TOOLBAR_GROUPS: tuple[GroupSpec, ...] = (
     GroupSpec("Dictate", 0, ("Voice note", "Quality")),
     GroupSpec("Read", 0, ("Read", "Scope", "Highlight")),
     GroupSpec("Voice", 0, ("Voice", "Speed")),
     GroupSpec("Text", 1, ("A−", "A+", "Format")),
     GroupSpec("Actions", 1, ("Add", "Save", "Delete")),
+    GroupSpec("Toolbar", 1, ("Tour", "Undock")),
+    GroupSpec("Focus", 1, ("Focus",)),
 )
 
 GROUP_TIER_BY_NAME: dict[str, int] = {g.name: g.tier for g in TOOLBAR_GROUPS}
+
+
+def format_focus_banner(
+    task: str | None,
+    active: bool,
+    max_chars: int = 96,
+) -> str:
+    """Format the floating toolbar's Row-2 Focus card text (Q46).
+
+    Fits cleanly inside a 2-line standard 10 pt card without growing toolbar
+    height. Truncates cleanly on a word boundary when a task exceeds max_chars.
+    """
+    if not active:
+        return "🎯 No active sitting — name your focus in Check-In"
+    clean = " ".join((task or "").split())
+    if not clean:
+        return "🎯 Active sitting in progress"
+    text = f"🎯 {clean}"
+    limit = max(20, int(max_chars))
+    if len(text) <= limit:
+        return text
+    clipped = text[: limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    if len(clipped) < 12:
+        clipped = text[: limit - 1].rstrip()
+    return clipped + "…"
 
 
 #: Toolbar chrome palette harmonized with sentinel_personal_development BG_PANEL (#1e293b).

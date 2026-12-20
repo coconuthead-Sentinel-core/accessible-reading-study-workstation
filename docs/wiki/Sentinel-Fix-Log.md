@@ -212,7 +212,7 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
 ---
 
 ## Q41 — Study Workspace Single-Row Top Bar (Choice A) & Live Due-Badge Reflow (2026-12-19 · 9:25 AM)
-- **Area:** `lyceum/session_front.py`, `sentinel_personal_development.py` · **Blueprint:** [QA-BATCH-2026-12-19-batch6-study-bar.md](../work-orders/QA-BATCH-2026-12-19-batch6-study-bar.md) (`e682c95`, Nano Banana diagram) · **Guard:** `tests/test_session_front.py`, `tests/test_qa_batch5_2026_12_19.py`
+- **Area:** `lyceum/session_front.py`, `sentinel_personal_development.py` · **Commit:** `b6e2e76` (Nano Banana blueprint `e682c95`) · **Guard:** `tests/test_session_front.py`, `tests/test_qa_batch5_2026_12_19.py`
 - **Proof:** Live owner QA on a 175%-scaled laptop (`1087 px` maximized logical width) confirmed the left seven dark Study tabs were 100% on point, while the live `🧠 Review (12)` badge pushed the row ~10 pixels over budget, leaving a ~68 px gap before `⏹ End` and dropping `🗒 Prompts` alone onto Row 2. Reordering the four colored pop-out tools to `📂 Open → 📚 Library → 🧠 Review (12) → 🗒 Prompts` with `padx=3` (all matching `30 px` height), trimming matched `⏹ End` / `— Minimize` controls to `width=9` (`75 × 30 px` on both Main Dashboard and Study), and calling `btn.master.reflow()` inside `_srs_update_review_badge()` eliminates both the gap and any badge-resize overlap. All 11 Study buttons plus both matched window controls now sit cleanly on Row 0 with ~50 px safety margin even with two-digit `Review (12)` counts. Verified by a real-Tk `1087 px` single-row proof (`test_qa_batch5_2026_12_19.py`), live `PrintWindow` inspection, and full `scripts/ci_test_gate.py`.
 - **Pseudocode:**
   ```text
@@ -227,4 +227,61 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
       btn.configure(text=f"🧠 Review ({n})" if n else "🧠 Review")
       if hasattr(btn.master, "reflow"):
           btn.master.reflow()
+  ```
+
+---
+
+## Q42 — Preserve Commas Between Backtick Spans & Speak `75×30` as `75 by 30` (2026-12-19)
+- **Area:** `lyceum/text_norm.py` · **Branch:** `antigravity/qa-batch7-toolbar-focus-notes-2026-12-19` · **Guard:** `tests/test_text_norm.py`, `tests/test_qa_batch7_2026_12_19.py`
+- **Proof:** When prose listed multiple backtick code spans separated by `, ` (such as five Markdown filenames), `_strip_markdown_and_symbols()` ran its stray line-leading comma regex on each tiny inter-span fragment and deleted `", "`, gluing adjacent filenames into one 120-character spaceless word, while `75×30` passed the raw multiplication glyph to `espeak-ng`. Moving the line-leading comma cleanup to run once on real lines after rejoining segments preserves every mid-line comma separator without regressing leading-emoji cleanup. Expanding `_DIM_CROSS` (`\d × \d` → `"\1 by \2"`) in both prose and code spans makes dimensions speak cleanly. Verified by headless unit tests in `test_text_norm.py` and `test_qa_batch7_2026_12_19.py`.
+- **Pseudocode:**
+  ```text
+  regex _DIM_CROSS = r"(\d[\d,]*(?:\.\d+)?)\s*×\s*(\d[\d,]*(?:\.\d+)?)"
+  expand _DIM_CROSS -> "\1 by \2" in both _normalize_code_span() and _strip_markdown_and_symbols()
+
+  in normalize_for_speech(text):
+      split on atomic `code spans` and normalize each segment (NO per-fragment leading-comma strip)
+      joined = "".join(segments)
+      joined = re.sub(r"(?m)^[ \t]*,[ \t]+", "", joined)   # true line starts only
+      return cleaned lines
+  ```
+
+---
+
+## Q43 — Wire Green Add Directly to Study Notes & Remove Leftover Grey `+ New` (2026-12-19)
+- **Area:** `sentinel_personal_development.py` · **Branch:** `antigravity/qa-batch7-toolbar-focus-notes-2026-12-19` · **Guard:** `tests/test_qa_batch7_2026_12_19.py`
+- **Proof:** Study Notes had already retired its local Save and Delete buttons onto the floating toolbar traffic light, but `_study_add_from_toolbar()` omitted `tab == "study_notes"` and left an orphan grey `＋ New` button on the Study Notes header. Adding an explicit `study_notes` branch inside `_study_add_from_toolbar()` auto-saves any unsaved note body/title first so zero words are ever lost, calls `_new_study_note()` to open a fresh date-stamped entry, and posts visible status confirmation. Removing the leftover grey `＋ New` button keeps Add, Save, and Delete unified on the floating toolbar across Study Notes and Journal. Verified end-to-end against an isolated temp SQLite database in `test_qa_batch7_2026_12_19.py` and live `PrintWindow` inspection.
+- **Pseudocode:**
+  ```text
+  in _study_add_from_toolbar():
+      require self._study_workspace_visible()
+      if active_tab == "study_notes":
+          if editor body or cleaned title is non-empty:
+              self._save_study_notes()
+          self._new_study_note()
+          self.set_status("📝 Ready for a new study note.")
+          return True
+  in _build_tab_study_notes():
+      remove leftover header "＋ New" button
+  ```
+
+---
+
+## Q44–Q46 — Airy `Format` Pill, Row-2 `Toolbar` (`Tour`/`Undock`) Card, & Traveling `Focus` Card (2026-12-19)
+- **Area:** `lyceum/toolbar_layout.py`, `sentinel_personal_development.py` · **Branch:** `antigravity/qa-batch7-toolbar-focus-notes-2026-12-19` · **Guard:** `tests/test_toolbar_layout.py`, `tests/test_toolbar_groups.py`, `tests/test_qa_batch7_2026_12_19.py`
+- **Proof:** The floating toolbar's `Format` box hardcoded width `11` (crowding 12-character `OpenDyslexic`), the upper-right `Tour`/`Undock` rail consumed ~115 px of Row-1 width while leaving Row 2 half empty, and Study Workspace needed a separate horizontal strip to display the active sitting focus. Sizing `Format` from `max(13, widest_display(presets) + 1)`, moving `❓ Tour` and `⇱ Undock` side-by-side into a matching rounded `Toolbar` card behind `Actions`, and placing a fixed-height (`308×38` inner, steady `10 pt` bold 2-line wrap) `Focus` card behind `Toolbar` fills Row 2 cleanly at `1097 px` (`[Text, Actions, Toolbar, Focus]`), keeps `Focus` immune to `A−`/`A+` zoom, and reclaims ~28 px of vertical writing space in Study by dropping the duplicate banner strip. Verified by `test_toolbar_layout.py`, `test_toolbar_groups.py`, `test_qa_batch7_2026_12_19.py`, and live `PrintWindow` captures on Main (`1097 px`) and Study (`1087 px`).
+- **Pseudocode:**
+  ```text
+  TOOLBAR_GROUPS = Tier 0 (Dictate, Read, Voice) | Tier 1 (Text, Actions, Toolbar, Focus)
+
+  in _build_floating_toolbar_widgets(parent):
+      remove right shell_rail & _ftb_right_divider
+      Format pill width = max(13, widest_display(preset_names) + 1)
+      Group 6 "Toolbar": side-by-side [❓ Tour] [⇱ Undock] inside _ftb_group(body, "Toolbar")
+      Group 7 "Focus":   fixed 308x38 pack_propagate(False) frame inside _ftb_group(body, "Focus")
+                         holding steady 10 pt bold 2-line wrapped Label(textvariable=_ftb_focus_var)
+
+  in _refresh_session_end_button(state):
+      _ftb_focus_var.set(format_focus_banner(task, needs))
+      _ftb_focus_lbl.configure(fg=FG_TEXT if needs else FG_MUTED)
   ```

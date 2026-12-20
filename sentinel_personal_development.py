@@ -1854,6 +1854,8 @@ class BookReader:
         self._ftb_dock_btn = None
         self._ftb_grip = None
         self._ftb_read_btn = None
+        self._ftb_focus_var = None
+        self._ftb_focus_lbl = None
         self._ftb_speak_proc = None
         # Read-aloud follow-along highlight state.
         self._ftb_read_color_var = None
@@ -2107,40 +2109,17 @@ class BookReader:
             parent, bg=_toolbar_layout.CHROME_DIVIDER, width=1)
         self._ftb_left_divider.pack(side=tk.LEFT, fill=tk.Y, pady=4)
 
-        # Right rail: 1px vertical divider + stacked rounded Tour over Undock.
-        # Created and packed RIGHT and BEFORE _FlowFrame so Tk never starves
-        # shell controls when the window narrows (F5 / QA 2026-07-26).
+        # Q45 (Batch 7, 2026-12-19): Tour & Undock moved out of the upper-right
+        # rail into a matching rounded 'Toolbar' card right behind 'Actions' on
+        # Row 2, freeing ~115 px on Row 1 and making room for the Row-2 'Focus'
+        # card right beside 'Toolbar'.
         dock_text = "⇱ Undock" if self._ftb_is_docked else "⇲ Dock ▼"
-        shell_rail = tk.Frame(parent, bg=BG_PANEL)
-        shell_rail.pack(side=tk.RIGHT, fill=tk.Y)
-        self._ftb_right_divider = tk.Frame(
-            shell_rail, bg=_toolbar_layout.CHROME_DIVIDER, width=1)
-        self._ftb_right_divider.pack(side=tk.LEFT, fill=tk.Y, pady=4)
-
-        shell = tk.Frame(shell_rail, bg=BG_PANEL)
-        shell.pack(side=tk.LEFT, anchor="n", padx=10, pady=8)
-        tour_btn = _PillButton(
-            shell, text="❓ Tour", command=self._ftb_show_tour,
-            fill="#06b6d4", outline="#22d3ee", hover_fill="#0891b2",
-            fg=_contrast.ink_for("#06b6d4"), radius=6, min_width=92, height=28,
-            host_bg=BG_PANEL, font=("Segoe UI", 9, "bold"),
-        )
-        tour_btn.pack(side=tk.TOP, fill=tk.X, pady=(0, 6))
-        self._ftb_dock_btn = _PillButton(
-            shell, text=dock_text, command=self._floating_toolbar_toggle,
-            fill="#526176", outline="#64748b", hover_fill="#607188",
-            fg="#f8fafc", radius=6, min_width=92, height=28,
-            host_bg=BG_PANEL, font=("Segoe UI", 9, "bold"),
-        )
-        self._ftb_dock_btn.pack(side=tk.TOP, fill=tk.X)
-        self._ftb_tour_btn = tour_btn
-        self._ftb_shell = shell
-        self._ftb_shell_rail = shell_rail
+        self._ftb_right_divider = None
+        self._ftb_shell_rail = None
 
         # Content area inside the toolbar: two-tier wrapping strip driven by
         # lyceum.toolbar_layout. At 1097 px -> [Dictate, Read, Voice] /
-        # [Text, Actions]; at 760 px -> [Dictate, Read] / [Voice] /
-        # [Text, Actions], wrapping whole groups without clipping.
+        # [Text, Actions, Toolbar, Focus]; wraps whole groups cleanly when narrower.
         body = _FlowFrame(
             parent, bg=BG_PANEL, hpad=8, vpad=6,
             equalize_row_height=True,
@@ -2248,8 +2227,11 @@ class BookReader:
         self._ftb_set_font_toggle(getattr(self, "_ftb_font_active", "dec"))
 
         from lyceum.legibility import preset_names as _pnames
+        # Q44 (Batch 7, 2026-12-19): size Format pill from longest preset label
+        # + breathing room so 'OpenDyslexic' sits airy beside its dropdown arrow.
+        _fmt_w = max(13, _labels.widest_display(_pnames()) + 1)
         _ftb_fmt = self._ftb_labeled_picker(
-            text_row, "Format", self.study_preset_var, tuple(_pnames()), 11,
+            text_row, "Format", self.study_preset_var, tuple(_pnames()), _fmt_w,
             command=self._on_study_preset_change)
         _ftb_fmt._ftb_pair.pack(side=tk.LEFT, anchor="s", padx=2, pady=(0, 2))
 
@@ -2275,12 +2257,71 @@ class BookReader:
         rem_btn = _signal("Delete", "🗑", _toolbar_layout.LAMP_RED,
                           self._ftb_action_remove)
 
+        # Group 6: Toolbar — matching rounded card right behind Actions holding
+        # Tour and Undock/Dock side-by-side (Q45 Style 1, 2026-12-19).
+        tb_grp, tb_row = self._ftb_group(body, "Toolbar")
+        tour_btn = _PillButton(
+            tb_row, text="❓ Tour", command=self._ftb_show_tour,
+            fill="#06b6d4", outline="#22d3ee", hover_fill="#0891b2",
+            fg=_contrast.ink_for("#06b6d4"), radius=6, min_width=76, height=28,
+            host_bg=BG_PANEL, font=("Segoe UI", 9, "bold"),
+        )
+        tour_btn.pack(side=tk.LEFT, anchor="s", padx=(0, 6), pady=(0, 2))
+        self._ftb_dock_btn = _PillButton(
+            tb_row, text=dock_text, command=self._floating_toolbar_toggle,
+            fill="#526176", outline="#64748b", hover_fill="#607188",
+            fg="#f8fafc", radius=6, min_width=86, height=28,
+            host_bg=BG_PANEL, font=("Segoe UI", 9, "bold"),
+        )
+        self._ftb_dock_btn.pack(side=tk.LEFT, anchor="s", padx=2, pady=(0, 2))
+        self._ftb_tour_btn = tour_btn
+        self._ftb_shell = tb_grp
+
+        # Group 7: Focus — steady standard 10 pt bold active-sitting anchor right
+        # behind Toolbar (Q46, 2026-12-19). Never scaled by A−/A+ so zooming
+        # Study Notes never balloons toolbar height.
+        focus_grp, focus_row = self._ftb_group(body, "Focus")
+        if getattr(self, "_ftb_focus_var", None) is None:
+            self._ftb_focus_var = tk.StringVar(
+                master=parent.winfo_toplevel(),
+                value=_toolbar_layout.format_focus_banner("", False),
+            )
+        _focus_active = False
+        _focus_task = ""
+        _state_loader = getattr(self, "_load_handoff_state", None)
+        if callable(_state_loader):
+            try:
+                _st_now = _state_loader()
+                _focus_active = session_needs_handoff(_st_now)
+                if isinstance(_st_now, dict):
+                    _focus_task = (_st_now.get("session_primary_task") or "").strip()
+            except Exception:
+                pass
+        self._ftb_focus_var.set(
+            _toolbar_layout.format_focus_banner(_focus_task, _focus_active))
+        focus_box = tk.Frame(focus_row, bg=BG_PANEL, width=308, height=38)
+        focus_box.pack_propagate(False)
+        focus_box.pack(side=tk.LEFT, anchor="center", padx=2, pady=(0, 2))
+        self._ftb_focus_lbl = tk.Label(
+            focus_box,
+            textvariable=self._ftb_focus_var,
+            bg=BG_PANEL,
+            fg=(FG_TEXT if _focus_active else FG_MUTED),
+            font=("Segoe UI", 10, "bold"),
+            justify=tk.LEFT,
+            anchor="w",
+            wraplength=302,
+        )
+        self._ftb_focus_lbl.pack(fill=tk.BOTH, expand=True)
+
         self._ftb_groups = (
             ("Dictate", dictate),
             ("Read", read),
             ("Voice", voice),
             ("Text", text),
             ("Actions", light),
+            ("Toolbar", tb_grp),
+            ("Focus", focus_grp),
         )
         for group_name, group_widget in self._ftb_groups:
             body.add(group_widget,
@@ -2362,6 +2403,10 @@ class BookReader:
              "⇲ Dock ▼ opens a menu of your open windows — including "
              "the 📚 Library and the Prompt Library — and the bar "
              "attaches to the top of the one you pick."),
+            (self._ftb_focus_lbl, "🎯 Focus",
+             "Shows the active sitting focus you named in Check-In, "
+             "traveling with you across every room and tab so you always "
+             "know what you're working on."),
         ]
 
     def _floating_toolbar_dock_to(self, target_host: str) -> None:
@@ -2609,7 +2654,7 @@ class BookReader:
                 (g.winfo_reqwidth() for _n, g in groups if g.winfo_exists()),
                 default=0,
             )
-            min_w = max(self._FTB_MIN_W, min(need_w, widest_grp + 170))
+            min_w = max(self._FTB_MIN_W, min(need_w, widest_grp + 56))
             win.minsize(min_w, need_h)
         except tk.TclError:
             # A window that cannot be measured still has to open, and
@@ -2925,6 +2970,22 @@ class BookReader:
         if not self._study_workspace_visible():
             return False
         tab = getattr(self, "_study_active_tab", None)
+        if tab == "study_notes":
+            # Q43 (Batch 7, 2026-12-19): Green Add directly opens a fresh
+            # date-stamped Study Note — auto-saving any unsaved draft first so
+            # nothing is ever lost, matching Journal's traffic-light behavior.
+            try:
+                w = getattr(self, "_study_notes_widget", None)
+                body_txt = w.get("1.0", tk.END).strip() if w is not None else ""
+                tv = getattr(self, "_study_notes_title_var", None)
+                title_txt = _labels.clean_title(tv.get()) if tv is not None else ""
+                if body_txt or title_txt:
+                    self._save_study_notes()
+            except Exception:
+                pass
+            self._new_study_note()
+            self.set_status("📝 Ready for a new study note.")
+            return True
         if tab == "grid":
             return self._grid_add_from_toolbar()
         if tab == "topics":
@@ -5123,6 +5184,21 @@ class BookReader:
         task = ""
         if isinstance(state, dict):
             task = (state.get("session_primary_task") or "").strip()
+        # Q46 (Batch 7, 2026-12-19): keep the floating toolbar's Row-2 Focus
+        # card synced live whenever a sitting starts, edits, or ends.
+        fvar = getattr(self, "_ftb_focus_var", None)
+        if fvar is not None:
+            try:
+                fvar.set(_toolbar_layout.format_focus_banner(task, needs))
+            except tk.TclError:
+                pass
+        flbl = getattr(self, "_ftb_focus_lbl", None)
+        if flbl is not None:
+            try:
+                if flbl.winfo_exists():
+                    flbl.configure(fg=(FG_TEXT if needs else FG_MUTED))
+            except tk.TclError:
+                pass
         bar_text = (f"🎯 Active sitting: {task}" if task else "🎯 Sitting in progress")
         for bar_attr, lbl_attr, before_attr in (
             ("_study_session_end_bar", "_study_session_end_lbl", "_study_content_frame"),
@@ -22084,14 +22160,11 @@ class BookReader:
         tabbar = _FlowFrame(study_top, bg=BG_PANEL, hpad=2, vpad=3, height=36)
         tabbar.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        # Slim 1-line active-sitting banner underneath (button now sits aligned
-        # beside Minimize in study_ctrl above).
-        study_session_bar = tk.Frame(win, bg=BG_INPUT, padx=12, pady=4)
-        self._study_session_end_bar = study_session_bar
-        self._study_session_end_lbl = tk.Label(
-            study_session_bar, text="🎯 Sitting in progress",
-            bg=BG_INPUT, fg=FG_TEXT, font=("Segoe UI", 9, "bold"), anchor="w")
-        self._study_session_end_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        # Q46 (Batch 7, 2026-12-19): active sitting focus now travels inside
+        # the floating toolbar's Row-2 'Focus' card — removing the separate
+        # Study banner reclaims ~28 px of vertical writing space on every tab.
+        self._study_session_end_bar = None
+        self._study_session_end_lbl = None
         content = tk.Frame(win, bg=BG_DARK)
         self._study_content_frame = content
         content.pack(fill=tk.BOTH, expand=True, padx=10, pady=8)
@@ -26880,13 +26953,8 @@ class BookReader:
                  text="Save each note as its own entry — they archive on the left.",
                  bg=BG_PANEL, fg=FG_MUTED,
                  font=("Segoe UI", 10)).pack(side=tk.LEFT, padx=(12, 0))
-        # (Study Notes header 💾 Save removed — Save widgets were taken out.)
-        tk.Button(
-            head, text="＋ New", command=self._new_study_note,
-            font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
-            activebackground=ACCENT_SLATE, relief=tk.FLAT,
-            padx=10, pady=4, cursor="hand2", borderwidth=0,
-        ).pack(side=tk.RIGHT, padx=4)
+        # (Study Notes header 💾 Save and ＋ New removed — Add, Save, and Delete
+        #  all live consistently on the floating toolbar traffic light, Q43.)
         # (Study Notes 🎤 Voice button + Mic accuracy mode removed —
         #  microphone feature was taken out of the project.)
         self._study_notes_mic_btn = None

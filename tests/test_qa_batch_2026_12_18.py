@@ -210,8 +210,10 @@ class RealTkBatch20261218Test(unittest.TestCase):
         self.app._refresh_session_end_button(state)
         self.root.update_idletasks()
 
-        # Q9 / Q38: End sitting control appears on BOTH Study top bar and Main bar.
-        self.assertTrue(self.app._study_session_end_bar.winfo_manager())
+        # Q9 / Q38 / Q46: End control appears on BOTH top bars and Focus card
+        # inside the floating toolbar displays the active sitting task.
+        self.assertIsNone(self.app._study_session_end_bar)
+        self.assertIn("Verify end-of-session flow", self.app._ftb_focus_var.get())
         self.assertTrue(self.app._study_session_end_btn.winfo_manager())
         self.assertTrue(self.app._session_end_button.winfo_manager())
 
@@ -248,7 +250,7 @@ class RealTkBatch20261218Test(unittest.TestCase):
         self.assertEqual(saved["tasks_completed"], "Finished QA walk")
         self.assertEqual(saved["next_session_primary_task"], "Next sitting goal")
         self.assertEqual(saved["session_primary_task"], "Next sitting goal")
-        self.assertEqual(self.app._study_session_end_bar.winfo_manager(), "")
+        self.assertIn("No active sitting", self.app._ftb_focus_var.get())
         self.assertEqual(self.app._study_session_end_btn.winfo_manager(), "")
         self.assertEqual(self.app._session_end_button.winfo_manager(), "")
         self.assertIsNone(getattr(self.app, "_ftb_inline_input", None))

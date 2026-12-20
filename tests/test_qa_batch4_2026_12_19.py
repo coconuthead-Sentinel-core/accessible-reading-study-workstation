@@ -93,7 +93,7 @@ class Batch4SpeedPillRealTkTest(GuiTestCase):
             # 1. Two-row schematic at 1097 px still holds!
             self.assertEqual(
                 _rows(bar._ftb_groups),
-                [["Dictate", "Read", "Voice"], ["Text", "Actions"]],
+                [["Dictate", "Read", "Voice"], ["Text", "Actions", "Toolbar", "Focus"]],
             )
             # 2. Measure real Speed OptionMenu width vs every speed label's pixel width.
             menus = [w for w in _walk(host) if isinstance(w, tk.OptionMenu)]

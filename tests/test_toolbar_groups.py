@@ -136,7 +136,7 @@ class ToolbarGroupSchematicTest(GuiTestCase):
             self.assertGreater(bar._ftb_body.winfo_width(), 1)
             self.assertEqual(
                 _rows(bar._ftb_groups),
-                [["Dictate", "Read", "Voice"], ["Text", "Actions"]],
+                [["Dictate", "Read", "Voice"], ["Text", "Actions", "Toolbar", "Focus"]],
             )
             # Groups on the same visual row align to the same height.
             by_name = dict(bar._ftb_groups)
@@ -152,6 +152,14 @@ class ToolbarGroupSchematicTest(GuiTestCase):
                 by_name["Text"].winfo_height(),
                 by_name["Actions"].winfo_height(),
             )
+            self.assertEqual(
+                by_name["Actions"].winfo_height(),
+                by_name["Toolbar"].winfo_height(),
+            )
+            self.assertEqual(
+                by_name["Toolbar"].winfo_height(),
+                by_name["Focus"].winfo_height(),
+            )
             # Six OptionMenus keep pure text values (no chevron baked in).
             menus = [w for w in _walk(host) if isinstance(w, tk.OptionMenu)]
             self.assertEqual(len(menus), 6)
@@ -164,13 +172,13 @@ class ToolbarGroupSchematicTest(GuiTestCase):
         finally:
             top.destroy()
 
-    def test_narrow_760_wraps_whole_groups_into_three_schematic_rows(self):
+    def test_narrow_760_wraps_whole_groups_without_clipping(self):
         top, host, bar = self._build(760)
         try:
             self.assertGreater(bar._ftb_body.winfo_width(), 1)
             self.assertEqual(
                 _rows(bar._ftb_groups),
-                [["Dictate", "Read"], ["Voice"], ["Text", "Actions"]],
+                [["Dictate", "Read"], ["Voice"], ["Text", "Actions", "Toolbar"], ["Focus"]],
             )
             strip = bar._ftb_body.winfo_width()
             for name, group in bar._ftb_groups:
@@ -256,7 +264,7 @@ class ToolbarGroupSchematicTest(GuiTestCase):
             self.assertGreaterEqual(win.winfo_height(), 140)
             self.assertEqual(
                 _rows(bar._ftb_groups),
-                [["Dictate", "Read", "Voice"], ["Text", "Actions"]],
+                [["Dictate", "Read", "Voice"], ["Text", "Actions", "Toolbar", "Focus"]],
             )
             self._check_chrome_and_edges(win, bar)
         finally:
@@ -271,16 +279,17 @@ class ToolbarGroupSchematicTest(GuiTestCase):
                 if isinstance(child, tk.Label)
             ]
             self.assertIn(name, captions, f"missing bottom title for {name}")
-        # Vertical rail dividers exist and are mapped.
+        # Left grip divider exists and is mapped; right rail retired in Q45.
         self.assertTrue(bar._ftb_left_divider.winfo_manager())
-        self.assertTrue(bar._ftb_right_divider.winfo_manager())
-        # Tour sits stacked above Undock in the right rail inside host bounds.
+        self.assertIsNone(bar._ftb_right_divider)
+        # Q45: Tour sits side-by-side LEFT of Undock inside the Toolbar card.
         host_right = host.winfo_rootx() + host.winfo_width()
         tour = bar._ftb_tour_btn
         dock = bar._ftb_dock_btn
-        self.assertLess(tour.winfo_rooty(), dock.winfo_rooty())
-        self.assertIs(tour.master, bar._ftb_shell)
-        self.assertIs(dock.master, bar._ftb_shell)
+        self.assertEqual(tour.winfo_rooty(), dock.winfo_rooty())
+        self.assertLess(tour.winfo_rootx(), dock.winfo_rootx())
+        self.assertIs(tour.master, bar._ftb_shell.row)
+        self.assertIs(dock.master, bar._ftb_shell.row)
         for shell in (tour, dock, bar._ftb_shell):
             right = shell.winfo_rootx() + shell.winfo_width()
             self.assertLessEqual(right, host_right + 1)

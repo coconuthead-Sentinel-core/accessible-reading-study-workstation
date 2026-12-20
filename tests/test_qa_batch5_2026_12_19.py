@@ -255,20 +255,20 @@ class RealTkBatch5BarSymmetryTest(unittest.TestCase):
                 f"Study tab {item.cget('text')!r} clipped below flow height {flow_h}",
             )
 
-        # Slim active-sitting strip has NO duplicate button inside it.
-        strip_buttons = [
-            w for w in self.app._study_session_end_bar.winfo_children()
-            if isinstance(w, tk.Button)
-        ]
-        self.assertEqual(strip_buttons, [])
+        # Q46: Separate Study active-sitting banner removed; Focus card in the
+        # floating toolbar carries the active task everywhere.
+        self.assertIsNone(self.app._study_session_end_bar)
+        self.assertIn("Verify Batch 5 bar symmetry", self.app._ftb_focus_var.get())
 
-        # When sitting ends, BOTH End buttons disappear while Minimize stays.
+        # When sitting ends, BOTH End buttons disappear while Minimize stays
+        # and the Focus card returns to its idle prompt.
         self.app._refresh_session_end_button({})
         self.root.update_idletasks()
         self.assertEqual(main_end.winfo_manager(), "")
         self.assertEqual(study_end.winfo_manager(), "")
         self.assertTrue(main_min.winfo_manager())
         self.assertTrue(study_min.winfo_manager())
+        self.assertIn("No active sitting", self.app._ftb_focus_var.get())
 
 
 if __name__ == "__main__":

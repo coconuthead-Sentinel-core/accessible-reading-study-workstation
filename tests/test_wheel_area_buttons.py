@@ -316,29 +316,36 @@ class WheelAreaLabelTest(unittest.TestCase):
                 "stop/delete (F6 color law; ISO 3864)")
 
     def test_toolbar_shell_controls_pack_before_the_body(self):
-        """F5: ❓ Tour and Dock/Undock must be created (and packed)
-        BEFORE the toolbar's expanding _FlowFrame body — packed after
-        it, Tk starves them first and the labels clip off the right
-        edge (owner QA 2026-07-26: '❓ Tou')."""
+        """F5 + Q45 (Batch 7, 2026-12-19): ❓ Tour and Dock/Undock must NEVER
+        pack as trailing siblings after an expanding _FlowFrame (which clipped
+        '❓ Tou' when narrow on 2026-07-26). They now live inside the wrapping
+        'Toolbar' _GroupCard registered with _FlowFrame so narrow windows wrap
+        the whole card cleanly without ever starving or clipping Tour/Undock."""
         fn = None
         for node in ast.walk(_app_tree()):
             if isinstance(node, ast.FunctionDef) \
                     and node.name == "_build_floating_toolbar_widgets":
                 fn = node
         self.assertIsNotNone(fn)
-        tour_line = flow_line = None
+        strs = {n.value for n in ast.walk(fn)
+                if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+        self.assertIn("❓ Tour", strs, "❓ Tour button missing")
+        self.assertIn("Toolbar", strs, "wrapping Toolbar card missing")
+        # Confirm ❓ Tour is created inside the Toolbar group's row (tb_row),
+        # NOT packed as a trailing sibling on parent after _FlowFrame.
+        tour_parent = None
         for n in ast.walk(fn):
-            if isinstance(n, ast.Constant) and n.value == "❓ Tour" \
-                    and tour_line is None:
-                tour_line = n.lineno
-            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) \
-                    and n.func.id == "_FlowFrame" and flow_line is None:
-                flow_line = n.lineno
-        self.assertIsNotNone(tour_line, "❓ Tour button missing")
-        self.assertIsNotNone(flow_line, "_FlowFrame body missing")
-        self.assertLess(tour_line, flow_line,
-                        "shell controls pack after the expanding body "
-                        "again — they will clip when the bar runs narrow")
+            if (isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                    and n.func.id == "_PillButton"
+                    and any(kw.arg == "text" and isinstance(kw.value, ast.Constant)
+                            and kw.value.value == "❓ Tour" for kw in n.keywords)):
+                if n.args and isinstance(n.args[0], ast.Name):
+                    tour_parent = n.args[0].id
+        self.assertEqual(
+            tour_parent, "tb_row",
+            "❓ Tour must live inside the wrapping Toolbar group card (tb_row) "
+            "so narrow bars wrap it whole instead of clipping it off the edge",
+        )
 
     def test_one_front_door_no_orphaned_rooms(self):
         """F4: the dashboard's four-button exterior row is gone, the

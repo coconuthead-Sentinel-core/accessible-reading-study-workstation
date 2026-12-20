@@ -36,6 +36,16 @@ _SHARED_ROOT = None
 def _shared_root():
     global _SHARED_ROOT
     if _SHARED_ROOT is None:
+        # Reuse an already-live default Tk root if gui_base was imported under
+        # both "gui_base" and "tests.gui_base" in the same process (AGENTS.md #12).
+        existing = getattr(tk, "_default_root", None)
+        if existing is not None:
+            try:
+                if existing.winfo_exists():
+                    _SHARED_ROOT = existing
+                    return _SHARED_ROOT
+            except tk.TclError:
+                pass
         _SHARED_ROOT = tk.Tk()
         _SHARED_ROOT.withdraw()   # hide from screen/taskbar; keep interpreter
     return _SHARED_ROOT

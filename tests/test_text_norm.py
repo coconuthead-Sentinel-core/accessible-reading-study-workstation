@@ -177,6 +177,17 @@ class MarkdownAndEmojiSpeechTest(unittest.TestCase):
             "Screenshots showing Slowest and Faster plus 1024 and cleanly.",
         )
 
+    def test_q42_commas_between_backtick_spans_are_preserved_and_cross_reads_by(self):
+        raw = (
+            "All permanent docs (`Sentinel-Fix-Log.md`, `FOREMAN_LOG.md`, "
+            "`CHANGELOG.md`) are updated; matched `75×30 px` and 75×30 pixels."
+        )
+        got = normalize_for_speech(raw)
+        self.assertIn("Sentinel-Fix-Log.md, FOREMAN underscore LOG.md, CHANGELOG.md", got)
+        self.assertNotIn(".mdFOREMAN", got)
+        self.assertIn("75 by 30 px", got)
+        self.assertIn("seventy-five by thirty pixels", got)
+
 
 if __name__ == "__main__":
     unittest.main()
