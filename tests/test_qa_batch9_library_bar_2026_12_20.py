@@ -31,9 +31,11 @@ if _TESTS not in sys.path:
 
 from lyceum.session_front import (
     LIBRARY_BAR_ORDER,
+    SESSION_END_BUTTON_ATTRS,
     STUDY_BAR_ORDER,
     STUDY_DARK_TABS,
     WINDOW_CTRL_WIDTH,
+    WINDOW_END_LABEL,
     WINDOW_MIN_LABEL,
 )
 
@@ -202,6 +204,74 @@ class RealTkBatch9LibraryBarTest(unittest.TestCase):
             min_btn.winfo_rootx() + min_btn.winfo_width(),
             win.winfo_rootx() + win.winfo_width() + 2,
         )
+
+    def test_q51_library_end_button_matches_study_and_main_and_syncs_live(self):
+        """Q51 3-window alignment proof: Library carries matched [⏹ End] right
+        beside [— Minimize], matching Main Dashboard & Study Workspace widths
+        and heights and live-syncing on sitting start/end."""
+        self.assertIn(("_library_session_end_btn", 0), SESSION_END_BUTTON_ATTRS)
+        active_state = {
+            "session_start_iso": "2026-12-20T08:00:00",
+            "session_start_date": "2026-12-20",
+            "session_primary_task": "Verify 3-window End bookend symmetry",
+        }
+        self.app._save_handoff_state(active_state)
+        self.app._refresh_session_end_button(active_state)
+
+        self.app.open_study_workspace()
+        swin = self.app._study_win
+        swin.geometry("1087x640+10+10")
+        swin.update()
+
+        self.app.open_library()
+        lwin = self.app._library_win
+        lwin.geometry("1087x680+10+10")
+        lwin.update()
+        self.app._library_flow_bar.finalize()
+        lwin.update_idletasks()
+        lwin.update()
+
+        lib_end = self.app._library_session_end_btn
+        lib_min = self.app._library_min_btn
+        study_end = self.app._study_session_end_btn
+        study_min = self.app._study_min_btn
+
+        self.assertIsNotNone(lib_end)
+        self.assertTrue(lib_end.winfo_manager(), "Library End button should be visible during active sitting")
+        self.assertEqual(str(lib_end.cget("text")), WINDOW_END_LABEL)
+        self.assertEqual(int(lib_end.cget("width")), WINDOW_CTRL_WIDTH)
+        # Directly LEFT of Minimize on the exact same row, identical pixel size.
+        self.assertLess(lib_end.winfo_rootx(), lib_min.winfo_rootx())
+        self.assertEqual(lib_end.winfo_rooty(), lib_min.winfo_rooty())
+        self.assertEqual(lib_end.winfo_width(), lib_min.winfo_width())
+        self.assertEqual(lib_end.winfo_height(), lib_min.winfo_height())
+        # Matches Study Workspace bookends pixel-for-pixel.
+        self.assertEqual(lib_end.winfo_width(), study_end.winfo_width())
+        self.assertEqual(lib_end.winfo_height(), study_end.winfo_height())
+        self.assertEqual(lib_min.winfo_width(), study_min.winfo_width())
+        self.assertEqual(lib_min.winfo_height(), study_min.winfo_height())
+
+        # All 9 Library buttons stay on Row 0 beside [⏹ End] [— Minimize] at 1087 px.
+        items = list(self.app._library_flow_bar._flow_items)
+        first_y = items[0].winfo_y()
+        for btn in items:
+            self.assertEqual(btn.winfo_y(), first_y)
+        self.assertLess(items[-1].winfo_rootx() + items[-1].winfo_width(), lib_end.winfo_rootx())
+
+        # Ending the sitting hides Library's End button cleanly in lockstep.
+        idle_state = {
+            "session_start_iso": "2026-12-20T08:00:00",
+            "session_end_iso": "2026-12-20T08:30:00",
+            "session_start_date": "2026-12-20",
+        }
+        self.app._refresh_session_end_button(idle_state)
+        lwin.update_idletasks()
+        self.assertEqual(lib_end.winfo_manager(), "")
+        self.assertEqual(study_end.winfo_manager(), "")
+        # Restore active state for clean subsequent runs.
+        self.app._refresh_session_end_button(active_state)
+        lwin.update_idletasks()
+        self.assertTrue(lib_end.winfo_manager())
 
 
 if __name__ == "__main__":

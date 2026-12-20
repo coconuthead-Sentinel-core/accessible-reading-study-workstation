@@ -54,7 +54,7 @@ from lyceum.archive_counts import (ARCHIVE_BUTTON, VIEW_ARCHIVE_BUTTON,
                                    split_do_now)
 from lyceum.plan_tomorrow import advance_schedule_day, empty_day_sentence
 from lyceum.session_front import (NAV_TAB_LABELS, PLANNING_NEXT,
-                                  STUDY_DARK_TABS,
+                                  SESSION_END_BUTTON_ATTRS, STUDY_DARK_TABS,
                                   WINDOW_CTRL_WIDTH, WINDOW_END_LABEL,
                                   WINDOW_MIN_LABEL,
                                   do_now_count_label, ensure_session_started,
@@ -1804,6 +1804,8 @@ class BookReader:
         self._planner_sel: dict = {}         # "YYYY-MM-DD" -> selected note idx
         # Library window state (only one open at a time)
         self._library_win: tk.Toplevel | None = None
+        self._library_session_end_btn: tk.Button | None = None
+        self._library_min_btn: tk.Button | None = None
         self._library_tree: ttk.Treeview | None = None
         self._library_chapter_tree: ttk.Treeview | None = None
         self._library_items: list[tuple[str, str, int, float]] = []
@@ -5282,12 +5284,9 @@ class BookReader:
 
     def _refresh_session_end_button(self, state: dict | None) -> None:
         needs = session_needs_handoff(state)
-        # Q38 (Batch 5, 2026-12-19): show/hide matched ⏹ End right beside
-        # — Minimize on BOTH the Main Dashboard bar and Study Workspace bar.
-        for btn_attr, pady_val in (
-            ("_session_end_button", 3),
-            ("_study_session_end_btn", 0),
-        ):
+        # Q38 / Q51: show/hide matched ⏹ End right beside — Minimize on Main
+        # Dashboard, Study Workspace, and Library Window in lockstep.
+        for btn_attr, pady_val in SESSION_END_BUTTON_ATTRS:
             button = getattr(self, btn_attr, None)
             if button is not None:
                 try:
@@ -17441,6 +17440,8 @@ class BookReader:
                 pass  # DnD unavailable; user still has the + Add files… button
 
         def _on_close():
+            self._library_session_end_btn = None
+            self._library_min_btn = None
             self._library_win = None
             win.destroy()
         win.protocol("WM_DELETE_WINDOW", _on_close)
@@ -17461,7 +17462,8 @@ class BookReader:
         lib_top.pack(side=tk.TOP, fill=tk.X)
         self._library_top_bar = lib_top
 
-        # Right-hand Minimize bookend packed FIRST so _FlowFrame never starves it.
+        # Right-hand [⏹ End] [— Minimize] bookends packed FIRST so _FlowFrame
+        # never starves them (Q51: identical geometry to Main & Study bars).
         lib_ctrl = tk.Frame(lib_top, bg=BG_PANEL)
         lib_ctrl.pack(side=tk.RIGHT, anchor="n", padx=(4, 6), pady=3)
         self._library_min_btn = tk.Button(
@@ -17474,6 +17476,15 @@ class BookReader:
             relief=tk.FLAT, padx=4, pady=5, cursor="hand2", borderwidth=0,
         )
         self._library_min_btn.pack(side=tk.RIGHT)
+        self._library_session_end_btn = tk.Button(
+            lib_ctrl, text=WINDOW_END_LABEL,
+            command=self.open_session_end_wizard,
+            width=WINDOW_CTRL_WIDTH,
+            font=("Segoe UI", 9, "bold"),
+            bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
+            activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+            relief=tk.FLAT, padx=4, pady=5, cursor="hand2", borderwidth=0,
+        )
 
         lib_bar = _FlowFrame(lib_top, bg=BG_PANEL, hpad=2, vpad=3, height=36)
         lib_bar.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
@@ -17517,6 +17528,7 @@ class BookReader:
                                   self._library_ambience_menu, ACCENT_SLATE)
         lib_bar.add(self._ambience_btn)
         self._ambience_sync_button()
+        self._refresh_session_end_button(self._load_handoff_state())
         try:
             lib_bar.finalize()
             lib_bar.after(0, lib_bar.finalize)

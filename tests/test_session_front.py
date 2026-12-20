@@ -3,8 +3,8 @@ import unittest
 
 from lyceum.session_front import (
     LIBRARY_BAR_ORDER, LIBRARY_TOOLS, NAV_DOOR_ORDER, NAV_TAB_LABELS,
-    PLANNING_NEXT, STUDY_BAR_ORDER, STUDY_DARK_TABS, WINDOW_CTRL_WIDTH,
-    WINDOW_END_LABEL, WINDOW_MIN_LABEL, do_now_count_label,
+    PLANNING_NEXT, SESSION_END_BUTTON_ATTRS, STUDY_BAR_ORDER, STUDY_DARK_TABS,
+    WINDOW_CTRL_WIDTH, WINDOW_END_LABEL, WINDOW_MIN_LABEL, do_now_count_label,
     ensure_session_started, front_do_now, is_writable_mic_target,
     leftover_line, loaded_primary_task, matrix_ticker, opening_task,
     treasury_is_peer,
@@ -98,6 +98,14 @@ class SessionFrontTest(unittest.TestCase):
         self.assertEqual(WINDOW_END_LABEL, "⏹ End")
         self.assertEqual(WINDOW_MIN_LABEL, "— Minimize")
         self.assertEqual(WINDOW_CTRL_WIDTH, 9)
+        self.assertEqual(
+            SESSION_END_BUTTON_ATTRS,
+            (
+                ("_session_end_button", 3),
+                ("_study_session_end_btn", 0),
+                ("_library_session_end_btn", 0),
+            ),
+        )
 
     def test_library_bar_order_mirrors_study_tabs_then_colored_tools(self):
         self.assertEqual(len(STUDY_DARK_TABS), 7)

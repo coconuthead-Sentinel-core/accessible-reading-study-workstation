@@ -72,10 +72,17 @@ LIBRARY_BAR_ORDER: tuple[str, ...] = (
     + tuple(label for _, label in LIBRARY_TOOLS)
 )
 
-#: Matched top-right window controls shared by Main Dashboard & Study bars (Q38/Q41).
+#: Matched top-right window controls shared by Main Dashboard, Study, & Library bars (Q38/Q41/Q51).
 WINDOW_END_LABEL = "⏹ End"
 WINDOW_MIN_LABEL = "— Minimize"
 WINDOW_CTRL_WIDTH = 9
+
+#: Shared registry of matched top-right End buttons synced by _refresh_session_end_button (Q51).
+SESSION_END_BUTTON_ATTRS: tuple[tuple[str, int], ...] = (
+    ("_session_end_button", 3),
+    ("_study_session_end_btn", 0),
+    ("_library_session_end_btn", 0),
+)
 
 
 def ensure_session_started(

@@ -381,3 +381,28 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
           self._ftb_last_focus_target = search_entry
           search_entry.focus_set()
   ```
+
+---
+
+## Q51 — Complete 3-Window Symmetry: Matched `[⏹ End]` Beside `[— Minimize]` in Library (2026-12-20)
+- **Area:** `lyceum/session_front.py`, `sentinel_personal_development.py` · **Branch:** `antigravity/qa-batch11-library-end-bookend-2026-12-20` · **Guard:** `tests/test_session_front.py`, `tests/test_qa_batch9_library_bar_2026_12_20.py`
+- **Proof:** Main Dashboard and Study Workspace both displayed matched `[⏹ End]` and `[— Minimize]` right-hand bookends, while Library's unified top bar only carried `[— Minimize]`, breaking visual symmetry and requiring a window switch to end a sitting. Defining `SESSION_END_BUTTON_ATTRS` in `lyceum/session_front.py` and wiring `_library_session_end_btn` inside Library's `lib_ctrl` frame (with identical `WINDOW_END_LABEL`, `WINDOW_CTRL_WIDTH = 9`, `padx=4`, `pady=5`, and clean reset on close) aligns all three primary windows pixel-for-pixel. Driving visibility through `_refresh_session_end_button()` keeps Library's `[⏹ End]` live-synced with Main and Study whenever a sitting starts, edits, or ends. Verified by headless contracts, real-Tk 3-window pixel-parity tests, live High-DPI `PrintWindow` capture, and `scripts/ci_test_gate.py` (`1,425` passing, `0` skipped).
+- **Pseudocode:**
+  ```text
+  SESSION_END_BUTTON_ATTRS = (
+      ("_session_end_button",      3),
+      ("_study_session_end_btn",   0),
+      ("_library_session_end_btn", 0),
+  )
+
+  in open_library():
+      pack _library_min_btn at side=RIGHT inside lib_ctrl
+      create _library_session_end_btn (WINDOW_END_LABEL, width=WINDOW_CTRL_WIDTH,
+                                       command=open_session_end_wizard)
+      call _refresh_session_end_button(_load_handoff_state())
+      on close: clear _library_session_end_btn and _library_min_btn to None
+
+  in _refresh_session_end_button(state):
+      for attr, pady in SESSION_END_BUTTON_ATTRS:
+          show button at side=RIGHT, padx=(0, 3), pady=pady when active; pack_forget when idle
+  ```

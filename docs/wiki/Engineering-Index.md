@@ -40,12 +40,15 @@ airy `Format` pill, Row-2 `Toolbar` & traveling `Focus` cards), **Batch 8**
 (`Q47`–`Q48`: High-DPI `_FlowFrame` child-settle fix, compact undock height,
 and extended DPI-scaled `Focus` card — Owner UAT ✅ 2026-12-20), and
 **Batch 9** (`Q49`: Unified Library Top Bar matching Study Workspace with
-Nano Banana visual blueprint `335a8f1`), and **Batch 10** (`Q50`: Pure
+Nano Banana visual blueprint `335a8f1`), **Batch 10** (`Q50`: Pure
 Traffic-Light book management removing `📂 Open` and `➕ Add files…` with
-Nano Banana schematic `9c19947`), start at the
+Nano Banana schematic `9c19947` — Owner UAT ✅ 2026-12-20), and **Batch 11**
+(`Q51`: Complete 3-window symmetry adding matched `[⏹ End]` beside
+`[— Minimize]` in Library with Nano Banana schematic `d65e6da`), start at the
 [Sentinel Running Fix Log](Sentinel-Fix-Log.md) (governed by
 [.claude/skills/sentinel-fix-log/SKILL.md](../../.claude/skills/sentinel-fix-log/SKILL.md)),
 [Shop Foreman Handoff Log (2026-12-20)](../foreman/FOREMAN_LOG_2026-12-20.md),
+[Batch 11 Work Order & Nano Banana Diagram](../work-orders/QA-BATCH-2026-12-20-batch11-library-end-bookend.md),
 [Batch 10 Work Order & Nano Banana Diagram](../work-orders/QA-BATCH-2026-12-20-batch10-traffic-light-only.md),
 [Batch 9 Blueprint & Nano Banana Diagram](../work-orders/QA-BATCH-2026-12-20-batch9-library-bar.md),
 [Batch 8 Work Order](../work-orders/QA-BATCH-2026-12-20-batch8-dpi-toolbar-focus.md),
