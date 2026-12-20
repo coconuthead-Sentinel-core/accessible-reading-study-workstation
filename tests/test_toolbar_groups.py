@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import unittest
 import tkinter as tk
+from tkinter import font as tkfont
 
 import sentinel_personal_development as app
 from tests.gui_base import GuiTestCase, _shared_root
@@ -262,6 +263,7 @@ class ToolbarGroupSchematicTest(GuiTestCase):
             win.update_idletasks()
             self.assertGreaterEqual(win.winfo_width(), 800)
             self.assertGreaterEqual(win.winfo_height(), 140)
+            self.assertLessEqual(win.winfo_height(), 280)
             self.assertEqual(
                 _rows(bar._ftb_groups),
                 [["Dictate", "Read", "Voice"], ["Text", "Actions", "Toolbar", "Focus"]],
@@ -269,6 +271,125 @@ class ToolbarGroupSchematicTest(GuiTestCase):
             self._check_chrome_and_edges(win, bar)
         finally:
             win.destroy()
+
+    def test_q47_dropdown_pills_never_squash_and_settle_recovers_stale_place(self):
+        """Q47 regression: automatic finalize + child-settle must give every
+        OptionMenu shell full font height and every card its full reqwidth/
+        reqheight — even without a window resize or manual _reflow()."""
+        top = tk.Toplevel(self.root)
+        top.withdraw()
+        try:
+            top.geometry("1097x320+0+0")
+            host = tk.Frame(top, width=1097, height=34, bg=app.BG_PANEL)
+            host.pack(side=tk.TOP, fill=tk.X)
+            host.pack_propagate(False)
+            bar = _ToolbarStub()
+            app.BookReader._build_floating_toolbar_widgets(bar, host)
+            top.deiconify()
+            top.update()
+            top.update_idletasks()
+            top.update()
+
+            picker_ls = tkfont.Font(
+                root=self.root, family="Segoe UI", size=9).metrics("linespace")
+            menus = [w for w in _walk(host) if isinstance(w, tk.OptionMenu)]
+            self.assertEqual(len(menus), 6)
+            for om in menus:
+                shell = om._ftb_shell
+                self.assertGreaterEqual(
+                    shell.winfo_height(), picker_ls + 4,
+                    f"OptionMenu shell squashed: {shell.winfo_height()}px",
+                )
+            for name, grp in bar._ftb_groups:
+                self.assertGreaterEqual(
+                    grp.winfo_width(), grp.winfo_reqwidth(),
+                    f"{name} width clipped: {grp.winfo_width()} < {grp.winfo_reqwidth()}",
+                )
+                self.assertGreaterEqual(
+                    grp.winfo_height(), grp.winfo_reqheight(),
+                    f"{name} height clipped: {grp.winfo_height()} < {grp.winfo_reqheight()}",
+                )
+
+            # Simulate the stale mid-propagation place (Read clamped narrow/short)
+            # and prove _FlowFrame's settle pass restores it without resizing host.
+            read_grp = dict(bar._ftb_groups)["Read"]
+            read_grp.place(x=read_grp.winfo_x(), y=read_grp.winfo_y(),
+                           width=160, height=50)
+            bar._ftb_body._last_sig = None
+            bar._ftb_body._schedule_settle(reset_burst=True)
+            top.update()
+            top.update_idletasks()
+            top.update()
+            self.assertGreaterEqual(read_grp.winfo_width(), read_grp.winfo_reqwidth())
+            self.assertGreaterEqual(read_grp.winfo_height(), read_grp.winfo_reqheight())
+        finally:
+            top.destroy()
+
+    def test_q48_focus_card_and_pills_render_unclipped_at_175_percent_dpi(self):
+        """Q48 + Q47 High-DPI regression: at 175% Windows scaling (tk scaling
+        2.333), the extended Focus card must scale with real font metrics so
+        two full bold lines render with zero vertical clipping, and every
+        dropdown pill must render full-height."""
+        orig_scaling = float(self.root.tk.call("tk", "scaling"))
+        top = None
+        try:
+            self.root.tk.call("tk", "scaling", 2.3333)
+            top = tk.Toplevel(self.root)
+            top.withdraw()
+            top.geometry("1900x360+0+0")
+            host = tk.Frame(top, width=1900, height=34, bg=app.BG_PANEL)
+            host.pack(side=tk.TOP, fill=tk.X)
+            host.pack_propagate(False)
+            bar = _ToolbarStub()
+            owner_task = (
+                "Pull the live install to 4a64d40 and walk the first-screen "
+                "fixes, writing down any line that still fails."
+            )
+            bar._load_handoff_state = lambda: {
+                "session_start_iso": "2026-12-20T00:00:00",
+                "session_start_date": "2026-12-20",
+                "session_primary_task": owner_task,
+            }
+            app.BookReader._build_floating_toolbar_widgets(bar, host)
+            top.deiconify()
+            top.update()
+            top.update_idletasks()
+            top.update()
+
+            # Extended Focus box scales well past legacy hardcoded 308x38
+            self.assertGreaterEqual(bar._ftb_focus_spec.width, 580)
+            self.assertGreaterEqual(bar._ftb_focus_spec.height, 64)
+            lbl = bar._ftb_focus_lbl
+            self.assertGreaterEqual(
+                lbl.winfo_height(), lbl.winfo_reqheight(),
+                f"Focus label vertically clipped at 175% DPI: "
+                f"actual={lbl.winfo_height()} < req={lbl.winfo_reqheight()}",
+            )
+            shown = bar._ftb_focus_var.get()
+            self.assertLessEqual(len(shown.splitlines()), 2)
+            self.assertIn("Pull the live install", shown)
+            self.assertIn("still fails.", shown)
+
+            # All 6 dropdown pills and all 7 cards stay full-size (never squashed).
+            # Measure against each OptionMenu's own winfo_reqheight() because Tk
+            # caches tuple fonts ('Segoe UI', 9) at the shared root's initial
+            # scaling during full-suite runs while fresh tkfont.Font honors the
+            # updated scaling.
+            for om in (w for w in _walk(host) if isinstance(w, tk.OptionMenu)):
+                shell = om._ftb_shell
+                self.assertGreaterEqual(shell.winfo_height(), shell.winfo_reqheight())
+                self.assertGreaterEqual(shell.winfo_height(), om.winfo_reqheight() + 4)
+                self.assertGreaterEqual(om.winfo_height(), om.winfo_reqheight())
+            for name, grp in bar._ftb_groups:
+                self.assertGreaterEqual(grp.winfo_width(), grp.winfo_reqwidth(), name)
+                self.assertGreaterEqual(grp.winfo_height(), grp.winfo_reqheight(), name)
+        finally:
+            if top is not None:
+                try:
+                    top.destroy()
+                except tk.TclError:
+                    pass
+            self.root.tk.call("tk", "scaling", orig_scaling)
 
     def _check_chrome_and_edges(self, host, bar):
         strip = bar._ftb_body.winfo_width()

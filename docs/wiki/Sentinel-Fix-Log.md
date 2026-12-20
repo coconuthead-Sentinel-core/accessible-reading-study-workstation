@@ -285,3 +285,54 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
       _ftb_focus_var.set(format_focus_banner(task, needs))
       _ftb_focus_lbl.configure(fg=FG_TEXT if needs else FG_MUTED)
   ```
+
+---
+
+## Q47 — `_FlowFrame` Child-Settle Race (Squashed Dropdown Pills, `Highlight → H`, & Undock Height Spike) (2026-12-20)
+- **Area:** `lyceum/toolbar_layout.py`, `sentinel_personal_development.py` · **Branch:** `antigravity/qa-batch8-dpi-toolbar-focus-2026-12-20` · **Guard:** `tests/test_toolbar_layout.py`, `tests/test_toolbar_groups.py`
+- **Proof:** On Windows High-DPI launches and docks, `_FlowFrame.finalize()` measured five-layer nested `OptionMenu` pickers before Tk propagated their sizes and `_reflow()` only re-ran when `total_h` changed, freezing `Read` at `270 × 78` (slicing `Highlight` to `H`) and crushing Row-1 dropdown pills to `6 px`; undocking also briefly mapped the floating Toplevel at `200 px` wide and locked it at `757 px` tall. Flushing `update_idletasks()` before measuring in `finalize()`, tracking every child's `(key, width, height, tier)` via `items_signature()`, and scheduling bounded `after_idle` + `<Map>` settle checks snaps every card to its full size even when bar height stays unchanged. Calling `finalize()` synchronously when docked and withdrawing the floating Toplevel until `_ftb_size_to_contents()` completes keeps undocked height compact (`1452 × 233` at 175% DPI) with zero ghost frames. Verified by real-Tk settle/High-DPI gates in `test_toolbar_groups.py`, live High-DPI `PrintWindow` captures (Main, Study, Undocked), and `scripts/ci_test_gate.py` (`1,421` passing, `0` skipped).
+- **Pseudocode:**
+  ```text
+  function items_signature(strip_width, items):
+      return (strip_width, tuple((it.key, it.width, it.height, it.tier) for it in items))
+
+  in _FlowFrame.finalize():
+      update_idletasks()
+      measure items -> configure natural (width, height)
+      if winfo_width() <= 1:
+          notify _on_reflow(total_h) if height changed; schedule idle settle; return
+      _reflow(); schedule idle settle
+
+  in _FlowFrame._reflow():
+      place every item; notify _on_reflow(total_h) if total_h != _last_h
+      sig = items_signature(width, items)
+      if sig != _last_sig:
+          _last_sig = sig
+          after_idle(_run_settle)   # bounded to 6 passes; re-runs _reflow() if any child grew
+
+  in _floating_toolbar_undock():
+      win = Toplevel(root); win.withdraw()
+      build widgets; _ftb_size_to_contents(win); win.deiconify()
+  ```
+
+---
+
+## Q48 — DPI-Scaled Extended `Focus` Card & 2-Line Pixel Fit (2026-12-20)
+- **Area:** `lyceum/toolbar_layout.py`, `sentinel_personal_development.py` · **Branch:** `antigravity/qa-batch8-dpi-toolbar-focus-2026-12-20` · **Guard:** `tests/test_toolbar_layout.py`, `tests/test_toolbar_groups.py`
+- **Proof:** Under real Windows 175% High-DPI (`enable_high_dpi_awareness()`), `Segoe UI 10 bold` needs `31 px` per line (`62 px` for 2 lines), so Batch 7's hardcoded `308 × 38` `pack_propagate(False)` box chopped Line 1 off and sliced Line 2 horizontally in half. Computing the inner box from live font metrics via `focus_box_geometry(linespace, char_width, lines=2, chars_per_line=43)` extends `Focus` cleanly to `602 × 70 px` at 175% DPI (`344 × 42 px` at 100% DPI), matching Row 2's height with zero extra toolbar rows. Fitting every active-sitting update through `fit_focus_lines(text, wraplength, font.measure, max_lines=2)` guarantees crisp 2-line wrapping with clean `…` overflow and makes vertical clipping mathematically impossible at any DPI. Verified by headless unit tests in `test_toolbar_layout.py`, the 175%-DPI real-Tk gate in `test_toolbar_groups.py`, and live High-DPI `PrintWindow` captures across Main, Study, and Undocked.
+- **Pseudocode:**
+  ```text
+  function focus_box_geometry(linespace, char_width, lines=2, chars_per_line=43):
+      box_w = max(300, round(char_width * chars_per_line))
+      box_h = max(12, linespace) * lines + 8
+      return FocusBoxSpec(width=box_w, height=box_h, wraplength=box_w - 12, max_lines=lines)
+
+  function fit_focus_lines(text, max_width, measure_fn, max_lines=2):
+      greedily wrap words while measure_fn(line) <= max_width
+      if words remain on final line: trim trailing words/chars + "…" inside max_width
+      return "\n".join(lines)
+
+  in _build_floating_toolbar_widgets & _refresh_session_end_button:
+      spec = focus_box_geometry(focus_font.metrics("linespace"), focus_font.measure("n"))
+      size focus_box to (spec.width, spec.height); set _ftb_focus_var to fit_focus_lines(...)
+  ```

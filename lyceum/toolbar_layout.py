@@ -14,7 +14,7 @@ visual row shares the row's height so group outlines align cleanly.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Callable, Sequence
 
 
 @dataclass(frozen=True)
@@ -39,10 +39,130 @@ TOOLBAR_GROUPS: tuple[GroupSpec, ...] = (
 GROUP_TIER_BY_NAME: dict[str, int] = {g.name: g.tier for g in TOOLBAR_GROUPS}
 
 
+@dataclass(frozen=True)
+class FocusBoxSpec:
+    """DPI-scaled pixel geometry for the Row-2 Focus card inner box (Q48)."""
+    width: int
+    height: int
+    wraplength: int
+    max_lines: int = 2
+
+
+def focus_box_geometry(
+    linespace: int,
+    char_width: int,
+    lines: int = 2,
+    chars_per_line: int = 43,
+) -> FocusBoxSpec:
+    """Compute DPI-safe Focus box width, height, and wraplength from font metrics.
+
+    Avoids hardcoded unscaled pixel heights (like 38 px) that clip 2-line bold
+    text under Windows High-DPI scaling (125%–200%).
+    """
+    ls = max(12, int(linespace))
+    cw = max(6, int(char_width))
+    n_lines = max(1, int(lines))
+    cpl = max(24, int(chars_per_line))
+    box_w = max(300, int(round(cw * cpl)))
+    box_h = ls * n_lines + 8
+    wrap_w = max(120, box_w - 12)
+    return FocusBoxSpec(
+        width=box_w,
+        height=box_h,
+        wraplength=wrap_w,
+        max_lines=n_lines,
+    )
+
+
+def _trim_line_to_width(
+    text: str,
+    max_width: int,
+    measure_fn: Callable[[str], int],
+) -> str:
+    """Trim ``text`` so ``trimmed + '…'`` fits inside ``max_width`` pixels."""
+    ellipsis = "…"
+    base = text.rstrip(" ,;:-")
+    if base and measure_fn(base + ellipsis) <= max_width:
+        return base + ellipsis
+    # Drop whole trailing words first for clean readability.
+    words = base.split(" ")
+    while len(words) > 1:
+        words.pop()
+        cand = " ".join(words).rstrip(" ,;:-")
+        if cand and measure_fn(cand + ellipsis) <= max_width:
+            return cand + ellipsis
+    # Fall back to character-level trim for a single giant token.
+    lo, hi = 1, len(base)
+    best = ""
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        cand = base[:mid].rstrip(" ,;:-")
+        if cand and measure_fn(cand + ellipsis) <= max_width:
+            best = cand + ellipsis
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return best or ellipsis
+
+
+def fit_focus_lines(
+    text: str,
+    max_width: int,
+    measure_fn: Callable[[str], int],
+    max_lines: int = 2,
+) -> str:
+    """Wrap ``text`` onto at most ``max_lines`` lines using real pixel widths.
+
+    Returns explicit newline-separated lines so Tk's Label height is bounded
+    to ``max_lines`` and can never silently clip a 3rd line at any DPI.
+    """
+    clean = " ".join((text or "").split())
+    if not clean:
+        return ""
+    limit = max(20, int(max_width))
+    cap = max(1, int(max_lines))
+    words = clean.split(" ")
+    lines: list[str] = []
+    idx = 0
+    while idx < len(words) and len(lines) < cap:
+        is_last = len(lines) == cap - 1
+        cur = words[idx]
+        idx += 1
+        while idx < len(words):
+            cand = f"{cur} {words[idx]}"
+            if measure_fn(cand) <= limit:
+                cur = cand
+                idx += 1
+            else:
+                break
+        if is_last and idx < len(words):
+            cur = _trim_line_to_width(cur, limit, measure_fn)
+        elif measure_fn(cur) > limit:
+            cur = _trim_line_to_width(cur, limit, measure_fn)
+        lines.append(cur)
+    return "\n".join(lines)
+
+
+def items_signature(
+    strip_width: int,
+    items: Sequence[FlowItem],
+) -> tuple[int, tuple[tuple[str, int, int, int], ...]]:
+    """Canonical layout signature for ``_FlowFrame`` child-settle detection (Q47).
+
+    Tracks both strip width and every child's measured ``(key, w, h, tier)``
+    so delayed geometry propagation in nested OptionMenu shells always triggers
+    a re-placement even when overall bar height stays unchanged.
+    """
+    return (
+        int(strip_width),
+        tuple((it.key, int(it.width), int(it.height), int(it.tier)) for it in items),
+    )
+
+
 def format_focus_banner(
     task: str | None,
     active: bool,
-    max_chars: int = 96,
+    max_chars: int = 128,
 ) -> str:
     """Format the floating toolbar's Row-2 Focus card text (Q46).
 

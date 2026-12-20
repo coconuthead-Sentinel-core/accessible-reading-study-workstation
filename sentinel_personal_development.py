@@ -476,7 +476,53 @@ class _FlowFrame(tk.Frame):
         self._on_reflow = on_reflow
         self._equalize_row_height = bool(equalize_row_height)
         self._last_h = 0
+        self._last_sig = None
+        self._settle_id = None
+        self._settle_burst = 0
         self.bind("<Configure>", self._reflow)
+        self.bind("<Map>", self._on_map)
+        self.bind("<Destroy>", self._on_destroy)
+
+    def _on_map(self, _event=None):
+        self._schedule_settle(reset_burst=True)
+
+    def _on_destroy(self, event=None):
+        if event is not None and event.widget is not self:
+            return
+        sid = self._settle_id
+        self._settle_id = None
+        if sid is not None:
+            try:
+                self.after_cancel(sid)
+            except tk.TclError:
+                pass
+
+    def _schedule_settle(self, reset_burst: bool = False):
+        if reset_burst:
+            self._settle_burst = 0
+        if self._settle_burst >= 6 or self._settle_id is not None:
+            return
+        try:
+            self._settle_id = self.after_idle(self._run_settle)
+        except tk.TclError:
+            self._settle_id = None
+
+    def _run_settle(self):
+        self._settle_id = None
+        try:
+            if not self.winfo_exists():
+                return
+            self._settle_burst += 1
+            self.update_idletasks()
+            width = self.winfo_width()
+            if width <= 1:
+                return
+            items, _ = self._measure_items()
+            sig = _toolbar_layout.items_signature(width, items)
+            if sig != self._last_sig:
+                self._reflow()
+        except tk.TclError:
+            return
 
     def add(self, widget, tier=0):
         """Register an already-created child (master must be this frame)."""
@@ -509,16 +555,36 @@ class _FlowFrame(tk.Frame):
         """Set a natural size so a content-sized parent (e.g. a floating
         toolbar Toplevel) opens at its compact multi-tier cockpit size
         instead of collapsing to zero or stretching wider than the screen,
-        while a width-constrained parent still wraps on resize."""
+        while a width-constrained parent still wraps on resize.
+
+        Q47 (2026-12-20): flush idle geometry propagation BEFORE measuring so
+        deeply nested OptionMenu pickers report their real width and height on
+        the very first pass instead of locking stale partial card bounds.
+        """
+        try:
+            self.update_idletasks()
+        except tk.TclError:
+            pass
         items, _ = self._measure_items()
         total_w, total_h = _toolbar_layout.natural_tiered_size(
             items, hpad=self._hpad, vpad=self._vpad)
         try:
             self.configure(width=total_w, height=total_h)
-            self._last_h = total_h
+            cur_w = self.winfo_width()
         except tk.TclError:
-            pass
+            return
+        if cur_w <= 1:
+            if total_h != self._last_h:
+                self._last_h = total_h
+                if self._on_reflow is not None:
+                    try:
+                        self._on_reflow(total_h)
+                    except Exception:
+                        pass
+            self._schedule_settle(reset_burst=True)
+            return
         self._reflow()
+        self._schedule_settle(reset_burst=True)
 
     def reflow(self):
         self._reflow()
@@ -551,6 +617,22 @@ class _FlowFrame(tk.Frame):
                     self._on_reflow(total_h)
                 except Exception:
                     pass
+        sig = _toolbar_layout.items_signature(width, items)
+        if sig != self._last_sig:
+            self._last_sig = sig
+            self._schedule_settle(reset_burst=False)
+
+
+def _fit_focus_for_box(task: str, active: bool, fobj=None, spec=None) -> str:
+    """Format and pixel-fit the Row-2 Focus card text to its DPI-scaled box (Q48)."""
+    raw = _toolbar_layout.format_focus_banner(task, active, max_chars=240)
+    if fobj is not None and spec is not None:
+        try:
+            return _toolbar_layout.fit_focus_lines(
+                raw, spec.wraplength, fobj.measure, max_lines=spec.max_lines)
+        except tk.TclError:
+            pass
+    return _toolbar_layout.format_focus_banner(task, active)
 
 
 class _ToolbarArt:
@@ -1856,6 +1938,8 @@ class BookReader:
         self._ftb_read_btn = None
         self._ftb_focus_var = None
         self._ftb_focus_lbl = None
+        self._ftb_focus_font = None
+        self._ftb_focus_spec = None
         self._ftb_speak_proc = None
         # Read-aloud follow-along highlight state.
         self._ftb_read_color_var = None
@@ -2278,13 +2362,25 @@ class BookReader:
         self._ftb_shell = tb_grp
 
         # Group 7: Focus — steady standard 10 pt bold active-sitting anchor right
-        # behind Toolbar (Q46, 2026-12-19). Never scaled by A−/A+ so zooming
-        # Study Notes never balloons toolbar height.
+        # behind Toolbar (Q46, 2026-12-19; Q48 DPI-scaled extension, 2026-12-20).
+        # Never scaled by A−/A+ so zooming Study Notes never balloons toolbar
+        # height, while sizing dynamically from real Tk font metrics so Windows
+        # High-DPI (125%–200%) renders two full, roomy, unclipped lines.
         focus_grp, focus_row = self._ftb_group(body, "Focus")
+        focus_font = tkfont.Font(
+            root=parent._root(), family="Segoe UI", size=10, weight="bold")
+        focus_spec = _toolbar_layout.focus_box_geometry(
+            focus_font.metrics("linespace"),
+            focus_font.measure("n"),
+            lines=2,
+            chars_per_line=43,
+        )
+        self._ftb_focus_font = focus_font
+        self._ftb_focus_spec = focus_spec
         if getattr(self, "_ftb_focus_var", None) is None:
             self._ftb_focus_var = tk.StringVar(
                 master=parent.winfo_toplevel(),
-                value=_toolbar_layout.format_focus_banner("", False),
+                value=_fit_focus_for_box("", False, focus_font, focus_spec),
             )
         _focus_active = False
         _focus_task = ""
@@ -2298,19 +2394,22 @@ class BookReader:
             except Exception:
                 pass
         self._ftb_focus_var.set(
-            _toolbar_layout.format_focus_banner(_focus_task, _focus_active))
-        focus_box = tk.Frame(focus_row, bg=BG_PANEL, width=308, height=38)
+            _fit_focus_for_box(_focus_task, _focus_active, focus_font, focus_spec))
+        focus_box = tk.Frame(
+            focus_row, bg=BG_PANEL,
+            width=focus_spec.width, height=focus_spec.height,
+        )
         focus_box.pack_propagate(False)
-        focus_box.pack(side=tk.LEFT, anchor="center", padx=2, pady=(0, 2))
+        focus_box.pack(side=tk.LEFT, anchor="center", padx=4, pady=(0, 2))
         self._ftb_focus_lbl = tk.Label(
             focus_box,
             textvariable=self._ftb_focus_var,
             bg=BG_PANEL,
             fg=(FG_TEXT if _focus_active else FG_MUTED),
-            font=("Segoe UI", 10, "bold"),
+            font=focus_font,
             justify=tk.LEFT,
             anchor="w",
-            wraplength=302,
+            wraplength=focus_spec.wraplength,
         )
         self._ftb_focus_lbl.pack(fill=tk.BOTH, expand=True)
 
@@ -2327,6 +2426,16 @@ class BookReader:
             body.add(group_widget,
                      tier=_toolbar_layout.GROUP_TIER_BY_NAME[group_name])
         # Lay the strip out now (and it re-flows on every resize).
+        # Q47 (2026-12-20): when docked into an already-mapped host (e.g.
+        # Study or Main re-dock), flush geometry synchronously via finalize()
+        # before the first paint so cards land at full size on Frame 1 without
+        # mid-propagation sliding or ghost frames; keep after(0) as a safety
+        # settle pass for withdrawn hosts.
+        if self._ftb_is_docked:
+            try:
+                body.finalize()
+            except Exception:
+                pass
         try:
             body.after(0, body.finalize)
         except Exception:
@@ -2565,6 +2674,10 @@ class BookReader:
                     pass
 
         win = tk.Toplevel(self.root)
+        # Withdraw while building and measuring so Tk never maps the floating
+        # Toplevel at its default 200x200 width and wraps all 7 groups into a
+        # 750+ px vertical stack before _ftb_size_to_contents() runs.
+        win.withdraw()
         win.title("Toolbar")
         win.configure(bg=BG_PANEL)
         win.protocol("WM_DELETE_WINDOW", self._floating_toolbar_dock)
@@ -2587,6 +2700,10 @@ class BookReader:
         # need -- and a control added later is accommodated without
         # anyone editing a number here.
         self._ftb_size_to_contents(win)
+        try:
+            win.deiconify()
+        except tk.TclError:
+            pass
         # QA-24 (2026-12-03): this was `getattr(state, "floating_toolbar",
         # {})`. _load_handoff_state() returns a DICT, and getattr looks for
         # an attribute, not a key -- so it always fell through to {} and the
@@ -5184,12 +5301,17 @@ class BookReader:
         task = ""
         if isinstance(state, dict):
             task = (state.get("session_primary_task") or "").strip()
-        # Q46 (Batch 7, 2026-12-19): keep the floating toolbar's Row-2 Focus
-        # card synced live whenever a sitting starts, edits, or ends.
+        # Q46 / Q48: keep the floating toolbar's Row-2 Focus card synced live
+        # and pixel-fitted to two clean lines whenever a sitting starts, edits,
+        # or ends.
         fvar = getattr(self, "_ftb_focus_var", None)
         if fvar is not None:
             try:
-                fvar.set(_toolbar_layout.format_focus_banner(task, needs))
+                fvar.set(_fit_focus_for_box(
+                    task, needs,
+                    getattr(self, "_ftb_focus_font", None),
+                    getattr(self, "_ftb_focus_spec", None),
+                ))
             except tk.TclError:
                 pass
         flbl = getattr(self, "_ftb_focus_lbl", None)
