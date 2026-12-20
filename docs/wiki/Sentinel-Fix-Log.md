@@ -406,3 +406,31 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
       for attr, pady in SESSION_END_BUTTON_ATTRS:
           show button at side=RIGHT, padx=(0, 3), pady=pady when active; pack_forget when idle
   ```
+
+---
+
+## Q52 — Prompt Library Pure Traffic Light (Option A: Zero Bottom Clutter) (2026-12-20)
+- **Area:** `lyceum/prompt_archive.py`, `sentinel_personal_development.py` · **Branch:** `antigravity/qa-batch12-prompt-library-traffic-light-2026-12-20` · **Guard:** `tests/test_prompt_archive.py`, `tests/test_qa_batch12_prompt_library_traffic_light_2026_12_20.py`
+- **Proof:** Prompt Library previously duplicated the docked Floating Toolbar Traffic Light with three bottom buttons (`➕ Add`, `+ New`, and `📋 Paste → Response`) while wiring `🟡 Save` backward so it refused brand-new entries and told the user to click `➕ Add`. Adding pure decision functions (`missing_prompt_fields`, `classify_prompt_add`, `classify_prompt_save`) in `lyceum/prompt_archive.py` aligns Prompt Library with Study Notes and Journal: `🟢 Add` auto-saves edits and opens a fresh blank prompt (or safely records a completed new draft / preserves a partial draft without wiping text), `🟡 Save` records both brand-new and edited prompts, and `🔴 Delete` safely archives to Markdown plus the database. Removing all three legacy bottom buttons and the dead paste helper frees vertical height for the 50/50 gridded Prompt and Response boxes (which already carry right-click Paste and `Ctrl+V`), while focusing the Title box on open and re-lift ensures immediate Click #1 routing even when undocked. Verified by headless kernel tests, real-Tk Traffic Light & 28pt scaling tests, live High-DPI `PrintWindow` capture, and `scripts/ci_test_gate.py` (`1,432` passing, `0` skipped).
+- **Pseudocode:**
+  ```text
+  function classify_prompt_add(current_id, title, prompt, response):
+      if current_id is not None: return "save_and_new"
+      if all three fields non-empty: return "record_new"
+      if any field non-empty: return "keep_editing_draft"
+      return "ready_blank"
+
+  function classify_prompt_save(current_id, title, prompt, response):
+      if current_id is not None: return "update_existing"
+      if missing_prompt_fields(title, prompt, response) is empty: return "insert_new"
+      return "missing_fields"
+
+  in open_prompt_library():
+      remove legacy bottom button row (➕ Add, + New, 📋 Paste → Response)
+      keep Title, Prompt, Response with _attach_clipboard_menu + Ctrl+V + _set_mic_target
+      on open AND on re-lift: focus _prompt_lib_title_entry and set _ftb_last_focus_target
+
+  in _prompt_lib_add_from_toolbar()  (🟢 Add): dispatch via classify_prompt_add(...)
+  in _prompt_lib_save_from_toolbar() (🟡 Save): dispatch via classify_prompt_save(...)
+  in _prompt_lib_remove_from_toolbar() (🔴 Delete): archive safely to Prompt Archive + DB
+  ```

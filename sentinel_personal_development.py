@@ -2493,17 +2493,18 @@ class BookReader:
              "Pick one and all three panels change together."),
             (add_btn, "➕ Add",
              "Adds an item to whatever you're working in. In the Prompt "
-             "Library it RECORDS the entry — Title, Prompt, and Response "
-             "must all be filled in first, so every saved prompt is "
-             "complete. In the 📚 Library it opens the add-books picker. "
-             "Also works on the Planner, Matrix, Journal, and more."),
+             "Library it starts a fresh blank prompt (auto-saving edits "
+             "first, or safely recording a completed new draft). In the "
+             "📚 Library it opens the add-books picker. Also works on "
+             "Study Notes, Journal, Planner, Matrix, and more."),
             (save_btn, "💾 Save",
              "The yellow lamp — middle of the traffic light (green Add · "
-             "yellow Save · red Delete). Saves whatever you're editing — the "
-             "selected Prompt Library entry, your Journal entry, Study Notes, "
-             "or the open Add/Edit box in Topics, Glossary, and Commentary — "
-             "and tells you it saved. In the ⏱ Time Check popup it files "
-             "the check-in (note included) under your last-used category."),
+             "yellow Save · red Delete). Saves whatever you're editing — "
+             "including recording a brand-new or edited Prompt Library "
+             "entry, your Journal entry, Study Notes, or the open Add/Edit "
+             "box in Topics, Glossary, and Commentary — and tells you it "
+             "saved. In the ⏱ Time Check popup it files the check-in (note "
+             "included) under your last-used category."),
             (rem_btn, "🗑 Delete",
              "The red lamp. Nothing is destroyed: in the Prompt Library it "
              "ARCHIVES the selected entry (kept in the database, plus a "
@@ -20635,6 +20636,20 @@ class BookReader:
         self.set_status(f"🗒 Saved to Prompt Library: {title}")
         self.open_prompt_library(select_id=new_id)
 
+    def _prompt_lib_focus_entry(self) -> None:
+        """Focus the Prompt Library Title entry and register it as the toolbar's
+        last focus target so Click #1 on the Traffic Light routes here even
+        when the toolbar is floating (Batch 12 · Q52)."""
+        target = getattr(self, "_prompt_lib_title_entry", None) or self._prompt_lib_prompt_txt
+        if target is None:
+            return
+        try:
+            if target.winfo_exists():
+                target.focus_set()
+                self._ftb_last_focus_target = target
+        except tk.TclError:
+            pass
+
     def open_prompt_library(self, select_id: int | None = None) -> None:
         """Open (or focus) the Prompt Library window."""
         if self._prompt_lib_win is not None:
@@ -20643,6 +20658,7 @@ class BookReader:
                     self._prompt_lib_win.lift()
                     self._prompt_lib_win.focus_force()
                     self._prompt_lib_refresh(select_id=select_id)
+                    self._prompt_lib_focus_entry()
                     return
             except tk.TclError:
                 pass
@@ -20704,26 +20720,10 @@ class BookReader:
         lb.bind("<Button-3>", _pl_list_rclick)
         panes.add(left, minsize=240, stretch="always")
 
-        # Right: detail (title + prompt + response + buttons)
+        # Right: detail (title + prompt + response — pure Traffic Light on the
+        # docked toolbar: 🟢 Add / 🟡 Save / 🔴 Delete; right-click Paste &
+        # Ctrl+V live on every box; legacy bottom buttons retired in Q52).
         right = tk.Frame(panes, bg=BG_DARK)
-        # Button row packs FIRST, side=BOTTOM — the packer allocates
-        # space in packing order, so the actions can never be clipped
-        # off the bottom no matter how tall A+ grows the text (owner QA
-        # bug 8, 2026-07-21: at 26pt+ the Response box and buttons fell
-        # below the window edge). Same law as _prompt_for_text's
-        # OK/Cancel row.
-        br = tk.Frame(right, bg=BG_DARK)
-        br.pack(side=tk.BOTTOM, fill=tk.X, padx=10, pady=(4, 10))
-
-        def _mk(text, cmd, color):
-            tk.Button(br, text=text, command=cmd, bg=color, fg=_ink(color),
-                      font=("Segoe UI", 10, "bold"), relief=tk.FLAT,
-                      padx=12, pady=6, cursor="hand2", borderwidth=0
-                      ).pack(side=tk.LEFT, padx=(0, 6))
-
-        _mk("➕ Add",            self._prompt_lib_record_entry,  ACCENT_GREEN)
-        _mk("+ New",             self._prompt_lib_new,           ACCENT_CYAN)
-        _mk("📋 Paste → Response", self._prompt_lib_paste_response, ACCENT_AMBER)
 
         tk.Label(right, text="Title", bg=BG_DARK, fg=FG_MUTED,
                  font=("Segoe UI", 9, "bold")
@@ -20780,7 +20780,7 @@ class BookReader:
                  font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
         # (🔊 Listen removed — read-aloud feature was taken out.)
         rt_frame = tk.Frame(boxes, bg=BG_DARK)
-        rt_frame.grid(row=3, column=0, sticky="nsew", padx=10, pady=(0, 6))
+        rt_frame.grid(row=3, column=0, sticky="nsew", padx=10, pady=(0, 10))
         rt = tk.Text(rt_frame, height=4, bg=BG_INPUT, fg=FG_TEXT,
                      insertbackground=FG_TEXT, font=("Segoe UI", 10),
                      relief=tk.FLAT, bd=0, wrap=tk.WORD)
@@ -20826,6 +20826,7 @@ class BookReader:
         # And open at the owner's chosen text size, not the built-in one
         # (owner QA find 2026-07-21: A−/A+ enrollment).
         self._apply_study_legibility()
+        self._prompt_lib_focus_entry()
 
     def _prompt_lib_refresh(self, select_id: int | None = None) -> None:
         lb = self._prompt_lib_listbox
@@ -20913,10 +20914,20 @@ class BookReader:
             self.set_status("🗒 Prompt Library entry saved.")
             self._prompt_lib_refresh(select_id=self._prompt_lib_current_id)
 
+    def _prompt_lib_read_fields(self) -> tuple[str, str, str]:
+        """Return trimmed (title, prompt, response) from the Prompt Library form."""
+        title = ((self._prompt_lib_title_var.get() or "").strip()
+                 if self._prompt_lib_title_var is not None else "")
+        prompt = (self._prompt_lib_prompt_txt.get("1.0", tk.END).strip()
+                  if self._prompt_lib_prompt_txt is not None else "")
+        response = (self._prompt_lib_response_txt.get("1.0", tk.END).strip()
+                    if self._prompt_lib_response_txt is not None else "")
+        return title, prompt, response
+
     def _prompt_lib_new(self) -> None:
-        """+ New: clear the form so a fresh entry can be typed. NOTHING is
-        stored until ➕ Add records it — so the list never fills up with
-        empty 'New entry' rows again."""
+        """Traffic Light 🟢 Add (and list right-click New): save edits to the
+        previous entry and clear the form for a fresh prompt. Nothing is
+        inserted until 🟡 Save records it, so empty rows never pile up."""
         self._prompt_lib_save_current(silent=True)   # keep edits to the old one
         self._prompt_lib_current_id = None
         try:
@@ -20925,33 +20936,28 @@ class BookReader:
         except tk.TclError:
             pass
         self._prompt_lib_clear_detail()
-        if self._prompt_lib_prompt_txt is not None:
-            self._prompt_lib_prompt_txt.focus_set()
-        self.set_status("🗒 Fill in Title, Prompt, and Response — then "
-                        "press ➕ Add to record it.")
+        self._prompt_lib_focus_entry()
+        self.set_status("🗒 Ready for a new prompt — fill in Title, Prompt, "
+                        "and Response, then press 🟡 Save.")
 
     def _prompt_lib_record_entry(self) -> None:
-        """➕ Add (toolbar and window button): record Title + Prompt +
-        Response as a new library entry — and REFUSE until all three
-        boxes are filled, so every recorded prompt is complete. This is
-        how every prompt and every response gets captured."""
+        """Record Title + Prompt + Response as a new Prompt Library entry —
+        refusing until all three boxes are filled so every saved prompt is
+        complete (Batch 12 · Q52: driven by Traffic Light 🟡 Save, or 🟢 Add
+        when a brand-new draft is already complete)."""
+        from lyceum import prompt_archive
         win = self._prompt_lib_win
-        title = (self._prompt_lib_title_var.get() or "").strip() \
-            if self._prompt_lib_title_var is not None else ""
-        prompt = (self._prompt_lib_prompt_txt.get("1.0", tk.END).strip()
-                  if self._prompt_lib_prompt_txt is not None else "")
-        response = (self._prompt_lib_response_txt.get("1.0", tk.END).strip()
-                    if self._prompt_lib_response_txt is not None else "")
-        checks = (("Title", title),
-                  ("Prompt  (your message)", prompt),
-                  ("Response  (the reply)", response))
-        if not all(v for _n, v in checks):
-            lines = "\n".join(f"   {'✓' if v else '✗  MISSING'}   {n}"
-                              for n, v in checks)
+        title, prompt, response = self._prompt_lib_read_fields()
+        values = {"title": title, "prompt": prompt, "response": response}
+        missing = prompt_archive.missing_prompt_fields(title, prompt, response)
+        if missing:
+            lines = "\n".join(
+                f"   {'✓' if values[k] else '✗  MISSING'}   {label}"
+                for k, label in prompt_archive.PROMPT_FIELDS)
             messagebox.showinfo(
-                "Not recorded yet",
-                "All three boxes must be filled out before ➕ Add will "
-                f"record the entry:\n\n{lines}",
+                "Not saved yet",
+                "All three boxes must be filled out before saving a new "
+                f"entry:\n\n{lines}",
                 parent=win if win is not None else self.root)
             return
         # Same content as the selected entry? Already recorded — don't
@@ -20964,7 +20970,7 @@ class BookReader:
                          (rows[0][1] or "").strip(),
                          (rows[0][2] or "").strip()) == (title, prompt,
                                                          response):
-                self.set_status("🗒 This entry is already recorded.")
+                self.set_status("🗒 This entry is already saved.")
                 return
         now = datetime.now().isoformat(timespec="seconds")
         new_id = self._db_exec(
@@ -20974,7 +20980,7 @@ class BookReader:
             (title, prompt, response, "", now, now))
         self._prompt_lib_current_id = new_id
         self._prompt_lib_refresh(select_id=new_id)
-        self.set_status(f"🗒 Recorded: {title}")
+        self.set_status(f"🗒 Saved to Prompt Library: {title}")
 
     def _prompt_lib_archive_current(self) -> None:
         """Red lamp in the Prompt Library: ARCHIVE the selected entry —
@@ -21034,11 +21040,44 @@ class BookReader:
                                        "prompt_library")
 
     def _prompt_lib_add_from_toolbar(self) -> bool:
+        """Traffic Light 🟢 Add in Prompt Library (Batch 12 · Q52 Option A):
+        matches Study Notes & Journal — auto-saves edits and opens a fresh
+        blank prompt, safely records a completed new draft without wiping
+        text, and preserves a partial draft with clear guidance."""
         if not self._prompt_lib_toolbar_should_act():
             return False
-        # Validated record: Title + Prompt + Response must ALL be filled;
-        # _prompt_lib_record_entry shows exactly what's missing otherwise.
-        self._prompt_lib_record_entry()
+        from lyceum import prompt_archive
+        title, prompt, response = self._prompt_lib_read_fields()
+        action = prompt_archive.classify_prompt_add(
+            self._prompt_lib_current_id, title, prompt, response)
+        if action == "save_and_new":
+            self._prompt_lib_new()
+        elif action == "record_new":
+            self._prompt_lib_record_entry()
+        elif action == "keep_editing_draft":
+            missing = prompt_archive.missing_prompt_fields(
+                title, prompt, response)
+            # Focus the first blank field so the user can fill it immediately.
+            first_target = (
+                self._prompt_lib_title_entry if not title else
+                self._prompt_lib_prompt_txt if not prompt else
+                self._prompt_lib_response_txt
+            )
+            if first_target is not None:
+                try:
+                    first_target.focus_set()
+                    self._ftb_last_focus_target = first_target
+                except tk.TclError:
+                    pass
+            self.set_status(
+                "🗒 Draft kept — fill in "
+                + ", ".join(m.split("  ")[0] for m in missing)
+                + ", then press 🟡 Save.")
+        else:  # "ready_blank"
+            self._prompt_lib_focus_entry()
+            self.set_status(
+                "🗒 Ready for a new prompt — fill in Title, Prompt, "
+                "and Response, then press 🟡 Save.")
         return True
 
     def _prompt_lib_remove_from_toolbar(self) -> bool:
@@ -21051,30 +21090,20 @@ class BookReader:
         return True
 
     def _prompt_lib_save_from_toolbar(self) -> bool:
-        """Toolbar 💾 in the Prompt Library (owner QA find 2026-07-20:
-        Save was missing from the dispatch chain, so edits never
-        committed). Saves the selected entry with visible confirmation."""
+        """Traffic Light 🟡 Save in Prompt Library (Batch 12 · Q52 Option A):
+        saves BOTH edits to an existing prompt AND brand-new prompts, showing
+        the missing-boxes checklist if a new prompt isn't complete yet."""
         if not self._prompt_lib_toolbar_should_act():
             return False
-        if self._prompt_lib_current_id is None:
-            self.set_status("🗒 No entry selected — fill the boxes and "
-                            "press ➕ Add to record a new one.")
-            return True
-        self._prompt_lib_save_current()
+        from lyceum import prompt_archive
+        title, prompt, response = self._prompt_lib_read_fields()
+        action = prompt_archive.classify_prompt_save(
+            self._prompt_lib_current_id, title, prompt, response)
+        if action == "update_existing":
+            self._prompt_lib_save_current()
+        else:  # "insert_new" or "missing_fields"
+            self._prompt_lib_record_entry()
         return True
-
-    def _prompt_lib_paste_response(self) -> None:
-        """Append the clipboard to the Response box — quick way to drop a
-        copied reply in."""
-        if self._prompt_lib_response_txt is None:
-            return
-        try:
-            clip = self.root.clipboard_get()
-        except tk.TclError:
-            clip = ""
-        if clip:
-            self._prompt_lib_response_txt.insert(tk.END, clip)
-            self._prompt_lib_response_txt.focus_set()
 
     def _prompt_lib_read(self, which: str) -> None:
         """Read the Prompt or Response box aloud, with the yellow

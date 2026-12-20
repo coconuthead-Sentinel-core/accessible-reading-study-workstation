@@ -81,3 +81,72 @@ def entry_to_markdown(entry: dict) -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+# ---- Pure Traffic-Light Decision Kernel (Batch 12 · Q52 · Option A) ----
+
+PROMPT_FIELDS: tuple[tuple[str, str], ...] = (
+    ("title", "Title"),
+    ("prompt", "Prompt  (your message)"),
+    ("response", "Response  (the reply)"),
+)
+
+
+def missing_prompt_fields(title: str, prompt: str, response: str) -> list[str]:
+    """Return human-readable labels for any blank required Prompt Library box."""
+    values = {
+        "title": (title or "").strip(),
+        "prompt": (prompt or "").strip(),
+        "response": (response or "").strip(),
+    }
+    return [label for key, label in PROMPT_FIELDS if not values[key]]
+
+
+def classify_prompt_add(
+    current_id: int | None,
+    title: str,
+    prompt: str,
+    response: str,
+) -> str:
+    """Decide what Traffic Light green Add does in Prompt Library (Q52).
+
+    Returns one of:
+      - ``"save_and_new"``: viewing an existing entry -> auto-save any edits,
+        then open a fresh blank form (matching Study Notes & Journal).
+      - ``"record_new"``: on a brand-new unsaved draft with all 3 boxes filled
+        -> record safely into the database so typed work is never wiped.
+      - ``"keep_editing_draft"``: on a brand-new unsaved draft with partial
+        text -> preserve the draft intact and guide the user to finish + Save.
+      - ``"ready_blank"``: already on an empty blank form -> focus Title and
+        show calm ready guidance.
+    """
+    if current_id is not None:
+        return "save_and_new"
+    t = (title or "").strip()
+    p = (prompt or "").strip()
+    r = (response or "").strip()
+    if t and p and r:
+        return "record_new"
+    if t or p or r:
+        return "keep_editing_draft"
+    return "ready_blank"
+
+
+def classify_prompt_save(
+    current_id: int | None,
+    title: str,
+    prompt: str,
+    response: str,
+) -> str:
+    """Decide what Traffic Light yellow Save does in Prompt Library (Q52).
+
+    Returns one of:
+      - ``"update_existing"``: existing entry selected -> UPDATE in DB.
+      - ``"insert_new"``: brand-new draft with all 3 boxes filled -> INSERT.
+      - ``"missing_fields"``: brand-new draft missing >=1 box -> show checklist.
+    """
+    if current_id is not None:
+        return "update_existing"
+    if not missing_prompt_fields(title, prompt, response):
+        return "insert_new"
+    return "missing_fields"

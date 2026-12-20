@@ -138,5 +138,75 @@ class TestArchivedAtMigration(unittest.TestCase):
             self.assertEqual(total, 1)    # …but the row is still there
 
 
+class TestPromptTrafficLightKernel(unittest.TestCase):
+    """Pure decision-table tests for Batch 12 (Q52 Option A)."""
+
+    def test_missing_prompt_fields_reports_exact_blanks(self):
+        self.assertEqual(
+            prompt_archive.missing_prompt_fields("", "   ", ""),
+            ["Title", "Prompt  (your message)", "Response  (the reply)"],
+        )
+        self.assertEqual(
+            prompt_archive.missing_prompt_fields("T", "P", "   "),
+            ["Response  (the reply)"],
+        )
+        self.assertEqual(
+            prompt_archive.missing_prompt_fields("T", "P", "R"),
+            [],
+        )
+
+    def test_classify_prompt_add_all_states(self):
+        # Viewing an existing entry -> save edits and open a fresh blank form.
+        self.assertEqual(
+            prompt_archive.classify_prompt_add(5, "Old", "P", "R"),
+            "save_and_new",
+        )
+        # Existing entry even if user cleared a box still starts fresh cleanly.
+        self.assertEqual(
+            prompt_archive.classify_prompt_add(5, "", "", ""),
+            "save_and_new",
+        )
+        # New completed draft -> record safely instead of wiping typed text.
+        self.assertEqual(
+            prompt_archive.classify_prompt_add(None, "T", "P", "R"),
+            "record_new",
+        )
+        # Partial new draft -> preserve text and nudge user to finish + Save.
+        self.assertEqual(
+            prompt_archive.classify_prompt_add(None, "T", "", ""),
+            "keep_editing_draft",
+        )
+        self.assertEqual(
+            prompt_archive.classify_prompt_add(None, "", "P", "R"),
+            "keep_editing_draft",
+        )
+        # Blank new form -> ready.
+        self.assertEqual(
+            prompt_archive.classify_prompt_add(None, "", "  ", "\n"),
+            "ready_blank",
+        )
+
+    def test_classify_prompt_save_all_states(self):
+        # Existing entry selected -> update existing row.
+        self.assertEqual(
+            prompt_archive.classify_prompt_save(7, "T", "P", "R"),
+            "update_existing",
+        )
+        # Brand-new complete draft -> insert new row.
+        self.assertEqual(
+            prompt_archive.classify_prompt_save(None, "T", "P", "R"),
+            "insert_new",
+        )
+        # Brand-new incomplete draft -> show missing-fields checklist.
+        self.assertEqual(
+            prompt_archive.classify_prompt_save(None, "T", "P", ""),
+            "missing_fields",
+        )
+        self.assertEqual(
+            prompt_archive.classify_prompt_save(None, "", "", ""),
+            "missing_fields",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
