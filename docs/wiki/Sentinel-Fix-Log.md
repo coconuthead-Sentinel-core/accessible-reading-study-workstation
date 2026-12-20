@@ -359,3 +359,25 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
       update button label for active/idle bed
       if isinstance(btn.master, _FlowFrame): btn.master.reflow()
   ```
+
+---
+
+## Q50 — Pure Traffic-Light Book Management (Retire `📂 Open` & `➕ Add files…`) (2026-12-20)
+- **Area:** `lyceum/session_front.py`, `sentinel_personal_development.py` · **Branch:** `antigravity/qa-batch10-traffic-light-only-2026-12-20` · **Guard:** `tests/test_session_front.py`, `tests/test_qa_batch5_2026_12_19.py`, `tests/test_qa_batch9_library_bar_2026_12_20.py`
+- **Proof:** Having `📂 Open` on the Study bar and `➕ Add files…` on the Library bar duplicated the floating toolbar's universal green **🟢 Add** lamp (which already runs `_library_add_files()` inside Library alongside Explorer drag-and-drop), cluttering both top bars with extra buttons. Removing `📂 Open` from `STUDY_BAR_ORDER` / `open_study_workspace()` and `➕ Add files…` from `LIBRARY_TOOLS` / `open_library()` makes the floating toolbar traffic light (**🟢 Add** · **🟡 Save** · **🔴 Delete**) the single consistent go-to control across every room while leaving 10 crisp buttons on Study and 9 on Library. Focusing Library's search input (and updating `_ftb_last_focus_target`) on both initial open and re-lift ensures clicking **🟢 Add** or **🔴 Delete** targets Library immediately even when the toolbar is docked on Study or Main. Verified by headless contracts, real-Tk first-click traffic-light routing tests, live High-DPI `PrintWindow` captures, and `scripts/ci_test_gate.py` (`1,424` passing, `0` skipped).
+- **Pseudocode:**
+  ```text
+  STUDY_BAR_ORDER   = 7 dark STUDY_DARK_TABS + ("📚 Library", "🧠 Review", "🗒 Prompts")
+  LIBRARY_TOOLS     = (("harvest", "🧠 Harvest terms"), ("ambience", "🌧 Ambience"))
+  LIBRARY_BAR_ORDER = 7 dark STUDY_DARK_TABS + LIBRARY_TOOLS labels
+
+  in open_study_workspace():
+      omit "📂 Open" button from tabbar (keep open_file() helper intact)
+
+  in open_library():
+      omit "➕ Add files…" button from lib_bar (keep _library_add_files() wired to toolbar 🟢 Add)
+      save self._library_search_entry = search_entry
+      on open AND on re-lift of existing Library window:
+          self._ftb_last_focus_target = search_entry
+          search_entry.focus_set()
+  ```

@@ -90,9 +90,10 @@ class SessionFrontTest(unittest.TestCase):
         )
         self.assertEqual(STUDY_BAR_ORDER[0], "🤖 AI Chat")
         self.assertEqual(STUDY_BAR_ORDER[1], "📝 Study Notes")
+        self.assertNotIn("📂 Open", STUDY_BAR_ORDER)
         self.assertEqual(
-            STUDY_BAR_ORDER[-4:],
-            ("📂 Open", "📚 Library", "🧠 Review", "🗒 Prompts"),
+            STUDY_BAR_ORDER[-3:],
+            ("📚 Library", "🧠 Review", "🗒 Prompts"),
         )
         self.assertEqual(WINDOW_END_LABEL, "⏹ End")
         self.assertEqual(WINDOW_MIN_LABEL, "— Minimize")
@@ -109,15 +110,15 @@ class SessionFrontTest(unittest.TestCase):
         self.assertEqual(
             LIBRARY_TOOLS,
             (
-                ("add_files", "➕ Add files…"),
                 ("harvest", "🧠 Harvest terms"),
                 ("ambience", "🌧 Ambience"),
             ),
         )
+        self.assertNotIn("➕ Add files…", LIBRARY_BAR_ORDER)
         self.assertEqual(LIBRARY_BAR_ORDER[:7], STUDY_BAR_ORDER[:7])
         self.assertEqual(
             LIBRARY_BAR_ORDER[7:],
-            ("➕ Add files…", "🧠 Harvest terms", "🌧 Ambience"),
+            ("🧠 Harvest terms", "🌧 Ambience"),
         )
 
     def test_ensure_session_started_auto_opens_on_task_or_notes(self):

@@ -49,24 +49,24 @@ STUDY_DARK_TABS: tuple[tuple[str, str], ...] = (
     ("grid",        "🗂 Card Grid"),
 )
 
-#: Owner-approved Study Workspace left-to-right bar order (Batch 6, Choice A):
-#: 7 dark Study tabs (unchanged) -> 4 colored pop-out tools (Open, Library, Review, Prompts).
+#: Owner-approved Study Workspace left-to-right bar order (Batch 10, Q50):
+#: 7 dark Study tabs -> 3 colored pop-out tools (Library, Review, Prompts).
+#: 📂 Open retired so floating toolbar 🟢 Add is the single go-to add entry.
 STUDY_BAR_ORDER: tuple[str, ...] = tuple(label for _, label in STUDY_DARK_TABS) + (
-    "📂 Open",
     "📚 Library",
     "🧠 Review",
     "🗒 Prompts",
 )
 
-#: Colored Library action buttons placed right behind Study tabs on Library's top bar (Q49).
+#: Colored Library action buttons placed right behind Study tabs on Library's top bar (Q50).
+#: ➕ Add files… retired so floating toolbar 🟢 Add (+ drag-and-drop) is the single go-to.
 LIBRARY_TOOLS: tuple[tuple[str, str], ...] = (
-    ("add_files", "➕ Add files…"),
     ("harvest",   "🧠 Harvest terms"),
     ("ambience",  "🌧 Ambience"),
 )
 
-#: Canonical Library unified top-bar order (Batch 9, Q49):
-#: 7 dark Study tabs (matching Study 1-for-1) -> 3 colored Library tools.
+#: Canonical Library unified top-bar order (Batch 10, Q50):
+#: 7 dark Study tabs (matching Study 1-for-1) -> 2 colored Library tools.
 LIBRARY_BAR_ORDER: tuple[str, ...] = (
     tuple(label for _, label in STUDY_DARK_TABS)
     + tuple(label for _, label in LIBRARY_TOOLS)

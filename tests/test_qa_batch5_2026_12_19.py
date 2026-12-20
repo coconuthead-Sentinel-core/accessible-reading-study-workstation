@@ -211,8 +211,8 @@ class RealTkBatch5BarSymmetryTest(unittest.TestCase):
         self.assertEqual(study_min.winfo_width(), main_min.winfo_width())
         self.assertEqual(study_min.winfo_height(), main_min.winfo_height())
 
-        # Study bar order (Choice A, Q41): 7 untouched dark Study tabs ->
-        # Open -> Library -> Review -> Prompts.
+        # Study bar order (Q50): 7 untouched dark Study tabs ->
+        # Library -> Review -> Prompts (📂 Open retired to toolbar 🟢 Add).
         flow = self.app._study_tab_buttons["ai_chat"].master
         # Simulate live 2-digit due count badge on owner's 1087 px maximized screen.
         self.app._srs_review_btn.configure(text="🧠 Review (12)")
@@ -232,9 +232,10 @@ class RealTkBatch5BarSymmetryTest(unittest.TestCase):
             for lbl in actual_labels
         ]
         self.assertEqual(tuple(norm_labels), STUDY_BAR_ORDER)
+        self.assertNotIn("📂 Open", norm_labels)
         self.assertEqual(self.app._study_active_tab, "study_notes")
 
-        # Q41 single-row proof: ALL 11 Study buttons (including Prompts) share
+        # Single-row proof: ALL 10 Study buttons (including Prompts) share
         # Row 0 on a 1087 px screen even with "🧠 Review (12)" active — zero orphan Row 2!
         flow_h = flow.winfo_height()
         first_y = flow._flow_items[0].winfo_y()

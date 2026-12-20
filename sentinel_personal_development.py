@@ -17383,6 +17383,10 @@ class BookReader:
                 if self._library_win.winfo_exists():
                     self._library_win.lift()
                     self._library_win.focus_force()
+                    entry = getattr(self, "_library_search_entry", None)
+                    if entry is not None and entry.winfo_exists():
+                        self._ftb_last_focus_target = entry
+                        entry.focus_set()
                     return
             except Exception:
                 pass
@@ -17485,7 +17489,11 @@ class BookReader:
                 relief=tk.FLAT, padx=4, pady=5, cursor="hand2", borderwidth=0,
             ))
 
-        # Group 2: 3 colored Library tools right behind Card Grid at matched height.
+        # Group 2: 2 colored Library tools right behind Card Grid at matched height.
+        # Q50 (Batch 10, 2026-12-20): ➕ Add files… retired from Library's bar so
+        # the floating toolbar's traffic light (🟢 Add · 🟡 Save · 🔴 Delete) is
+        # the single consistent go-to place to add or delete books (drag-and-drop
+        # remains active as well).
         def lbtn(parent, text, cmd, color):
             return tk.Button(
                 parent, text=text, command=cmd,
@@ -17495,8 +17503,6 @@ class BookReader:
                 relief=tk.FLAT, padx=6, pady=5, cursor="hand2", borderwidth=0,
             )
 
-        lib_bar.add(lbtn(lib_bar, "➕ Add files…", self._library_add_files,
-                         ACCENT_GREEN))
         # 🧠 Knowledge Harvester (approved from the 2026-07-11 mockup):
         # mine the selected book for term/definition pairs -> preview
         # with checkboxes -> Glossary -> the FSRS review deck picks them
@@ -17545,6 +17551,7 @@ class BookReader:
             font=("Segoe UI", 11), relief=tk.FLAT, bd=0,
         )
         search_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=5)
+        self._library_search_entry = search_entry
         self._library_search_var.trace_add(
             "write", lambda *_: self._refresh_library_list()
         )
@@ -17778,6 +17785,7 @@ class BookReader:
             except Exception:
                 pass
         win.after(150, _init_sashes)
+        self._ftb_last_focus_target = search_entry
         search_entry.focus_set()
 
     # ---- Ask Library (cross-excerpt AI search via the platform) --------
@@ -22348,15 +22356,10 @@ class BookReader:
             except Exception as e:
                 print(f"[study] build tab {key}: {e}", file=sys.stderr)
 
-        # Q41 (Batch 6, Choice A, 2026-12-19): 4 colored pop-out tools follow
-        # the 7 dark Study tabs in owner-approved order (Open -> Library ->
-        # Review -> Prompts), all matching 30 px height and tidy padx=3 so all
-        # 11 Study buttons + [⏹ End] [— Minimize] fit cleanly on 1 single row.
-        # QA-22: ACCENT_FILE avoids colliding with the active cyan tab color.
-        tabbar.add(tk.Button(tabbar, text="📂 Open", command=self.open_file,
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_FILE, fg=_ink(ACCENT_FILE),
-                  activebackground=ACCENT_FILE, relief=tk.FLAT, padx=3, pady=5,
-                  cursor="hand2", borderwidth=0))
+        # Q50 (Batch 10, 2026-12-20): 📂 Open retired from Study's bar so the
+        # floating toolbar traffic light (🟢 Add · 🟡 Save · 🔴 Delete) is the
+        # single consistent go-to control across Study and Library (leaving
+        # Library -> Review -> Prompts as the 3 colored pop-out tools).
         tabbar.add(tk.Button(tabbar, text="📚 Library", command=self.open_library,
                   font=("Segoe UI", 9, "bold"), bg=ACCENT_PURPLE, fg=_ink(ACCENT_PURPLE),
                   activebackground=ACCENT_PURPLE, relief=tk.FLAT, padx=3, pady=5,

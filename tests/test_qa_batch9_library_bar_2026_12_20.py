@@ -44,9 +44,11 @@ class Batch9LibraryBarKernelTest(unittest.TestCase):
         self.assertEqual(LIBRARY_BAR_ORDER[:7], STUDY_BAR_ORDER[:7])
         self.assertEqual(LIBRARY_BAR_ORDER[0], "🤖 AI Chat")
         self.assertEqual(LIBRARY_BAR_ORDER[6], "🗂 Card Grid")
+        self.assertNotIn("📂 Open", STUDY_BAR_ORDER)
+        self.assertNotIn("➕ Add files…", LIBRARY_BAR_ORDER)
         self.assertEqual(
             LIBRARY_BAR_ORDER[7:],
-            ("➕ Add files…", "🧠 Harvest terms", "🌧 Ambience"),
+            ("🧠 Harvest terms", "🌧 Ambience"),
         )
 
 
@@ -126,10 +128,38 @@ class RealTkBatch9LibraryBarTest(unittest.TestCase):
             "Book/Reader list_frame should sit at the bottom with no legacy bottom bar",
         )
 
-        # 2. Exact 10-button left-to-right order matching LIBRARY_BAR_ORDER.
+        # 2. Exact 9-button left-to-right order matching LIBRARY_BAR_ORDER (Q50:
+        #    ➕ Add files… retired — floating toolbar 🟢 Add is the single entry).
         items = list(flow._flow_items)
         labels = tuple(str(b.cget("text")) for b in items)
         self.assertEqual(labels, LIBRARY_BAR_ORDER)
+        self.assertNotIn("➕ Add files…", labels)
+
+        # 2b. Q50 first-click Traffic Light proof: even while the floating toolbar
+        #     is docked on Main (not Library), opening Library immediately routes
+        #     🟢 Add -> _library_add_files() and 🔴 Delete -> _library_remove_selected().
+        calls = []
+        orig_add = self.app._library_add_files
+        orig_rem = self.app._library_remove_selected
+        self.app._library_add_files = lambda: calls.append("add")
+        self.app._library_remove_selected = lambda: calls.append("delete")
+        try:
+            self.app._ftb_action_add()
+            self.app._ftb_action_remove()
+        finally:
+            self.app._library_add_files = orig_add
+            self.app._library_remove_selected = orig_rem
+        self.assertEqual(calls, ["add", "delete"])
+
+        # 2c. Study Workspace top bar has no 📂 Open button (10 clean buttons).
+        study_flow = self.app._study_tab_buttons["ai_chat"].master
+        study_labels = [
+            "🧠 Review" if str(b.cget("text")).lstrip("▸ ").startswith("🧠 Review")
+            else str(b.cget("text")).lstrip("▸ ").strip()
+            for b in study_flow._flow_items
+        ]
+        self.assertNotIn("📂 Open", study_labels)
+        self.assertEqual(tuple(study_labels), STUDY_BAR_ORDER)
 
         # 3. Single crisp row at 1087 px, uniform button heights, and matched
         #    right-hand [— Minimize] bookend on the same row.
