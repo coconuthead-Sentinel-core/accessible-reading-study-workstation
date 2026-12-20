@@ -54,6 +54,7 @@ from lyceum.archive_counts import (ARCHIVE_BUTTON, VIEW_ARCHIVE_BUTTON,
                                    split_do_now)
 from lyceum.plan_tomorrow import advance_schedule_day, empty_day_sentence
 from lyceum.session_front import (NAV_TAB_LABELS, PLANNING_NEXT,
+                                  STUDY_DARK_TABS,
                                   WINDOW_CTRL_WIDTH, WINDOW_END_LABEL,
                                   WINDOW_MIN_LABEL,
                                   do_now_count_label, ensure_session_started,
@@ -17441,7 +17442,7 @@ class BookReader:
         win.protocol("WM_DELETE_WINDOW", _on_close)
 
         # Header
-        header = tk.Frame(win, bg=BG_PANEL, padx=14, pady=12)
+        header = tk.Frame(win, bg=BG_PANEL, padx=14, pady=10)
         header.pack(fill=tk.X)
         tk.Label(header, text="📚 Library", bg=BG_PANEL, fg=FG_TEXT,
                  font=("Segoe UI", 14, "bold")).pack(side=tk.LEFT)
@@ -17449,16 +17450,72 @@ class BookReader:
         tk.Label(header, textvariable=self._library_stats_var, bg=BG_PANEL,
                  fg=FG_MUTED, font=("Segoe UI", 10)).pack(side=tk.RIGHT)
 
-        # Reading toolbar at the very top: highlight color, highlight the
-        # current selection, and the read-aloud voice — the same controls as
-        # the main reader, acting on the Library's reading pane. Colour/voice
-        # share the reader's variables so the two stay in sync.
-        lib_tools = tk.Frame(win, bg=BG_PANEL, padx=10, pady=5)
-        lib_tools.pack(fill=tk.X)
-        # (Library Color: picker, 🖍 Highlight selection button, and
-        #  Voice: picker removed — same widget family as the reader
-        #  control bar that was taken out. ✕ Unhighlight ALSO removed
-        #  now as part of the Delete/Remove sweep.)
+        # Q49 (Batch 9, 2026-12-20): unified top navigation & Library tools bar
+        # matching Study Workspace's top-down layout (replaces the dead empty
+        # lib_tools strip and removes the legacy upside-down bottom btn_row).
+        lib_top = tk.Frame(win, bg=BG_PANEL)
+        lib_top.pack(side=tk.TOP, fill=tk.X)
+        self._library_top_bar = lib_top
+
+        # Right-hand Minimize bookend packed FIRST so _FlowFrame never starves it.
+        lib_ctrl = tk.Frame(lib_top, bg=BG_PANEL)
+        lib_ctrl.pack(side=tk.RIGHT, anchor="n", padx=(4, 6), pady=3)
+        self._library_min_btn = tk.Button(
+            lib_ctrl, text=WINDOW_MIN_LABEL,
+            command=lambda: win.iconify(),
+            width=WINDOW_CTRL_WIDTH,
+            font=("Segoe UI", 9, "bold"),
+            bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
+            activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+            relief=tk.FLAT, padx=4, pady=5, cursor="hand2", borderwidth=0,
+        )
+        self._library_min_btn.pack(side=tk.RIGHT)
+
+        lib_bar = _FlowFrame(lib_top, bg=BG_PANEL, hpad=2, vpad=3, height=36)
+        lib_bar.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self._library_flow_bar = lib_bar
+
+        # Group 1: 7 dark Study navigation tabs in exact Study order (AI Chat #1).
+        for _sk, _sl in STUDY_DARK_TABS:
+            lib_bar.add(tk.Button(
+                lib_bar, text=_sl,
+                command=lambda k=_sk: self._library_open_study_tab(k),
+                font=("Segoe UI", 9, "bold"), bg=BG_INPUT, fg=FG_TEXT,
+                activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+                relief=tk.FLAT, padx=4, pady=5, cursor="hand2", borderwidth=0,
+            ))
+
+        # Group 2: 3 colored Library tools right behind Card Grid at matched height.
+        def lbtn(parent, text, cmd, color):
+            return tk.Button(
+                parent, text=text, command=cmd,
+                font=("Segoe UI", 9, "bold"),
+                bg=color, fg=_ink(color), activebackground=color,
+                activeforeground=_ink(color),
+                relief=tk.FLAT, padx=6, pady=5, cursor="hand2", borderwidth=0,
+            )
+
+        lib_bar.add(lbtn(lib_bar, "➕ Add files…", self._library_add_files,
+                         ACCENT_GREEN))
+        # 🧠 Knowledge Harvester (approved from the 2026-07-11 mockup):
+        # mine the selected book for term/definition pairs -> preview
+        # with checkboxes -> Glossary -> the FSRS review deck picks them
+        # up. Read → harvest → remember.
+        lib_bar.add(lbtn(lib_bar, "🧠 Harvest terms", self._library_harvest_selected,
+                         ACCENT_INDIGO))
+        # 🌧 Ambience (Sprint: Ambience v1, Shannon 2026-07-16): a quiet
+        # comfort bed (wind/rain/ocean/binaural) UNDER the read-aloud
+        # voice. Comfort/preference only — honest labels come verbatim
+        # from lyceum.ambience.KINDS (binaural: NOT proven for learning).
+        self._ambience_btn = lbtn(lib_bar, "🌧 Ambience",
+                                  self._library_ambience_menu, ACCENT_SLATE)
+        lib_bar.add(self._ambience_btn)
+        self._ambience_sync_button()
+        try:
+            lib_bar.finalize()
+            lib_bar.after(0, lib_bar.finalize)
+        except Exception:
+            pass
 
         # Path hint
         path_hint = tk.Label(
@@ -17478,6 +17535,7 @@ class BookReader:
         # Search
         search_row = tk.Frame(win, bg=BG_DARK, padx=14, pady=8)
         search_row.pack(fill=tk.X)
+        self._library_search_row = search_row
         tk.Label(search_row, text="Search:", bg=BG_DARK, fg=FG_MUTED,
                  font=("Segoe UI", 11)).pack(side=tk.LEFT, padx=(0, 6))
         self._library_search_var = tk.StringVar()
@@ -17491,62 +17549,9 @@ class BookReader:
             "write", lambda *_: self._refresh_library_list()
         )
 
-        # Action row — packed at the BOTTOM and BEFORE the list area so it can
-        # never be clipped off the bottom edge on a short screen.
-        btn_row = tk.Frame(win, bg=BG_DARK, padx=14, pady=10)
-        btn_row.pack(side=tk.BOTTOM, fill=tk.X)
-
-        def lbtn(parent, text, cmd, color):
-            return tk.Button(
-                parent, text=text, command=cmd,
-                font=("Segoe UI", 10, "bold"),
-                bg=color, fg=_ink(color), activebackground=color,
-                relief=tk.FLAT, padx=10, pady=5, cursor="hand2", borderwidth=0,
-            )
-
-        # (Library 🔊 Read aloud + ■ Stop removed — read-aloud feature
-        #  was taken out of the project.)
-        lbtn(btn_row, "+  Add files…",  self._library_add_files,
-             ACCENT_GREEN).pack(side=tk.LEFT, padx=(0, 6))
-        # 🧠 Knowledge Harvester (approved from the 2026-07-11 mockup):
-        # mine the selected book for term/definition pairs -> preview
-        # with checkboxes -> Glossary -> the FSRS review deck picks them
-        # up. Read → harvest → remember.
-        lbtn(btn_row, "🧠 Harvest terms", self._library_harvest_selected,
-             ACCENT_INDIGO).pack(side=tk.LEFT, padx=(0, 6))
-        # 🌧 Ambience (Sprint: Ambience v1, Shannon 2026-07-16): a quiet
-        # comfort bed (wind/rain/ocean/binaural) UNDER the read-aloud
-        # voice. Comfort/preference only — honest labels come verbatim
-        # from lyceum.ambience.KINDS (binaural: NOT proven for learning).
-        self._ambience_btn = lbtn(btn_row, "🌧 Ambience",
-                                  self._library_ambience_menu, ACCENT_SLATE)
-        self._ambience_btn.pack(side=tk.LEFT, padx=(0, 6))
-        self._ambience_sync_button()
-        # Study-tool buttons (Q28: Priority Table & Weekly Schedule live in
-        # Plan, not Study/Library).
-        for _sk, _sl in (("study_notes", "📝 Study Notes"),
-                         ("ai_chat", "🤖 AI Chat"),
-                         ("topics", "📌 Topics"),
-                         ("glossary", "📒 Glossary"),
-                         ("commentary", "📑 Commentary"),
-                         ("journal", "📅 Journal")):
-            tk.Button(btn_row, text=_sl,
-                      command=lambda k=_sk: self._library_open_study_tab(k),
-                      font=("Segoe UI", 9, "bold"), bg=BG_INPUT, fg=FG_TEXT,
-                      activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
-                      relief=tk.FLAT, padx=6, pady=5, cursor="hand2",
-                      borderwidth=0).pack(side=tk.LEFT, padx=(0, 2))
-        # (Library bottom-row buttons removed at Shannon's request
-        #  2026-07-11 — study-day declutter; screenshot-confirmed list.
-        #  Every capability keeps a path without its button:
-        #  · 🗃 Archive all — _library_archive_all kept; ➖ Remove archives
-        #    per-file, and bulk archive can be re-buttoned any time
-        #  · 📂 Open folder — the folder path is shown in the header;
-        #    reachable via Explorer
-        #  · 🔄 Refresh — the list refreshes on open/add/remove
-        #  · ✨ Ask Library — needs the optional localhost platform
-        #  · Open in reader — double-click a book does this
-        #  · Close — the window's native ✕ does this)
+        # (Legacy bottom action bar removed in Q49 — all 7 Study tabs and 3
+        #  colored Library tools now sit cleanly in lib_top at the top, giving
+        #  the book list and reading pane uninterrupted vertical room.)
 
         # Two-pane list, e-Sword style: Book Name on the left, Chapter on
         # the right. Click a book → chapters populate. Double-click a
@@ -17555,6 +17560,7 @@ class BookReader:
         # palette.
         list_frame = tk.Frame(win, bg=BG_DARK, padx=14, pady=4)
         list_frame.pack(fill=tk.BOTH, expand=True)
+        self._library_list_frame = list_frame
 
         style = ttk.Style(win)
         try:
@@ -24696,6 +24702,8 @@ class BookReader:
                 btn.configure(text=f"🌧 Ambience: {label} ●")
             else:
                 btn.configure(text="🌧 Ambience")
+            if isinstance(btn.master, _FlowFrame):
+                btn.master.reflow()
         except tk.TclError:
             pass
 

@@ -38,9 +38,9 @@ For the latest shift handoff, permanent pseudocode fix log, **Batch 5**
 **Batch 7** (`Q42`–`Q46`: backtick-comma speech fix, Study Notes 🟢 Add,
 airy `Format` pill, Row-2 `Toolbar` & traveling `Focus` cards), **Batch 8**
 (`Q47`–`Q48`: High-DPI `_FlowFrame` child-settle fix, compact undock height,
-and extended DPI-scaled `Focus` card — Owner UAT ✅ 2026-12-20), and the
-queued **Batch 9 Pre-Code Blueprint** (`Q49`: Unified Library Top Bar with
-Nano Banana visual diagram & pseudocode), start at the
+and extended DPI-scaled `Focus` card — Owner UAT ✅ 2026-12-20), and
+**Batch 9** (`Q49`: Unified Library Top Bar matching Study Workspace with
+Nano Banana visual blueprint `335a8f1` and full real-Tk proof), start at the
 [Sentinel Running Fix Log](Sentinel-Fix-Log.md) (governed by
 [.claude/skills/sentinel-fix-log/SKILL.md](../../.claude/skills/sentinel-fix-log/SKILL.md)),
 [Shop Foreman Handoff Log (2026-12-20)](../foreman/FOREMAN_LOG_2026-12-20.md),

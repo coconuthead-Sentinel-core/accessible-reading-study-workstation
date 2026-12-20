@@ -2,8 +2,9 @@
 import unittest
 
 from lyceum.session_front import (
-    NAV_DOOR_ORDER, NAV_TAB_LABELS, PLANNING_NEXT, STUDY_BAR_ORDER,
-    WINDOW_CTRL_WIDTH, WINDOW_END_LABEL, WINDOW_MIN_LABEL, do_now_count_label,
+    LIBRARY_BAR_ORDER, LIBRARY_TOOLS, NAV_DOOR_ORDER, NAV_TAB_LABELS,
+    PLANNING_NEXT, STUDY_BAR_ORDER, STUDY_DARK_TABS, WINDOW_CTRL_WIDTH,
+    WINDOW_END_LABEL, WINDOW_MIN_LABEL, do_now_count_label,
     ensure_session_started, front_do_now, is_writable_mic_target,
     leftover_line, loaded_primary_task, matrix_ticker, opening_task,
     treasury_is_peer,
@@ -96,6 +97,28 @@ class SessionFrontTest(unittest.TestCase):
         self.assertEqual(WINDOW_END_LABEL, "⏹ End")
         self.assertEqual(WINDOW_MIN_LABEL, "— Minimize")
         self.assertEqual(WINDOW_CTRL_WIDTH, 9)
+
+    def test_library_bar_order_mirrors_study_tabs_then_colored_tools(self):
+        self.assertEqual(len(STUDY_DARK_TABS), 7)
+        self.assertEqual(STUDY_DARK_TABS[0], ("ai_chat", "🤖 AI Chat"))
+        self.assertEqual(STUDY_DARK_TABS[-1], ("grid", "🗂 Card Grid"))
+        self.assertEqual(
+            tuple(label for _, label in STUDY_DARK_TABS),
+            STUDY_BAR_ORDER[:7],
+        )
+        self.assertEqual(
+            LIBRARY_TOOLS,
+            (
+                ("add_files", "➕ Add files…"),
+                ("harvest", "🧠 Harvest terms"),
+                ("ambience", "🌧 Ambience"),
+            ),
+        )
+        self.assertEqual(LIBRARY_BAR_ORDER[:7], STUDY_BAR_ORDER[:7])
+        self.assertEqual(
+            LIBRARY_BAR_ORDER[7:],
+            ("➕ Add files…", "🧠 Harvest terms", "🌧 Ambience"),
+        )
 
     def test_ensure_session_started_auto_opens_on_task_or_notes(self):
         # Blank draft does not open a session.

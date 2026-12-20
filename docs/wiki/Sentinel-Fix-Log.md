@@ -336,3 +336,26 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
       spec = focus_box_geometry(focus_font.metrics("linespace"), focus_font.measure("n"))
       size focus_box to (spec.width, spec.height); set _ftb_focus_var to fit_focus_lines(...)
   ```
+
+---
+
+## Q49 — Unified Library Top Bar Matching Study Workspace (2026-12-20)
+- **Area:** `lyceum/session_front.py`, `sentinel_personal_development.py` · **Branch:** `antigravity/qa-batch9-library-bar-2026-12-20` · **Guard:** `tests/test_session_front.py`, `tests/test_qa_batch9_library_bar_2026_12_20.py`
+- **Proof:** The Library window previously stranded its controls in an upside-down bottom bar while leaving a dead empty `lib_tools` frame at the top, scrambled Study tab order (`AI Chat` buried, `Journal` at the far right, `Card Grid` missing), mixed taller `10 pt` Library tools with shorter `9 pt` tabs in a non-wrapping row, and lacked a top-right `— Minimize` bookend. Sharing `STUDY_DARK_TABS` (`🤖 AI Chat` through `🗂 Card Grid`) and `LIBRARY_TOOLS` (`➕ Add files…`, `🧠 Harvest terms`, `🌧 Ambience`) in `lyceum/session_front.py` guarantees one canonical left-to-right order across Study and Library. Replacing the empty top strip and bottom row inside `open_library()` with a `_FlowFrame` top bar plus right-hand `— Minimize` bookend and calling `reflow()` inside `_ambience_sync_button()` delivers uniform `57 px` High-DPI button heights on one crisp row, clean multi-row wrapping when narrow, and uninterrupted vertical space for books and reading. Verified by `test_session_front.py`, `test_qa_batch9_library_bar_2026_12_20.py`, live High-DPI `PrintWindow` captures (standalone and docked), and `scripts/ci_test_gate.py` (`1,424` passing, `0` skipped).
+- **Pseudocode:**
+  ```text
+  STUDY_DARK_TABS = (ai_chat, study_notes, journal, topics, glossary, commentary, grid)
+  LIBRARY_TOOLS   = (add_files, harvest, ambience)
+
+  in open_library():
+      remove dead empty lib_tools strip and legacy side=BOTTOM btn_row
+      pack lib_top at side=TOP directly under Library header
+      pack lib_ctrl (side=RIGHT) FIRST with [— Minimize] (width=WINDOW_CTRL_WIDTH, pady=5)
+      pack lib_bar (_FlowFrame, side=LEFT, fill=BOTH, expand=True)
+      add all 7 STUDY_DARK_TABS (dark, 9 pt bold, pady=5) then 3 colored LIBRARY_TOOLS (same height)
+      call lib_bar.finalize() and schedule after(0, lib_bar.finalize)
+
+  in _ambience_sync_button():
+      update button label for active/idle bed
+      if isinstance(btn.master, _FlowFrame): btn.master.reflow()
+  ```

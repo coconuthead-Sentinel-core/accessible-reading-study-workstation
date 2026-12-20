@@ -1,0 +1,178 @@
+"""Real-Tk & headless regression tests for Batch 9 (2026-12-20, Q49).
+
+Uses gui_base._shared_root() (AGENTS.md #12), temp_study_db + temp LIBRARY_DIR
+isolation, and real Tk pixel measurements (AGENTS.md #11) to prove:
+- Q49: Library moves its navigation & tool bar cleanly to the TOP (above Search
+  and the Book Name / Reader panes), deletes the dead empty lib_tools strip and
+  legacy bottom button bar, puts all 7 dark Study tabs in exact Study order
+  (🤖 AI Chat at slot #1 through 🗂 Card Grid), places the 3 colored Library
+  tools (➕ Add files…, 🧠 Harvest terms, 🌧 Ambience) right behind them at
+  matching button height inside a wrapping _FlowFrame, and pins [— Minimize]
+  at the top-right bookend.
+- Clicking 🗂 Card Grid from Library's top bar opens Study Workspace on 'grid'.
+- Narrowing Library wraps buttons cleanly via _FlowFrame without clipping.
+"""
+import os
+import sys
+import tempfile
+import unittest
+
+try:
+    import tkinter as tk
+except Exception:  # pragma: no cover
+    tk = None
+
+_REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _REPO not in sys.path:
+    sys.path.insert(0, _REPO)
+_TESTS = os.path.dirname(os.path.abspath(__file__))
+if _TESTS not in sys.path:
+    sys.path.insert(0, _TESTS)
+
+from lyceum.session_front import (
+    LIBRARY_BAR_ORDER,
+    STUDY_BAR_ORDER,
+    STUDY_DARK_TABS,
+    WINDOW_CTRL_WIDTH,
+    WINDOW_MIN_LABEL,
+)
+
+
+class Batch9LibraryBarKernelTest(unittest.TestCase):
+    def test_q49_library_bar_order_matches_study_dark_tabs_plus_library_tools(self):
+        self.assertEqual(len(STUDY_DARK_TABS), 7)
+        self.assertEqual(LIBRARY_BAR_ORDER[:7], STUDY_BAR_ORDER[:7])
+        self.assertEqual(LIBRARY_BAR_ORDER[0], "🤖 AI Chat")
+        self.assertEqual(LIBRARY_BAR_ORDER[6], "🗂 Card Grid")
+        self.assertEqual(
+            LIBRARY_BAR_ORDER[7:],
+            ("➕ Add files…", "🧠 Harvest terms", "🌧 Ambience"),
+        )
+
+
+class RealTkBatch9LibraryBarTest(unittest.TestCase):
+    """Real-Tk layout & wiring proofs for Q49 using gui_base._shared_root()."""
+
+    @classmethod
+    def setUpClass(cls):
+        if tk is None:
+            raise unittest.SkipTest("Tkinter unavailable")
+        import gui_base
+        from lyceum.db import db_location, study_db
+        import sentinel_personal_development as app_mod
+
+        cls._dir = tempfile.mkdtemp(prefix="qa_batch9_2026_12_20_")
+        cls._db = os.path.join(cls._dir, "study.db")
+        cls._lib_dir = os.path.join(cls._dir, "Library")
+        os.makedirs(cls._lib_dir, exist_ok=True)
+        cls._saved_db = study_db.STUDY_DB
+        cls._saved_lib = app_mod.LIBRARY_DIR
+        cls._saved_handoff = app_mod.HANDOFF_STATE_PATH
+        study_db.STUDY_DB = cls._db
+        db_location.assert_not_live_db(study_db.STUDY_DB)
+        study_db.init_study_db()
+        app_mod.LIBRARY_DIR = cls._lib_dir
+        app_mod.HANDOFF_STATE_PATH = os.path.join(cls._dir, "HANDOFF_STATE.json")
+
+        cls.app_mod = app_mod
+        cls.root = gui_base._shared_root()
+        cls.host = tk.Toplevel(cls.root)
+        cls.host.withdraw()
+        cls.app = app_mod.BookReader(cls.host)
+
+    @classmethod
+    def tearDownClass(cls):
+        from lyceum.db import study_db
+
+        for w_attr in ("_library_win", "_study_win", "_ftb_win"):
+            w = getattr(cls.app, w_attr, None)
+            if w is not None:
+                try:
+                    w.destroy()
+                except Exception:
+                    pass
+        try:
+            cls.host.destroy()
+        except Exception:
+            pass
+        study_db.STUDY_DB = cls._saved_db
+        cls.app_mod.LIBRARY_DIR = cls._saved_lib
+        cls.app_mod.HANDOFF_STATE_PATH = cls._saved_handoff
+
+    def test_q49_library_top_bar_order_height_placement_and_wrap(self):
+        self.app.open_library()
+        win = self.app._library_win
+        self.assertIsNotNone(win)
+        win.geometry("1087x680+10+10")
+        win.update()
+        self.app._library_flow_bar.finalize()
+        win.update_idletasks()
+        win.update()
+
+        top_bar = self.app._library_top_bar
+        flow = self.app._library_flow_bar
+        search_row = self.app._library_search_row
+        list_frame = self.app._library_list_frame
+        min_btn = self.app._library_min_btn
+
+        # 1. Unified bar lives at the TOP — strictly above Search and Book list,
+        #    with zero legacy bottom button bar below list_frame.
+        self.assertTrue(top_bar.winfo_manager())
+        self.assertLess(top_bar.winfo_rooty(), search_row.winfo_rooty())
+        self.assertLess(search_row.winfo_rooty(), list_frame.winfo_rooty())
+        self.assertEqual(
+            list(win.pack_slaves())[-1],
+            list_frame,
+            "Book/Reader list_frame should sit at the bottom with no legacy bottom bar",
+        )
+
+        # 2. Exact 10-button left-to-right order matching LIBRARY_BAR_ORDER.
+        items = list(flow._flow_items)
+        labels = tuple(str(b.cget("text")) for b in items)
+        self.assertEqual(labels, LIBRARY_BAR_ORDER)
+
+        # 3. Single crisp row at 1087 px, uniform button heights, and matched
+        #    right-hand [— Minimize] bookend on the same row.
+        first_y = items[0].winfo_y()
+        first_h = items[0].winfo_height()
+        strip_w = flow.winfo_width()
+        for btn in items:
+            self.assertEqual(btn.winfo_y(), first_y, f"{btn.cget('text')} wrapped unexpectedly")
+            self.assertEqual(btn.winfo_height(), first_h, f"{btn.cget('text')} height mismatch")
+            self.assertLessEqual(btn.winfo_x() + btn.winfo_width(), strip_w + 1)
+
+        self.assertEqual(str(min_btn.cget("text")), WINDOW_MIN_LABEL)
+        self.assertEqual(int(min_btn.cget("width")), WINDOW_CTRL_WIDTH)
+        self.assertEqual(min_btn.winfo_height(), first_h)
+        self.assertGreater(min_btn.winfo_rootx(), items[-1].winfo_rootx())
+
+        # 4. Clicking Card Grid (slot #7) from Library opens Study on 'grid'.
+        grid_btn = items[6]
+        self.assertEqual(str(grid_btn.cget("text")), "🗂 Card Grid")
+        grid_btn.invoke()
+        win.update()
+        self.assertEqual(getattr(self.app, "_study_active_tab", None), "grid")
+
+        # 5. Narrowing Library to 680 px wraps cleanly inside _FlowFrame without clipping.
+        win.geometry("680x620+10+10")
+        win.update()
+        flow.reflow()
+        win.update_idletasks()
+        win.update()
+        narrow_w = flow.winfo_width()
+        ys = {b.winfo_y() for b in items}
+        self.assertGreaterEqual(len(ys), 2, "Expected clean multi-row wrap at 680 px")
+        for btn in items:
+            self.assertLessEqual(
+                btn.winfo_x() + btn.winfo_width(),
+                narrow_w + 1,
+                f"{btn.cget('text')} clipped at 680 px",
+            )
+        self.assertLessEqual(
+            min_btn.winfo_rootx() + min_btn.winfo_width(),
+            win.winfo_rootx() + win.winfo_width() + 2,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

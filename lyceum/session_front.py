@@ -38,20 +38,38 @@ NAV_TAB_LABELS: tuple[str, ...] = (
     "📓 Study",
 )
 
+#: Shared 7 dark Study navigation tabs (single source of truth for Study & Library, Q49).
+STUDY_DARK_TABS: tuple[tuple[str, str], ...] = (
+    ("ai_chat",     "🤖 AI Chat"),
+    ("study_notes", "📝 Study Notes"),
+    ("journal",     "📅 Journal"),
+    ("topics",      "📌 Topics"),
+    ("glossary",    "📒 Glossary"),
+    ("commentary",  "📑 Commentary"),
+    ("grid",        "🗂 Card Grid"),
+)
+
 #: Owner-approved Study Workspace left-to-right bar order (Batch 6, Choice A):
 #: 7 dark Study tabs (unchanged) -> 4 colored pop-out tools (Open, Library, Review, Prompts).
-STUDY_BAR_ORDER: tuple[str, ...] = (
-    "🤖 AI Chat",
-    "📝 Study Notes",
-    "📅 Journal",
-    "📌 Topics",
-    "📒 Glossary",
-    "📑 Commentary",
-    "🗂 Card Grid",
+STUDY_BAR_ORDER: tuple[str, ...] = tuple(label for _, label in STUDY_DARK_TABS) + (
     "📂 Open",
     "📚 Library",
     "🧠 Review",
     "🗒 Prompts",
+)
+
+#: Colored Library action buttons placed right behind Study tabs on Library's top bar (Q49).
+LIBRARY_TOOLS: tuple[tuple[str, str], ...] = (
+    ("add_files", "➕ Add files…"),
+    ("harvest",   "🧠 Harvest terms"),
+    ("ambience",  "🌧 Ambience"),
+)
+
+#: Canonical Library unified top-bar order (Batch 9, Q49):
+#: 7 dark Study tabs (matching Study 1-for-1) -> 3 colored Library tools.
+LIBRARY_BAR_ORDER: tuple[str, ...] = (
+    tuple(label for _, label in STUDY_DARK_TABS)
+    + tuple(label for _, label in LIBRARY_TOOLS)
 )
 
 #: Matched top-right window controls shared by Main Dashboard & Study bars (Q38/Q41).
