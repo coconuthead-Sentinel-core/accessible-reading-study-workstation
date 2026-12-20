@@ -36,12 +36,15 @@ chunker preventing VITS "running water" duration collapse, and curated 4-voice
 For the latest shift handoff, permanent pseudocode fix log, **Batch 5**
 (`Q37`–`Q40`), **Batch 6** (`Q41` Choice A with Nano Banana visual blueprint),
 **Batch 7** (`Q42`–`Q46`: backtick-comma speech fix, Study Notes 🟢 Add,
-airy `Format` pill, Row-2 `Toolbar` & traveling `Focus` cards), and **Batch 8**
+airy `Format` pill, Row-2 `Toolbar` & traveling `Focus` cards), **Batch 8**
 (`Q47`–`Q48`: High-DPI `_FlowFrame` child-settle fix, compact undock height,
-and extended DPI-scaled `Focus` card), start at the
+and extended DPI-scaled `Focus` card — Owner UAT ✅ 2026-12-20), and the
+queued **Batch 9 Pre-Code Blueprint** (`Q49`: Unified Library Top Bar with
+Nano Banana visual diagram & pseudocode), start at the
 [Sentinel Running Fix Log](Sentinel-Fix-Log.md) (governed by
 [.claude/skills/sentinel-fix-log/SKILL.md](../../.claude/skills/sentinel-fix-log/SKILL.md)),
 [Shop Foreman Handoff Log (2026-12-20)](../foreman/FOREMAN_LOG_2026-12-20.md),
+[Batch 9 Blueprint & Nano Banana Diagram](../work-orders/QA-BATCH-2026-12-20-batch9-library-bar.md),
 [Batch 8 Work Order](../work-orders/QA-BATCH-2026-12-20-batch8-dpi-toolbar-focus.md),
 [Batch 7 Work Order](../work-orders/QA-BATCH-2026-12-19-batch7.md),
 [Batch 6 Work Order & Nano Banana Diagram](../work-orders/QA-BATCH-2026-12-19-batch6-study-bar.md),
