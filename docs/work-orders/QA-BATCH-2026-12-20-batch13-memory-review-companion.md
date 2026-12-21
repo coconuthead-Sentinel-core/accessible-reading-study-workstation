@@ -1,7 +1,7 @@
 # Work Order — Batch 13 (`Q53`): Friendly Companion Memory Review (Option A — Docked Toolbar, Plain-English Timer Buttons, Safe Retire & Glossary Sync)
 
 - **Timestamp:** Sunday, December 20, 2026 · 10:38 PM (America/Chicago)
-- **Status:** **BLUEPRINT — PSEUDOCODE + DIAGRAM READY FOR REVIEW** *(committed & pushed ahead of code per owner pipeline)*
+- **Status:** **IMPLEMENTED & VERIFIED (Batch 13)** — `scripts/ci_test_gate.py` passed (`ran 1440 | failures 0 | errors 0 | skipped 0`) plus live Windows 175% High-DPI `PrintWindow` verification confirming docked toolbar, scrollable `tk.Text` flashcard, plain-English timed buttons (`1 Still learning (1 min)` · `2 Tough (~6 mins)` · `3 Got it! (~10 mins)` · `4 Know it cold (8 days)`), 1-line helper, and persistent save confirmation banner.
 - **Co-Created & Signed By:**
   - **Owner / Product Lead:** Falcon One
   - **Lead Coding Assistant:** Antigravity — call sign **Falcon**
@@ -86,7 +86,9 @@ REVIEW_RATING_CHOICES = (
 )
 
 function format_interval_short(interval_days: float) -> str:
-    if interval_days < 0.02: return "a few mins"
+    total_mins = max(0.0, interval_days) * 1440.0
+    if total_mins < 1.5: return "1 min"
+    if total_mins < 59.5: return f"~{round(total_mins)} mins"
     if interval_days < 1.0:
         hrs = max(1, round(interval_days * 24))
         return "~1 hr" if hrs == 1 else f"~{hrs} hrs"

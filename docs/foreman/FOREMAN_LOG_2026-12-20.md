@@ -8,11 +8,11 @@
 
 ## 1. Current Verified Baseline
 
-- **Latest branch & stack:** `antigravity/qa-batch12-prompt-library-traffic-light-2026-12-20` (built over Batch 12 blueprint `9d1019d` → Batch 11 `f2ae294` [Owner UAT ✅ 2026-12-20, 8/8 screens] / blueprint `d65e6da` → Batch 10 `e5b601f` [Owner UAT ✅ 2026-12-20] / blueprint `9c19947` → Batch 9 `ac958f6` / blueprint `335a8f1` → Batch 8 `6c90003` [Owner UAT ✅ 2026-12-20] → Batch 7 `b827199` → Batch 6 `b6e2e76` / blueprint `e682c95` → Batch 5 `8ecd431` → Batch 4 `0795571` → Batch 3 `4f413a0` → Batch 2 `1143bf9` → Batch 1 `82f5b64` → Toolbar `e35b5bb`).
-- **Station sync:** `%USERPROFILE%\OneDrive\Sentinel personal development` (live install) and `%USERPROFILE%\Desktop\Sentinel personal Development` synced to `antigravity/qa-batch12-prompt-library-traffic-light-2026-12-20`, with all **5 verified offline Piper `v1.0.0` voices** installed under `tts\voices\` (`Amy`, `Ryan high`, `Joe`, `Cori`, `Alan`).
+- **Latest branch & stack:** `antigravity/qa-batch13-memory-review-companion-2026-12-20` (built over Batch 13 blueprint `9b9f3fa` → Batch 12 `f4adb5a` / blueprint `9d1019d` → Batch 11 `f2ae294` [Owner UAT ✅ 2026-12-20, 8/8 screens] / blueprint `d65e6da` → Batch 10 `e5b601f` [Owner UAT ✅ 2026-12-20] / blueprint `9c19947` → Batch 9 `ac958f6` / blueprint `335a8f1` → Batch 8 `6c90003` [Owner UAT ✅ 2026-12-20] → Batch 7 `b827199` → Batch 6 `b6e2e76` / blueprint `e682c95` → Batch 5 `8ecd431` → Batch 4 `0795571` → Batch 3 `4f413a0` → Batch 2 `1143bf9` → Batch 1 `82f5b64` → Toolbar `e35b5bb`).
+- **Station sync:** `%USERPROFILE%\OneDrive\Sentinel personal development` (live install) and `%USERPROFILE%\Desktop\Sentinel personal Development` synced to `antigravity/qa-batch13-memory-review-companion-2026-12-20`, with all **5 verified offline Piper `v1.0.0` voices** installed under `tts\voices\` (`Amy`, `Ryan high`, `Joe`, `Cori`, `Alan`).
 - **CI Test Gate (mandatory runner — never trust bare `pytest` or raw skip counts):**
   - `%LOCALAPPDATA%\Programs\Python\Python313\python.exe scripts/ci_test_gate.py`
-  - **Latest verified gate:** **`ran 1432 | failures 0 | errors 0 | skipped 0`** (`299.95 s`, isolated `$env:USERPROFILE`).
+  - **Latest verified gate:** **`ran 1440 | failures 0 | errors 0 | skipped 0`** (`329.48 s`, isolated `$env:USERPROFILE`).
 - **Preserved branches (DO NOT DELETE):**
   - `antigravity/reader-sash-lifecycle` (`9110a1a`)
   - `codex/grok-build-goal-carry-feedback` (`eed9af5`)
@@ -31,6 +31,7 @@
 | **Q50** | `📂 Open` on Study and `➕ Add files…` on Library duplicated the floating toolbar's universal `🟢 Add` lamp | Redundant add buttons across Study and Library diluted the floating toolbar traffic light (`🟢 Add · 🟡 Save · 🔴 Delete`) as the single go-to safe place | Retired `📂 Open` from Study (`10` clean buttons) and `➕ Add files…` from Library (`9` clean buttons), wired `_library_search_entry` focus + `_ftb_last_focus_target` on open and re-lift. **Owner UAT ✅ 2026-12-20**. |
 | **Q51** | Library top bar carried `[— Minimize]` alone without `[⏹ End]` beside it | Library was the only primary window missing the matched `[⏹ End]` right-hand bookend shared by Main Dashboard and Study Workspace | Added `SESSION_END_BUTTON_ATTRS` in `lyceum/session_front.py`, wired matched `_library_session_end_btn` directly left of `_library_min_btn` in `open_library()`, and synced all 3 windows in lockstep via `_refresh_session_end_button()`. **Owner UAT ✅ 2026-12-20** (8/8 screens green). |
 | **Q52** | Prompt Library carried 3 legacy bottom buttons (`➕ Add`, `+ New`, `📋 Paste → Response`) fighting the docked Traffic Light while `🟡 Save` refused brand-new prompts | Prompt Library's Traffic Light was wired backward relative to Study Notes & Journal and kept legacy inline buttons | Added pure decision kernel (`missing_prompt_fields`, `classify_prompt_add`, `classify_prompt_save`) in `lyceum/prompt_archive.py`, removed all 3 bottom buttons & dead paste helper, aligned `🟢 Add` / `🟡 Save` / `🔴 Delete` with Study Notes & Journal, kept right-click Paste + `Ctrl+V`, and wired focus + `_ftb_last_focus_target` on open/re-lift. Nano Banana blueprint `9d1019d`; guarded by headless + real-Tk tests (`1,432` passing, `0` skipped) + live High-DPI capture. |
+| **Q53** | `Memory Review` used unexplained Anki jargon (`1 Again / 2 Hard / 3 Good / 4 Easy`), had no docked Floating Toolbar (`▶ Read`, `A−/A+`, `🔴 Delete`), no way to retire stale cards, and wiped comeback feedback immediately | `open_srs_review()` used static `tk.Label`s outside toolbar docking, never wired `suspend_card()` or Glossary deletion sync, and cleared `feedback_var` inside `_next_card()` | Added pure timing/formatting/preview/retirement helpers in `lyceum/srs.py`, docked Floating Toolbar to `"srs_review"`, switched card surface to read-only `tk.Text` for `▶ Read` + `A−/A+` + `Format`, replaced Anki labels with plain-English companion timers (`1 Still learning` · `2 Tough` · `3 Got it!` · `4 Know it cold`) + 1-line helper, preserved feedback banner across `_next_card(clear_feedback=False)`, wired `🔴 Delete` safe retire, and synced Glossary deletions. Nano Banana blueprint `9b9f3fa`; guarded by `1,440` passing (`0` skipped) + live High-DPI capture. |
 
 ### Standing High-DPI Shop Lesson (Carry Forward)
 1. **`enable_high_dpi_awareness()` runs in `main()` before `tk.Tk()`**, so real owner runs operate at `1920 × 1080` physical pixels (`tk scaling ≈ 2.336`, ~1.75× font metrics), whereas bare test scripts default to `96 DPI`.
@@ -41,8 +42,13 @@
 
 ## 3. Next Live Owner QA Checks (After Restarting App)
 
-1. **Batch 12 Prompt Library Pure Traffic Light (`Q52` Option A):** Open **`🗒 Prompts`** and confirm all 3 bottom buttons (`➕ Add`, `+ New`, `📋 Paste → Response`) are gone, `Prompt` and `Response` stretch cleanly to the bottom edge, **`🟡 Save`** saves both brand-new and edited prompts, **`🟢 Add`** saves edits & opens a fresh blank prompt (never wiping unsaved drafts), **`🔴 Delete`** archives safely, and **right-click → Paste** / **`Ctrl+V`** work in Title, Prompt, and Response.
-2. **Optional next polish items (awaiting owner nod):**
+1. **Batch 13 Companion Memory Review (`Q53` Option A):** Open **`🧠 Review`** and confirm:
+   - Floating Toolbar docks at the top — **`▶ Read`** speaks & highlights the card with all 5 offline voices, **`A− / A+` & `Format`** (`OpenDyslexic`, etc.) rescale live, and **`🔴 Delete`** asks and safely retires unwanted old cards out of your queue.
+   - Revealing an answer shows the calm 1-line helper (`Not a test — just tells Sentinel when to bring it back.`) plus plain-English timed buttons (`1 Still learning (1 min)`, `2 Tough (~6 mins)`, `3 Got it! (~10 mins)`, `4 Know it cold (8 days)`).
+   - Rating or retiring a card keeps the bottom green confirmation banner visible on the next card.
+   - Deleting a term in **📒 Glossary** retires its Memory Review card automatically.
+2. **Batch 12 Prompt Library Pure Traffic Light (`Q52` Option A):** Open **`🗒 Prompts`** and confirm all 3 bottom buttons are gone and **`🟢 Add` / `🟡 Save` / `🔴 Delete`** match Study Notes & Journal.
+3. **Optional next polish items (awaiting owner nod):**
    - Library's Windows `vista` ttk Treeview headers (`Book Name` / `# Chapter` / `Page`) currently render white-on-white; ready to switch to crisp dark slate on owner's nod.
-   - Optional `[⏹ End]` / `[— Minimize]` alignment on Prompt Library header if owner wants it later.
-3. **Remaining Study pop-outs & Batch 2 rooms (when ready):** **🧠 Review**, **🏰 City Gates**, **🎯 Goals**, **📋 Plan**, **💰 Treasury**, **📊 Track**.
+   - Optional `"Ask Sentinel to explain this"` AI Chat companion button inside Memory Review (Option B) or `[⏹ End]` / `[— Minimize]` alignment on Prompt Library / Memory Review.
+4. **Remaining rooms to QA walk (when ready):** **🏰 City Gates**, **🎯 Goals**, **📋 Plan**, **💰 Treasury**, **📊 Track**.

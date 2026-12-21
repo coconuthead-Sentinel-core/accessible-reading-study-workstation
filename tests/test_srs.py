@@ -336,5 +336,99 @@ class UnavailableTest(unittest.TestCase):
             srs.SRS_AVAILABLE = orig
 
 
+class CompanionReviewFormatTest(unittest.TestCase):
+    """Batch 13 (Q53 Option A): pure plain-English companion formatting."""
+
+    def test_format_interval_short_human_buckets(self):
+        self.assertEqual(srs.format_interval_short(0.0), "1 min")
+        self.assertEqual(srs.format_interval_short(1 / 1440), "1 min")
+        self.assertEqual(srs.format_interval_short(6 / 1440), "~6 mins")
+        self.assertEqual(srs.format_interval_short(10 / 1440), "~10 mins")
+        self.assertEqual(srs.format_interval_short(0.05), "~1 hr")
+        self.assertEqual(srs.format_interval_short(0.5), "~12 hrs")
+        self.assertEqual(srs.format_interval_short(1.0), "1 day")
+        self.assertEqual(srs.format_interval_short(3.2), "3 days")
+        self.assertEqual(srs.format_interval_short(35.0), "~1 month")
+        self.assertEqual(srs.format_interval_short(65.0), "~2 months")
+
+    def test_format_rating_button_text_uses_companion_labels(self):
+        self.assertEqual(
+            srs.format_rating_button_text(1, 1 / 1440),
+            "1  Still learning\n(1 min)",
+        )
+        self.assertEqual(
+            srs.format_rating_button_text(2, 6 / 1440),
+            "2  Tough\n(~6 mins)",
+        )
+        self.assertEqual(
+            srs.format_rating_button_text(3, 3.0),
+            "3  Got it!\n(3 days)",
+        )
+        self.assertEqual(
+            srs.format_rating_button_text(4, 14.0),
+            "4  Know it cold\n(14 days)",
+        )
+        self.assertEqual(srs.format_rating_button_text(3, None), "3  Got it!")
+        with self.assertRaises(ValueError):
+            srs.format_rating_button_text(5, 1.0)
+
+    def test_format_review_feedback_names_term_and_comeback_time(self):
+        msg = srs.format_review_feedback("Deductible", 3.0)
+        self.assertIn("Deductible", msg)
+        self.assertIn("3 days", msg)
+        long_msg = srs.format_review_feedback("x" * 60, 0.001)
+        self.assertIn("…", long_msg)
+        self.assertIn("1 min", long_msg)
+
+
+class CompanionReviewKernelTest(SRSBase):
+    """Batch 13 (Q53 Option A): non-mutating FSRS previews and safe Glossary
+    retirement without deleting review history."""
+
+    def test_preview_rating_intervals_is_non_mutating_and_ordered(self):
+        deck = self._deck()
+        cid = self.svc.add_card(deck, "APR", "Annual percentage rate", now=NOW)
+        before = self.svc.get_card(cid)
+        previews = self.svc.preview_rating_intervals(cid, now=NOW)
+        after = self.svc.get_card(cid)
+
+        self.assertEqual(set(previews.keys()), {1, 2, 3, 4})
+        self.assertLessEqual(previews[1], previews[2])
+        self.assertLessEqual(previews[2], previews[3])
+        self.assertLessEqual(previews[3], previews[4])
+        # Must NEVER mutate the card or write a review log row!
+        self.assertEqual((before.reps, before.lapses, before.state, before.due),
+                         (after.reps, after.lapses, after.state, after.due))
+        log_count = study_db.db_query(
+            "SELECT COUNT(*) FROM memory_review_log")[0][0]
+        self.assertEqual(log_count, 0)
+
+    def test_retire_by_source_and_missing_sources_leave_manual_cards_alone(self):
+        rows = [("APR", "Annual rate"), ("Co-pay", "Flat visit fee"), ("EOB", "Summary")]
+        self.svc.sync_from_glossary(rows, now=NOW)
+        manual_deck = self.svc.create_deck("Personal", now=NOW)
+        self.svc.add_card(manual_deck, "My own card", "Keep me",
+                          source_kind="manual", source_ref="manual-1", now=NOW)
+
+        # Single glossary deletion retires only that glossary card (row kept!).
+        self.assertEqual(self.svc.retire_by_source("glossary", "APR"), 1)
+        self.assertEqual(self.svc.retire_by_source("glossary", "APR"), 0)
+        due_fronts = [c.front for c in self.svc.get_due_cards(now=NOW)]
+        self.assertNotIn("APR", due_fronts)
+        self.assertIn("Co-pay", due_fronts)
+        self.assertIn("My own card", due_fronts)
+
+        # Missing-source sweep retires deleted glossary terms ("EOB") but keeps
+        # active glossary terms ("Co-pay") and manual cards ("My own card").
+        self.assertEqual(
+            self.svc.retire_missing_sources("glossary", ["Co-pay"]), 1)
+        due_after = [c.front for c in self.svc.get_due_cards(now=NOW)]
+        self.assertEqual(sorted(due_after), ["Co-pay", "My own card"])
+        # Archive law: rows are suspended, NEVER hard-deleted.
+        total_rows = study_db.db_query(
+            "SELECT COUNT(*) FROM memory_cards")[0][0]
+        self.assertEqual(total_rows, 4)
+
+
 if __name__ == "__main__":
     unittest.main()

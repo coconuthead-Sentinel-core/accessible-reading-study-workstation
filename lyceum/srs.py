@@ -80,6 +80,68 @@ class SRSStats:
     retention_estimate: float | None   # None until enough history
 
 
+# ── Companion review presentation & timing helpers (Batch 13 · Q53) ───
+
+REVIEW_RATING_CHOICES: tuple[tuple[int, str, str], ...] = (
+    (1, "1  Still learning", "again"),
+    (2, "2  Tough", "hard"),
+    (3, "3  Got it!", "good"),
+    (4, "4  Know it cold", "easy"),
+)
+
+_RATING_LABEL_MAP: dict[int, str] = {
+    rating: label for rating, label, _slug in REVIEW_RATING_CHOICES
+}
+
+
+def format_interval_short(interval_days: float) -> str:
+    """Turn an FSRS interval in days into calm, plain-English comeback timing.
+
+    Shows distinct minute counts for FSRS's sub-hour learning steps (e.g.
+    1 min vs ~6 mins vs ~10 mins) so new cards never show three identical
+    '(a few mins)' labels side-by-side.
+    """
+    days = max(0.0, float(interval_days))
+    total_mins = days * 1440.0
+    if total_mins < 1.5:
+        return "1 min"
+    if total_mins < 59.5:
+        return f"~{int(round(total_mins))} mins"
+    if days < 1.0:
+        hrs = max(1, int(round(days * 24.0)))
+        return "~1 hr" if hrs == 1 else f"~{hrs} hrs"
+    if days < 1.5:
+        return "1 day"
+    if days < 30.0:
+        return f"{int(round(days))} days"
+    months = max(1, int(round(days / 30.0)))
+    return "~1 month" if months == 1 else f"~{months} months"
+
+
+def format_rating_button_text(
+    rating: int, interval_days: float | None = None
+) -> str:
+    """Two-line plain-English companion button label with live comeback timer."""
+    if rating not in _RATING_LABEL_MAP:
+        raise ValueError(f"rating must be 1..4, got {rating!r}")
+    label = _RATING_LABEL_MAP[rating]
+    if interval_days is None:
+        return label
+    return f"{label}\n({format_interval_short(interval_days)})"
+
+
+def format_review_feedback(term: str, interval_days: float) -> str:
+    """Warm persistent confirmation banner shown after rating a card."""
+    clean = " ".join((term or "").split())
+    if len(clean) > 36:
+        clean = clean[:35].rstrip() + "…"
+    name = clean or "card"
+    return (
+        f"✅ Saved '{name}' — Sentinel will bring it back in "
+        f"{format_interval_short(interval_days)}."
+    )
+
+
 # ── Internal helpers (pure) ─────────────────────────────────────────
 
 # QA-19: tiers renamed off colour words (see lyceum/zones.py).
@@ -213,6 +275,61 @@ class SRSService:
         with self._db.transaction() as con:
             con.execute("UPDATE memory_cards SET suspended=? WHERE card_id=?",
                         (1 if suspended else 0, card_id))
+
+    def retire_by_source(self, source_kind: str, source_ref: str) -> int:
+        """Archive (suspend) any active cards matching (source_kind, source_ref).
+        Never hard-deletes rows so review history remains intact (Q53)."""
+        ref = (source_ref or "").strip()
+        if not ref:
+            return 0
+        with self._db.transaction() as con:
+            cur = con.execute(
+                "UPDATE memory_cards SET suspended=1 "
+                "WHERE source_kind=? AND source_ref=? AND suspended=0",
+                (source_kind, ref))
+            return int(cur.rowcount or 0)
+
+    def retire_missing_sources(
+        self, source_kind: str, active_refs: list[str] | set[str]
+    ) -> int:
+        """Suspend active cards of ``source_kind`` whose ``source_ref`` no
+        longer exists in ``active_refs`` (e.g. terms deleted from Glossary).
+        Leaves manual cards and already-suspended cards untouched."""
+        keep = {(r or "").strip() for r in active_refs if (r or "").strip()}
+        retired = 0
+        with self._db.transaction() as con:
+            rows = con.execute(
+                "SELECT card_id, source_ref FROM memory_cards "
+                "WHERE source_kind=? AND suspended=0",
+                (source_kind,)).fetchall()
+            for cid, sref in rows:
+                if (sref or "").strip() not in keep:
+                    con.execute(
+                        "UPDATE memory_cards SET suspended=1 WHERE card_id=?",
+                        (cid,))
+                    retired += 1
+        return retired
+
+    def preview_rating_intervals(
+        self, card_id: int, *, now: datetime | None = None
+    ) -> dict[int, float]:
+        """Simulate ratings 1..4 on a copy of ``card_id`` without modifying
+        the database, returning predicted ``interval_days`` for each choice."""
+        now_dt = _utc_now(now)
+        rows = self._db.db_query(
+            "SELECT fsrs_card_json FROM memory_cards WHERE card_id=?",
+            (card_id,))
+        if not rows:
+            raise ValueError(f"no card with card_id={card_id}")
+        payload = rows[0][0]
+        out: dict[int, float] = {}
+        for rating in (1, 2, 3, 4):
+            sim_card = fsrs.Card.from_dict(json.loads(payload))
+            next_card, _log = self._scheduler.review_card(
+                sim_card, fsrs.Rating(rating), now_dt)
+            delta = (next_card.due.astimezone(timezone.utc) - now_dt).total_seconds()
+            out[rating] = max(0.0, delta / 86400.0)
+        return out
 
     def get_card(self, card_id: int) -> CardView:
         rows = self._db.db_query(

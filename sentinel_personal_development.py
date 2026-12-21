@@ -2509,13 +2509,14 @@ class BookReader:
              "The red lamp. Nothing is destroyed: in the Prompt Library it "
              "ARCHIVES the selected entry (kept in the database, plus a "
              "Markdown copy in the Prompt Archive folder OneDrive backs up); "
-             "in the 📚 Library it archives the selected book. It always "
-             "asks first."),
+             "in the 📚 Library it archives the selected book; in 🧠 Memory "
+             "Review it retires the current card out of your review queue "
+             "without deleting history. It always asks first."),
             (self._ftb_dock_btn, "⇱ / ⇲ Dock",
              "⇱ Undock pops the bar out so it floats. While floating, "
              "⇲ Dock ▼ opens a menu of your open windows — including "
-             "the 📚 Library and the Prompt Library — and the bar "
-             "attaches to the top of the one you pick."),
+             "the 📚 Library, Prompt Library, and 🧠 Memory Review — and "
+             "the bar attaches to the top of the one you pick."),
             (self._ftb_focus_lbl, "🎯 Focus",
              "Shows the active sitting focus you named in Check-In, "
              "traveling with you across every room and tab so you always "
@@ -2564,6 +2565,7 @@ class BookReader:
             # from the dock map, so the bar (and its mic) could never
             # live there even though its dispatch handlers were wired.
             "review": getattr(self, "_review_win", None),
+            "srs_review": getattr(self, "_srs_review_win", None),
             # owner QA find (2026-07-20): the ⏱ Time Check popup was
             # outside the dispatch chain entirely — no dock, no Save,
             # no mic for the note box.
@@ -2806,6 +2808,7 @@ class BookReader:
                 "Library": "_library_win",
                 "Planning Hub": "_planning_win",
                 "Prompt Library": "_prompt_lib_win",
+                "Memory Review": "_srs_review_win",
                 "After-Action Review": "_review_win",
                 "Time Check": "_time_audit_win"
             }
@@ -2821,6 +2824,7 @@ class BookReader:
                     elif label == "Weekly Schedule": target_key = "planner"
                     elif label == "Planning Hub": target_key = "planning"
                     elif label == "Library": target_key = "library"
+                    elif label == "Memory Review": target_key = "srs_review"
                     elif label == "After-Action Review": target_key = "review"
                     
                     menu.add_command(label=f"Dock to {label}", command=lambda tk=target_key: self._floating_toolbar_dock_to(tk))
@@ -3120,9 +3124,25 @@ class BookReader:
             return True
         return False
 
+    def _srs_review_remove_from_toolbar(self) -> bool:
+        """Traffic Light 🔴 Delete in Memory Review (Batch 13 · Q53 Option A):
+        safely retires (suspends) the active flashcard out of the review queue
+        after confirming — never destroys review history."""
+        if not self._ftb_should_act_on(getattr(self, "_srs_review_win", None),
+                                       "srs_review"):
+            return False
+        hooks = getattr(self, "_srs_review_hooks", None)
+        if hooks and "retire" in hooks:
+            hooks["retire"]()
+            return True
+        self.set_status("🧠 Memory Review has no active card to retire.")
+        return True
+
     def _ftb_action_remove(self) -> None:
         """Context-aware Remove button from the floating toolbar."""
         if self._prompt_lib_remove_from_toolbar():
+            return
+        if self._srs_review_remove_from_toolbar():
             return
         if self._library_remove_from_toolbar():
             return
@@ -4565,7 +4585,11 @@ class BookReader:
                      # Prompt/Response boxes were never enrolled — A−/A+
                      # fired (breadcrumbs prove it) but nothing moved
                      # there. Same invisible-success class as before.
-                     "_prompt_lib_prompt_txt", "_prompt_lib_response_txt"):
+                     "_prompt_lib_prompt_txt", "_prompt_lib_response_txt",
+                     # Batch 13 (Q53 Option A): enroll Memory Review's flashcard
+                     # surface so A−/A+ and Format (OpenDyslexic, ADHD, etc.)
+                     # rescale the card live alongside every other Study pane.
+                     "_srs_card_text"):
             w = getattr(self, attr, None)
             if w is not None:
                 try:
@@ -4573,6 +4597,16 @@ class BookReader:
                                 spacing3=spec["spacing3"], wrap=tk.WORD)
                 except Exception:
                     pass
+        # Keep Memory Review's bold term heading scaled cleanly above body size.
+        srs_txt = getattr(self, "_srs_card_text", None)
+        if srs_txt is not None:
+            try:
+                srs_txt.tag_configure(
+                    "term",
+                    font=(spec["family"], min(34, int(spec["size"]) + 2), "bold"),
+                )
+            except Exception:
+                pass
         # The Prompt Library Title is an Entry (no spacing options) —
         # scale its font only. Its navigation LIST stays fixed, per the
         # index-stays-legible / content-scales rule above.
@@ -24878,8 +24912,13 @@ class BookReader:
             pass
 
     def open_srs_review(self) -> None:
-        """🧠 The flashcard review window: front → 👁 show answer →
-        rate 1-4 → next. Keyboard: Space shows, 1/2/3/4 rate."""
+        """🧠 Companion Memory Review (Batch 13 · Q53 Option A):
+        docked Floating Toolbar (▶ Read with 5 offline voices + highlight,
+        A−/A+ & Format, 🔴 Delete to safely retire cards), plain-English
+        memory-timer buttons with live FSRS comeback previews, persistent
+        confirmation banner, and Glossary deletion sync."""
+        from lyceum import srs as _srs_mod
+
         svc = self._srs_service()
         if svc is None:
             messagebox.showinfo(
@@ -24894,25 +24933,31 @@ class BookReader:
                 if existing.winfo_exists():
                     existing.lift()
                     existing.focus_force()
+                    hooks = getattr(self, "_srs_review_hooks", None)
+                    if hooks and "focus" in hooks:
+                        hooks["focus"]()
+                    if hooks and "refresh" in hooks:
+                        hooks["refresh"]()
                     return
             except tk.TclError:
                 pass
 
-        # Keep the card pool current: every Glossary term becomes a card.
-        # Idempotent — terms that already have cards are skipped.
+        # Keep the card pool in sync with Glossary: add any new Glossary terms
+        # AND retire any old glossary-sourced cards whose term was deleted.
         try:
             rows = self._db_query(
                 "SELECT term, definition FROM glossary "
                 "ORDER BY term COLLATE NOCASE")
             sync = svc.sync_from_glossary([(r[0], r[1]) for r in rows])
+            svc.retire_missing_sources("glossary", [r[0] for r in rows])
         except Exception:
             sync = {"added": 0}
 
         win = tk.Toplevel(self.root)
         self._srs_review_win = win
-        win.title("🧠 Memory Review — spaced repetition")
+        win.title("🧠 Memory Review — companion spaced recall")
         sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
-        w, h = min(780, sw - 80), min(560, sh - 140)
+        w, h = min(1160, sw - 60), min(680, sh - 100)
         win.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}"
                      f"+{max(0, (sh - h) // 2 - 20)}")
         win.configure(bg=BG_DARK)
@@ -24925,30 +24970,94 @@ class BookReader:
         tk.Label(header, textvariable=stats_var, bg=BG_PANEL, fg=FG_MUTED,
                  font=("Segoe UI", 10)).pack(side=tk.RIGHT)
 
+        meta = tk.Frame(win, bg=BG_DARK)
+        meta.pack(fill=tk.X, padx=18, pady=(8, 2))
         progress_var = tk.StringVar()
-        tk.Label(win, textvariable=progress_var, bg=BG_DARK, fg=FG_MUTED,
-                 font=("Segoe UI", 10, "bold")).pack(pady=(8, 0))
+        tk.Label(meta, textvariable=progress_var, bg=BG_DARK, fg=FG_MUTED,
+                 font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
         deck_var = tk.StringVar()
-        tk.Label(win, textvariable=deck_var, bg=BG_DARK, fg=FG_MUTED,
-                 font=("Segoe UI", 9)).pack(pady=(2, 0))
+        tk.Label(meta, textvariable=deck_var, bg=BG_DARK, fg=FG_MUTED,
+                 font=("Segoe UI", 9)).pack(side=tk.RIGHT)
 
-        # Card faces use the user's chosen reading font (dyslexia-first).
-        fam = self.font_family or "Segoe UI"
-        fsz = max(16, int(self.font_size or 14))
-        front_lbl = tk.Label(win, text="", bg=BG_DARK, fg=FG_TEXT,
-                             font=(fam, fsz, "bold"), wraplength=w - 60,
-                             justify=tk.LEFT)
-        front_lbl.pack(pady=(12, 4), padx=24)
-        back_lbl = tk.Label(win, text="", bg=BG_DARK, fg="#5eead4",
-                            font=(fam, fsz), wraplength=w - 60,
-                            justify=tk.LEFT)
-        back_lbl.pack(pady=(4, 6), padx=24)
+        # Pack bottom controls FIRST (side=BOTTOM) so A+ font scaling can
+        # never push Show answer / rating buttons / confirmation off-screen.
         feedback_var = tk.StringVar()
-        tk.Label(win, textvariable=feedback_var, bg=BG_DARK, fg=FG_MUTED,
-                 font=("Segoe UI", 10)).pack()
+        feedback_lbl = tk.Label(
+            win, textvariable=feedback_var, bg=BG_DARK, fg="#86efac",
+            font=("Segoe UI", 10, "bold"), anchor="w", justify=tk.LEFT,
+            wraplength=w - 60)
+        feedback_lbl.pack(side=tk.BOTTOM, fill=tk.X, padx=18, pady=(0, 10))
 
         btnrow = tk.Frame(win, bg=BG_DARK)
-        btnrow.pack(side=tk.BOTTOM, fill=tk.X, padx=16, pady=14)
+        btnrow.pack(side=tk.BOTTOM, fill=tk.X, padx=16, pady=(4, 6))
+
+        helper_var = tk.StringVar()
+        helper_lbl = tk.Label(
+            win, textvariable=helper_var, bg=BG_DARK, fg=FG_MUTED,
+            font=("Segoe UI", 10), anchor="w", justify=tk.LEFT,
+            wraplength=w - 60)
+        helper_lbl.pack(side=tk.BOTTOM, fill=tk.X, padx=18, pady=(4, 2))
+
+        # Scrollable read-only flashcard surface (enrolled in _apply_study_legibility
+        # and _mic_target so ▶ Read, Highlight, A−/A+, and Format work live).
+        card_host = tk.Frame(win, bg=BG_PANEL, highlightthickness=1,
+                             highlightbackground="#334155")
+        card_host.pack(fill=tk.BOTH, expand=True, padx=16, pady=(6, 4))
+        card_txt = tk.Text(
+            card_host, bg=BG_PANEL, fg=FG_TEXT, relief=tk.FLAT, bd=0,
+            wrap=tk.WORD, padx=22, pady=18, cursor="arrow",
+            highlightthickness=0, state=tk.DISABLED,
+            font=("Segoe UI", 14))
+        card_sb = tk.Scrollbar(card_host, command=card_txt.yview)
+        card_txt.configure(yscrollcommand=card_sb.set)
+        card_sb.pack(side=tk.RIGHT, fill=tk.Y)
+        card_txt.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        card_txt.tag_configure("term", foreground=FG_TEXT,
+                               font=("Segoe UI", 16, "bold"))
+        card_txt.tag_configure("answer", foreground="#5eead4")
+        _hl_hex = self.HIGHLIGHT_COLORS.get(
+            (self._ftb_read_color_var.get()
+             if getattr(self, "_ftb_read_color_var", None) is not None
+             else "Yellow"),
+            "#fde047")
+        card_txt.tag_configure("ftb_reading", background=_hl_hex,
+                               foreground="#0f172a")
+        card_txt.tag_raise("ftb_reading")
+        self._srs_card_text = card_txt
+
+        def _focus_card(_e=None):
+            try:
+                if card_txt.winfo_exists():
+                    self._mic_target = card_txt
+                    self._ftb_last_focus_target = card_txt
+            except tk.TclError:
+                pass
+
+        card_txt.bind("<FocusIn>", _focus_card, add="+")
+
+        def _stop_card_reading():
+            if (getattr(self, "_ftb_reading", False)
+                    and getattr(self, "_ftb_read_target", None) is card_txt):
+                try:
+                    self._ftb_read_toggle()
+                except Exception:
+                    pass
+
+        def _set_card_content(term_text: str, answer_text: str = "") -> None:
+            try:
+                card_txt.configure(state=tk.NORMAL)
+                card_txt.delete("1.0", tk.END)
+                if term_text:
+                    card_txt.insert(tk.END, term_text, ("term",))
+                if answer_text:
+                    card_txt.insert(tk.END, "\n\n")
+                    card_txt.insert(tk.END, answer_text, ("answer",))
+                card_txt.mark_set(tk.INSERT, "1.0")
+                card_txt.see("1.0")
+                card_txt.configure(state=tk.DISABLED)
+            except tk.TclError:
+                return
+            _focus_card()
 
         state = {"queue": [], "current": None, "shown": False, "done": 0}
 
@@ -24973,7 +25082,10 @@ class BookReader:
             else:
                 show_btn.pack(fill=tk.X, ipady=6)
 
-        def _next_card():
+        def _next_card(clear_feedback: bool = True):
+            _stop_card_reading()
+            if clear_feedback:
+                feedback_var.set("")
             if not state["queue"]:
                 try:
                     state["queue"] = svc.get_due_cards(limit=20)
@@ -24981,89 +25093,199 @@ class BookReader:
                     state["queue"] = []
             if not state["queue"]:
                 state["current"] = None
+                state["shown"] = False
                 deck_var.set("")
-                front_lbl.configure(text="🎉 All caught up!")
-                back_lbl.configure(
-                    text="Nothing is due right now. Cards come back when "
-                         "the schedule says it's the best time to remember "
-                         "them.")
+                _set_card_content(
+                    "🎉 All caught up!",
+                    "Nothing is due right now. Cards come back when your "
+                    "memory schedule says it's the best time to remember them.",
+                )
                 progress_var.set(f"{state['done']} reviewed this sitting")
-                feedback_var.set("")
+                helper_var.set("")
                 _show_buttons(False)
                 return
             card = state["queue"].pop(0)
             state["current"] = card
             state["shown"] = False
             deck_var.set(f"{card.deck_name}   ·   {card.state}")
-            front_lbl.configure(text=card.front)
-            back_lbl.configure(text="")
-            feedback_var.set("")
+            _set_card_content(card.front)
             remaining = len(state["queue"]) + 1
             progress_var.set(f"{remaining} to go · {state['done']} done")
+            helper_var.set(
+                "Try to recall the answer for a second, then press Show "
+                "answer — or press ▶ Read above to listen.")
             _show_buttons(False)
 
         def _show_answer(_e=None):
             if state["current"] is None or state["shown"]:
-                return
+                return "break"
+            _stop_card_reading()
             state["shown"] = True
-            back_lbl.configure(text=state["current"].back)
+            card = state["current"]
+            _set_card_content(card.front, card.back)
+            # Live non-mutating FSRS comeback preview on every button face.
+            try:
+                previews = svc.preview_rating_intervals(card.card_id)
+            except Exception:
+                previews = {}
+            for r_val, btn in zip((1, 2, 3, 4), rate_btns):
+                btn.configure(
+                    text=_srs_mod.format_rating_button_text(
+                        r_val, previews.get(r_val)))
+            feedback_var.set("")
+            helper_var.set(
+                "How well did you remember this? (Not a test — just tells "
+                "Sentinel when to bring it back.)")
             _show_buttons(True)
+            return "break"
 
         def _rate(rating):
             card = state["current"]
             if card is None or not state["shown"]:
-                return
+                return "break"
+            _stop_card_reading()
             try:
                 out = svc.review_card(card.card_id, rating)
             except Exception as e:
                 feedback_var.set(f"Could not save the review: {e}")
-                return
+                return "break"
             state["done"] += 1
-            days = out.interval_days
-            when = ("again in a few minutes" if days < 0.02
-                    else f"in about {days * 24:.0f} hours" if days < 1
-                    else f"in {days:.0f} day{'s' if days >= 1.5 else ''}")
-            feedback_var.set(f"Got it — this card comes back {when}.")
+            # Keep the comeback confirmation visible on the next card!
+            feedback_var.set(
+                _srs_mod.format_review_feedback(card.front, out.interval_days))
             self._srs_mark_scoreboard()
             _refresh_stats()
             self._srs_update_review_badge()
-            _next_card()
+            _next_card(clear_feedback=False)
+            return "break"
+
+        def _retire_current():
+            card = state["current"]
+            if card is None:
+                msg = "🧠 No active card to retire — you're all caught up."
+                feedback_var.set(msg)
+                self.set_status(msg)
+                return
+            short = " ".join((card.front or "").split())
+            if len(short) > 40:
+                short = short[:39].rstrip() + "…"
+            if not messagebox.askyesno(
+                "Retire card from Memory Review?",
+                f"Retire '{short}' from your Memory Review queue?\n\n"
+                "Nothing is destroyed: the card is safely archived out of "
+                "your review deck (your Glossary entry stays untouched "
+                "unless you delete it there).",
+                parent=win,
+            ):
+                return
+            _stop_card_reading()
+            try:
+                svc.suspend_card(card.card_id, True)
+            except Exception as e:
+                feedback_var.set(f"Could not retire card: {e}")
+                return
+            state["queue"] = [c for c in state["queue"]
+                              if c.card_id != card.card_id]
+            msg = f"🗃 Retired '{short}' from Memory Review."
+            feedback_var.set(msg)
+            self.set_status(msg)
+            _refresh_stats()
+            self._srs_update_review_badge()
+            _next_card(clear_feedback=False)
+
+        def _refresh_queue():
+            # Rebuild queue from live DB (e.g., after deleting a term in Glossary).
+            try:
+                fresh_due = svc.get_due_cards(limit=20)
+            except Exception:
+                fresh_due = []
+            due_ids = {c.card_id for c in fresh_due}
+            cur = state["current"]
+            if cur is not None and cur.card_id not in due_ids:
+                state["queue"] = fresh_due
+                _refresh_stats()
+                _next_card(clear_feedback=False)
+            else:
+                state["queue"] = [
+                    c for c in fresh_due
+                    if cur is None or c.card_id != cur.card_id
+                ]
+                _refresh_stats()
+                if cur is not None:
+                    remaining = len(state["queue"]) + 1
+                    progress_var.set(f"{remaining} to go · {state['done']} done")
 
         show_btn = tk.Button(
             btnrow, text="👁  Show answer   (Space)", command=_show_answer,
             font=("Segoe UI", 12, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
             activebackground=ACCENT_SLATE, relief=tk.FLAT, cursor="hand2",
             borderwidth=0)
+        rate_colors = {
+            1: ACCENT_RED,
+            2: ACCENT_AMBER,
+            3: ACCENT_GREEN,
+            4: ACCENT_CYAN,
+        }
         rate_btns = []
-        for r_val, r_txt, r_col in ((1, "1  Again", ACCENT_RED),
-                                    (2, "2  Hard", ACCENT_AMBER),
-                                    (3, "3  Good", ACCENT_GREEN),
-                                    (4, "4  Easy", ACCENT_CYAN)):
+        for r_val, r_txt, _slug in _srs_mod.REVIEW_RATING_CHOICES:
+            r_col = rate_colors[r_val]
             rate_btns.append(tk.Button(
                 btnrow, text=r_txt, command=lambda r=r_val: _rate(r),
-                font=("Segoe UI", 11, "bold"), bg=r_col, fg=_ink(r_col),
+                font=("Segoe UI", 10, "bold"), bg=r_col, fg=_ink(r_col),
                 activebackground=r_col, relief=tk.FLAT, pady=8,
                 cursor="hand2", borderwidth=0))
 
-        win.bind("<space>", _show_answer)
-        for r_key in (1, 2, 3, 4):
-            win.bind(str(r_key), lambda _e, rr=r_key: _rate(rr))
+        for target_w in (win, card_txt):
+            target_w.bind("<space>", _show_answer)
+            for r_key in (1, 2, 3, 4):
+                target_w.bind(str(r_key), lambda _e, rr=r_key: _rate(rr))
+
+        self._srs_review_hooks = {
+            "retire": _retire_current,
+            "refresh": _refresh_queue,
+            "focus": _focus_card,
+            "show": _show_answer,
+            "rate": _rate,
+            "state": state,
+            "rate_btns": rate_btns,
+            "feedback_var": feedback_var,
+            "helper_var": helper_var,
+        }
 
         def _close():
+            _stop_card_reading()
             self._srs_review_win = None
+            self._srs_card_text = None
+            self._srs_review_hooks = None
             self._srs_update_review_badge()
             try:
                 win.destroy()
             except tk.TclError:
                 pass
+            if getattr(self, "_ftb_dock_target", None) == "srs_review":
+                try:
+                    self._floating_toolbar_dock_to("main")
+                except tk.TclError:
+                    pass
+
         win.protocol("WM_DELETE_WINDOW", _close)
 
         if sync.get("added"):
             self.set_status(f"🧠 {sync['added']} new glossary "
                             f"card{'s' if sync['added'] != 1 else ''} "
                             "joined the review deck.")
+        try:
+            self._floating_toolbar_dock_to("srs_review")
+        except tk.TclError:
+            pass
+        self._apply_study_legibility()
         _refresh_stats()
         _next_card()
+        try:
+            card_txt.focus_set()
+        except tk.TclError:
+            pass
+        _focus_card()
 
     def _build_tab_glossary(self, parent: tk.Frame) -> None:
         scroll_host = tk.Frame(parent, bg=BG_DARK)
@@ -25338,7 +25560,28 @@ class BookReader:
                                      f"Delete glossary entry for '{term}'?"):
             return
         self._db_exec("DELETE FROM glossary WHERE id=?", (gid,))
+        # Batch 13 (Q53 Option A): retire matching glossary card in Memory
+        # Review so deleted terms never haunt the due queue.
+        retired = 0
+        try:
+            svc = self._srs_service()
+            if svc is not None:
+                retired = svc.retire_by_source("glossary", term)
+        except Exception:
+            pass
         self._refresh_tab_glossary()
+        self._srs_update_review_badge()
+        hooks = getattr(self, "_srs_review_hooks", None)
+        if hooks and "refresh" in hooks:
+            try:
+                if (getattr(self, "_srs_review_win", None) is not None
+                        and self._srs_review_win.winfo_exists()):
+                    hooks["refresh"]()
+            except tk.TclError:
+                pass
+        if retired:
+            self.set_status(
+                f"📒 Deleted '{term}' and retired its Memory Review card.")
 
     # ---- Workspace tab: Journal ----------------------------------------
     def _build_tab_journal(self, parent: tk.Frame) -> None:

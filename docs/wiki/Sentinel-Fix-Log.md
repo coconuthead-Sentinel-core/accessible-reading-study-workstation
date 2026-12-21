@@ -434,3 +434,38 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
   in _prompt_lib_save_from_toolbar() (🟡 Save): dispatch via classify_prompt_save(...)
   in _prompt_lib_remove_from_toolbar() (🔴 Delete): archive safely to Prompt Archive + DB
   ```
+
+---
+
+## Q53 — Companion Memory Review (Option A: Docked Toolbar, Plain-English Memory Timers, Safe Retire & Glossary Sync) (2026-12-20)
+- **Area:** `lyceum/srs.py`, `sentinel_personal_development.py` · **Branch:** `antigravity/qa-batch13-memory-review-companion-2026-12-20` · **Guard:** `tests/test_srs.py`, `tests/test_qa_batch13_memory_review_companion_2026_12_20.py`
+- **Proof:** `Memory Review` previously exposed unexplained Anki button jargon (`1 Again · 2 Hard · 3 Good · 4 Easy`) that read like question-difficulty choices, lacked Floating Toolbar docking for read-aloud (`▶ Read`) and `A−/A+` legibility, provided no way to retire unwanted cards (even after deleting a term from Glossary), and immediately erased its own comeback confirmation inside `_next_card()`. Adding pure formatting, non-mutating FSRS interval previews (`preview_rating_intervals`), and source-retirement helpers (`retire_by_source`, `retire_missing_sources`) in `lyceum/srs.py` turns the four buttons into plain-English companion timers (`1 Still learning (1 min)`, `2 Tough (~6 mins)`, `3 Got it! (~10 mins)`, `4 Know it cold (8 days)`) with a 1-line companion helper and keeps Glossary deletions synced automatically. Replacing static card labels with a scrollable read-only `tk.Text` surface enrolled in `_apply_study_legibility()`, `_mic_target`, `_floating_toolbar_dock_to("srs_review")`, and `_srs_review_remove_from_toolbar()` enables all 5 offline voices with follow-along highlight, live zoom/OpenDyslexic formatting, one-click `🔴 Delete` card retirement (`suspended=1`, never destroying history), and a persistent bottom confirmation bar. Verified by headless SRS tests, real-Tk UI/Glossary-sync tests, live High-DPI `PrintWindow` capture, and `scripts/ci_test_gate.py` (`1,440` passing, `0` skipped).
+- **Pseudocode:**
+  ```text
+  REVIEW_RATING_CHOICES = (1:"1  Still learning", 2:"2  Tough", 3:"3  Got it!", 4:"4  Know it cold")
+
+  function format_interval_short(days):
+      mins = max(0, days) * 1440
+      if mins < 1.5: return "1 min"
+      if mins < 59.5: return f"~{round(mins)} mins"
+      if days < 1.0: return "~1 hr" / f"~{hrs} hrs"
+      if days < 1.5: return "1 day"
+      if days < 30.0: return f"{round(days)} days"
+      return "~1 month" / f"~{months} months"
+
+  in SRSService:
+      preview_rating_intervals(card_id) -> simulate ratings 1..4 on Card copy (read-only)
+      retire_by_source(source_kind, source_ref) -> UPDATE memory_cards SET suspended=1
+      retire_missing_sources(source_kind, active_refs) -> suspend orphaned source cards
+
+  in open_srs_review():
+      sync_from_glossary(rows) AND retire_missing_sources("glossary", active_terms)
+      dock Floating Toolbar to "srs_review" (restore to "main" on close)
+      render card inside read-only tk.Text enrolled in _apply_study_legibility & _mic_target
+      on _show_answer(): show helper + populate 4 buttons with live preview_rating_intervals
+      on _rate() / _retire_current(): preserve feedback banner across _next_card(clear_feedback=False)
+      wire _srs_review_remove_from_toolbar() (🔴 Delete) -> confirm & suspend_card(card_id, True)
+
+  in _delete_glossary_selected():
+      DELETE FROM glossary; svc.retire_by_source("glossary", term); update review badge + open queue
+  ```
