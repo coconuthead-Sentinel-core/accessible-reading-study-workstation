@@ -4590,10 +4590,10 @@ class BookReader:
                      # surface so A−/A+ and Format (OpenDyslexic, ADHD, etc.)
                      # rescale the card live alongside every other Study pane.
                      "_srs_card_text",
-                     # Batch 14 (Q54 Path 1): enroll AI Chat history & input
-                     # so A−/A+ and Format (OpenDyslexic, ADHD, etc.) rescale
-                     # AI Chat live alongside every other Study pane.
-                     "_ai_chat_history", "_ai_chat_input"):
+                     # Batch 14/15 (Q54/Q55): AI Chat history scales all the
+                     # way up to 32pt OpenDyslexic; _ai_chat_input uses a
+                     # capped compact spec below so it never crushes history.
+                     "_ai_chat_history"):
             w = getattr(self, attr, None)
             if w is not None:
                 try:
@@ -4601,6 +4601,22 @@ class BookReader:
                                 spacing3=spec["spacing3"], wrap=tk.WORD)
                 except Exception:
                     pass
+        # AI Chat composer honors the owner's chosen font family (OpenDyslexic,
+        # etc.) capped at 16pt with compact spacing so 2 lines stay sleek even
+        # at 175% High-DPI (Batch 15 · Q55).
+        ai_inp = getattr(self, "_ai_chat_input", None)
+        if ai_inp is not None:
+            try:
+                from lyceum import chat_specialist as _cs
+                ispec = _cs.input_legibility_spec(spec)
+                ai_inp.configure(
+                    font=(ispec["family"], ispec["size"]),
+                    spacing1=ispec["spacing1"],
+                    spacing3=ispec["spacing3"],
+                    wrap=tk.WORD,
+                )
+            except Exception:
+                pass
         # Keep AI Chat speaker headers scaled cleanly alongside chat text.
         ai_hist = getattr(self, "_ai_chat_history", None)
         if ai_hist is not None:
@@ -6627,18 +6643,27 @@ class BookReader:
             return f"Web search failed: {type(e).__name__}: {e}"
 
     def _build_tab_ai_chat(self, parent: tk.Frame) -> None:
-        """Builds the Calm Local Specialist AI Chat panel (Batch 14 · Q54 Path 1):
-        strict single total-context budget + live word meter, explicit single-focus
-        'Look in:' picker, short 2-turn conversation memory, 4 Small-Model Quick
-        Jobs, live A−/A+ & Format legibility, and opt-in Auto-Read."""
+        """Builds the Calm Local Specialist AI Chat panel (Batch 14/15 · Q54/Q55):
+        5-row grid layout guaranteeing roomy 12-32pt Chat History, unclipped
+        Quick jobs & Look in bars, and a right-locked Send button at every DPI
+        and OpenDyslexic zoom level."""
         from lyceum import chat_specialist as _cs
 
         self._ai_chat_turns: list[tuple[str, str]] = []
 
-        head = tk.Frame(parent, bg=BG_PANEL, padx=12, pady=8)
-        head.pack(side=tk.TOP, fill=tk.X)
-        tk.Label(head, text="🤖 AI Chat — Local Specialist", bg=BG_PANEL,
-                 fg=FG_TEXT, font=("Segoe UI", 13, "bold")).pack(side=tk.LEFT)
+        # Dedicated grid host below Study Workspace's outer room sign so pack
+        # (room sign) and grid (5-row chat layout) never clash on parent.
+        layout = tk.Frame(parent, bg=BG_DARK)
+        layout.pack(fill=tk.BOTH, expand=True)
+        layout.grid_columnconfigure(0, weight=1)
+        layout.grid_rowconfigure(1, weight=1, minsize=140)
+
+        # Row 0: Slim utility strip (no duplicate 'AI Chat' title under Study's sign)
+        head = tk.Frame(layout, bg=BG_PANEL, padx=12, pady=4)
+        head.grid(row=0, column=0, sticky="ew")
+        tk.Label(head, text="Local Specialist · private & offline on this laptop",
+                 bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 9)
+                 ).pack(side=tk.LEFT)
 
         def _clear_chat_screen(confirm: bool = True):
             if confirm and not tk.messagebox.askyesno(
@@ -6659,7 +6684,7 @@ class BookReader:
                   bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
                   activebackground=ACCENT_SLATE,
                   font=("Segoe UI", 9, "bold"), relief=tk.FLAT,
-                  padx=10, cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
+                  padx=10, pady=2, cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
 
         self._ai_auto_read_var = tk.BooleanVar(value=False)
         tk.Checkbutton(
@@ -6669,32 +6694,49 @@ class BookReader:
             font=("Segoe UI", 9, "bold"), cursor="hand2",
         ).pack(side=tk.RIGHT, padx=(0, 12))
 
-        # 1. Input area (packed BOTTOM first so A+ zoom never clips controls)
-        input_frame = tk.Frame(parent, bg=BG_DARK)
-        input_frame.pack(side=tk.BOTTOM, fill=tk.X, padx=10, pady=(4, 10))
+        # Row 1: Roomy scrollable Chat History (weight=1, minsize=140; width=1/height=4
+        # so 32pt OpenDyslexic never balloons requested size past the window).
+        history_frame = tk.Frame(layout, bg=BG_DARK)
+        history_frame.grid(row=1, column=0, sticky="nsew", padx=10, pady=(6, 4))
 
-        chat_input = tk.Text(input_frame, height=4, bg=BG_PANEL, fg=FG_TEXT,
-                             font=("Segoe UI", 10), wrap=tk.WORD,
-                             insertbackground=FG_TEXT, relief=tk.FLAT,
-                             padx=8, pady=6)
-        chat_input.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        self._ai_chat_input = chat_input
-        self._ai_chat_input.bind(
-            "<FocusIn>",
-            lambda _e: self._set_mic_target(self._ai_chat_input), add="+")
-        self._attach_clipboard_menu(
-            chat_input, clear_cmd=lambda: self._clear_input(chat_input),
-            clear_label="Clear", track_for_mic=False)
+        chat_history = tk.Text(history_frame, width=1, height=4, bg=BG_PANEL,
+                               fg=FG_TEXT, font=("Segoe UI", 10), wrap=tk.WORD,
+                               insertbackground=FG_TEXT, state=tk.DISABLED,
+                               relief=tk.FLAT, padx=12, pady=10)
+        scroll = tk.Scrollbar(history_frame, command=chat_history.yview)
+        chat_history.configure(yscrollcommand=scroll.set)
+        scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        chat_history.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self._ai_chat_history = chat_history
+        self._ai_chat_history.bind(
+            "<1>",
+            lambda _e: self._set_mic_target(self._ai_chat_history), add="+")
+        self._attach_clipboard_menu(chat_history, track_for_mic=False)
 
-        btn_send = tk.Button(
-            input_frame, text="Send", bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
-            activebackground=ACCENT_CYAN, font=("Segoe UI", 10, "bold"),
-            relief=tk.FLAT, padx=18, cursor="hand2", borderwidth=0)
-        btn_send.pack(side=tk.RIGHT, fill=tk.Y, padx=(10, 0))
+        chat_history.tag_config("You", foreground=ACCENT_CYAN,
+                                font=("Segoe UI", 10, "bold"))
+        chat_history.tag_config("Sentinel", foreground=ACCENT_PURPLE,
+                                font=("Segoe UI", 10, "bold"))
+        chat_history.tag_config("Error", foreground="#ff6b6b",
+                                font=("Segoe UI", 10, "bold"))
+        _hl_hex = self.HIGHLIGHT_COLORS.get(
+            (self._ftb_read_color_var.get()
+             if getattr(self, "_ftb_read_color_var", None) is not None
+             else "Yellow"),
+            "#fde047")
+        chat_history.tag_configure("ftb_reading", background=_hl_hex,
+                                   foreground="#0f172a")
+        chat_history.tag_raise("ftb_reading")
 
-        # 2. Single-focus "Look in:" picker + Attach + Live Word-Budget Meter
-        context_bar = tk.Frame(parent, bg=BG_DARK)
-        context_bar.pack(side=tk.BOTTOM, fill=tk.X, padx=12, pady=(2, 2))
+        # Row 2: Four one-click Small-Model Quick Jobs tuned for llama3.2:3b
+        quick_bar = tk.Frame(layout, bg=BG_DARK)
+        quick_bar.grid(row=2, column=0, sticky="ew", padx=12, pady=(2, 2))
+        tk.Label(quick_bar, text="Quick jobs:", bg=BG_DARK, fg=FG_MUTED,
+                 font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=(0, 6))
+
+        # Row 3: Single-focus "Look in:" picker + Attach + Live Word-Budget Meter
+        context_bar = tk.Frame(layout, bg=BG_DARK)
+        context_bar.grid(row=3, column=0, sticky="ew", padx=12, pady=(2, 2))
         tk.Label(context_bar, text="Look in:", bg=BG_DARK, fg=FG_MUTED,
                  font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=(0, 6))
 
@@ -6731,11 +6773,33 @@ class BookReader:
             fg=FG_MUTED, font=("Segoe UI", 9, "bold"), anchor="e")
         self._ai_budget_lbl.pack(side=tk.RIGHT, padx=(8, 0))
 
-        # 3. Four one-click Small-Model Quick Jobs tuned for llama3.2:3b
-        quick_bar = tk.Frame(parent, bg=BG_DARK)
-        quick_bar.pack(side=tk.BOTTOM, fill=tk.X, padx=12, pady=(2, 2))
-        tk.Label(quick_bar, text="Quick jobs:", bg=BG_DARK, fg=FG_MUTED,
-                 font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=(0, 6))
+        # Row 4: Compact 2-line scrollable composer with Send packed FIRST on right
+        # (width=1 on Text + Send packed first guarantees Send NEVER clips off-screen!).
+        input_frame = tk.Frame(layout, bg=BG_DARK)
+        input_frame.grid(row=4, column=0, sticky="ew", padx=10, pady=(4, 8))
+
+        btn_send = tk.Button(
+            input_frame, text="Send", bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
+            activebackground=ACCENT_CYAN, font=("Segoe UI", 10, "bold"),
+            relief=tk.FLAT, padx=18, cursor="hand2", borderwidth=0)
+        btn_send.pack(side=tk.RIGHT, fill=tk.Y, padx=(8, 0))
+        self._ai_send_btn = btn_send
+
+        chat_input = tk.Text(input_frame, width=1, height=2, bg=BG_PANEL,
+                             fg=FG_TEXT, font=("Segoe UI", 10), wrap=tk.WORD,
+                             insertbackground=FG_TEXT, relief=tk.FLAT,
+                             padx=8, pady=6)
+        input_sb = tk.Scrollbar(input_frame, command=chat_input.yview)
+        chat_input.configure(yscrollcommand=input_sb.set)
+        input_sb.pack(side=tk.RIGHT, fill=tk.Y)
+        chat_input.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self._ai_chat_input = chat_input
+        self._ai_chat_input.bind(
+            "<FocusIn>",
+            lambda _e: self._set_mic_target(self._ai_chat_input), add="+")
+        self._attach_clipboard_menu(
+            chat_input, clear_cmd=lambda: self._clear_input(chat_input),
+            clear_label="Clear", track_for_mic=False)
 
         def _apply_job(job_key: str):
             try:
@@ -6779,39 +6843,6 @@ class BookReader:
 
         chat_input.bind("<<Modified>>", _coach_on_modified, add="+")
         chat_input.focus_set()
-
-        # 4. History area (packed TOP, consumes remaining space)
-        history_frame = tk.Frame(parent, bg=BG_DARK)
-        history_frame.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=10, pady=(10, 4))
-
-        chat_history = tk.Text(history_frame, bg=BG_PANEL, fg=FG_TEXT,
-                               font=("Segoe UI", 10), wrap=tk.WORD,
-                               insertbackground=FG_TEXT, state=tk.DISABLED,
-                               relief=tk.FLAT, padx=12, pady=10)
-        scroll = tk.Scrollbar(history_frame, command=chat_history.yview)
-        chat_history.configure(yscrollcommand=scroll.set)
-        scroll.pack(side=tk.RIGHT, fill=tk.Y)
-        chat_history.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        self._ai_chat_history = chat_history
-        self._ai_chat_history.bind(
-            "<1>",
-            lambda _e: self._set_mic_target(self._ai_chat_history), add="+")
-        self._attach_clipboard_menu(chat_history, track_for_mic=False)
-
-        chat_history.tag_config("You", foreground=ACCENT_CYAN,
-                                font=("Segoe UI", 10, "bold"))
-        chat_history.tag_config("Sentinel", foreground=ACCENT_PURPLE,
-                                font=("Segoe UI", 10, "bold"))
-        chat_history.tag_config("Error", foreground="#ff6b6b",
-                                font=("Segoe UI", 10, "bold"))
-        _hl_hex = self.HIGHLIGHT_COLORS.get(
-            (self._ftb_read_color_var.get()
-             if getattr(self, "_ftb_read_color_var", None) is not None
-             else "Yellow"),
-            "#fde047")
-        chat_history.tag_configure("ftb_reading", background=_hl_hex,
-                                   foreground="#0f172a")
-        chat_history.tag_raise("ftb_reading")
 
         def _append_msg(tag: str, text: str):
             chat_history.config(state=tk.NORMAL)
@@ -7020,6 +7051,11 @@ class BookReader:
             "budget_var": self._ai_budget_var,
             "look_in_var": self._ai_look_in_var,
             "auto_read_var": self._ai_auto_read_var,
+            "head": head,
+            "quick_bar": quick_bar,
+            "context_bar": context_bar,
+            "input_frame": input_frame,
+            "send_btn": btn_send,
         }
 
     def open_password_strength(self) -> None:

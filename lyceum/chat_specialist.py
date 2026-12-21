@@ -87,6 +87,35 @@ LOCAL_SPECIALIST_SYSTEM: str = (
 _TURN_FRAMING_TOKENS = 8
 #: Marker appended whenever retrieved context is trimmed to fit the window.
 TRIM_MARKER = " … [trimmed to fit local window]"
+#: Maximum font size for the compact 2-line AI Chat composer (Q55).
+#: Keeps OpenDyslexic / chosen accessible family while preventing a zoomed
+#: 28-32pt input box from ballooning past 300px on 175% High-DPI and crushing
+#: Chat History (which scales freely all the way to 32pt).
+INPUT_MAX_FONT_SIZE = 16
+
+
+def input_legibility_spec(
+    spec: dict, max_size: int = INPUT_MAX_FONT_SIZE
+) -> dict:
+    """Derive a compact composer legibility spec from the active Study preset.
+
+    Honors the owner's chosen accessible font family (e.g. OpenDyslexic) while
+    capping size to ``max_size`` (at least 12pt per BDA minimum) and compact
+    2px line spacing so the 2-line composer never crushes Chat History.
+    """
+    raw_size = spec.get("size") if isinstance(spec, dict) else 14
+    try:
+        sz = int(raw_size)
+    except (TypeError, ValueError):
+        sz = 14
+    fam = (spec.get("family") if isinstance(spec, dict) else None) or "Segoe UI"
+    return {
+        "family": str(fam),
+        "size": min(int(max_size), max(12, sz)),
+        "spacing1": 2,
+        "spacing3": 2,
+        "wrap": "word",
+    }
 
 
 def source_key_for_label(label: str) -> str:

@@ -44,6 +44,27 @@ class TestSourcesAndQuickJobs(unittest.TestCase):
         with self.assertRaises(ValueError):
             cs.apply_quick_job("bogus", "hi")
 
+    def test_input_legibility_spec_honors_family_and_caps_composer_size(self):
+        big = {
+            "family": "OpenDyslexic",
+            "size": 32,
+            "spacing1": 6,
+            "spacing3": 6,
+            "wrap": "word",
+        }
+        out = cs.input_legibility_spec(big)
+        self.assertEqual(out["family"], "OpenDyslexic")
+        self.assertEqual(out["size"], cs.INPUT_MAX_FONT_SIZE)
+        self.assertEqual((out["spacing1"], out["spacing3"]), (2, 2))
+
+        small = {"family": "Verdana", "size": 14, "spacing1": 6, "spacing3": 6}
+        out_small = cs.input_legibility_spec(small)
+        self.assertEqual(out_small["family"], "Verdana")
+        self.assertEqual(out_small["size"], 14)
+
+        tiny = {"family": "Segoe UI", "size": 8}
+        self.assertEqual(cs.input_legibility_spec(tiny)["size"], 12)
+
 
 class TestBudgetAndTurnAssembly(unittest.TestCase):
     def setUp(self):

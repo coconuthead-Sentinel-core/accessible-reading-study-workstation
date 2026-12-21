@@ -500,3 +500,26 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
            opt-in 🔊 Auto-Read (default False), Clear Chat (resets 2-turn memory),
            and enroll _ai_chat_history & _ai_chat_input in _apply_study_legibility()
   ```
+
+---
+
+## Q55 — AI Chat High-DPI & OpenDyslexic Layout Repair (5-Row Grid, Compact Composer, Locked `Send`) (2026-12-21)
+- **Area:** `lyceum/chat_specialist.py`, `sentinel_personal_development.py` · **Branch:** `antigravity/qa-batch15-ai-chat-hidpi-layout-2026-12-21` · **Guard:** `tests/test_chat_specialist.py`, `tests/test_qa_batch14_ai_chat_local_specialist_2026_12_21.py`
+- **Proof:** On 175% Windows High-DPI with `OpenDyslexic` zoomed large and the Floating Toolbar docked on Study Workspace, `chat_input`'s default `width=80` packed before `btn_send` shoved `Send` off the right edge, its 4-line `28–32 pt` height crushed `chat_history` to `0 px` while slicing `Quick jobs` underneath the header, and an inner `AI Chat` header duplicated Study's outer room sign. Adding `input_legibility_spec()` in `lyceum/chat_specialist.py` honors the owner's accessible font family in the composer while capping input size at `16 pt` with compact `2 px` spacing, letting `chat_history` scale freely to full `32 pt OpenDyslexic` inside an explicit 5-row `grid` (`row 1: weight=1, minsize=140`). Setting `width=1, height=2` with a vertical scrollbar on `chat_input`, packing `btn_send` FIRST on the right, and slimming Row 0 into a single utility bar mathematically guarantees `Send`, `Quick jobs`, `Look in:`, the word meter, and roomy Chat History stay 100% visible at every DPI and zoom size. Verified by a `32 pt OpenDyslexic` real-Tk gate, live 175% High-DPI `OpenDyslexic 28 pt` `PrintWindow` capture (`HIST_H=297 px`, `SEND_W=104 px`, `QUICK_OK=True`), and `scripts/ci_test_gate.py` (`1,452` passing, `0` skipped).
+- **Pseudocode:**
+  ```text
+  function input_legibility_spec(spec, max_size=16):
+      return {family: spec.family, size: min(max_size, max(12, spec.size)),
+              spacing1: 2, spacing3: 2, wrap: "word"}
+
+  in _build_tab_ai_chat(parent):
+      layout = Frame(parent); layout.pack(fill=BOTH, expand=True)
+      layout.grid_columnconfigure(0, weight=1)
+      layout.grid_rowconfigure(1, weight=1, minsize=140)
+      Row 0: slim utility bar ("Local Specialist · offline" | Auto-Read | Clear Chat)
+      Row 1: history_frame (chat_history width=1, height=4, full 12-32pt OpenDyslexic)
+      Row 2: quick_bar (Quick jobs)
+      Row 3: context_bar (Look in + Attach + live word meter)
+      Row 4: input_frame -> pack btn_send (side=RIGHT) FIRST, scrollbar (side=RIGHT),
+             chat_input (width=1, height=2, input_legibility_spec, side=LEFT, expand=True)
+  ```

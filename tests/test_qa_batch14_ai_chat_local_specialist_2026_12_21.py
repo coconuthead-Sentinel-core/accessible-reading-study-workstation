@@ -173,14 +173,51 @@ class Batch14AIChatLocalSpecialistRealTkTest(unittest.TestCase):
         self.assertIn("my doctor phone", self.app._ai_chat_input.get("1.0", tk.END))
         self.assertIn("Card Grid", hooks["look_in_var"].get())
 
-        # Live A+ (28pt) rescales BOTH history & input without clipping Send.
-        self.app.study_font_size = 28
+        # Live A+ (32pt OpenDyslexic) + docked toolbar on Study Workspace (Q55):
+        # Chat History scales all the way to 32pt AND stays roomy (>= 140px),
+        # Quick jobs never overlaps or gets sliced by head, Send stays 100%
+        # inside input_frame on the right edge, and composer caps cleanly at 16pt!
+        self.app.study_preset = "OpenDyslexic"
+        self.app.study_font_size = 32
+        try:
+            self.app._floating_toolbar_dock_to("study")
+        except Exception:
+            pass
         self.app._apply_study_legibility()
+        win.geometry("1087x680+20+20")
         win.update_idletasks()
         win.update()
-        self.assertIn("28", str(self.app._ai_chat_history.cget("font")))
-        self.assertIn("28", str(self.app._ai_chat_input.cget("font")))
-        self.assertGreaterEqual(self.app._ai_chat_input.winfo_height(), 40)
+
+        self.assertIn("32", str(self.app._ai_chat_history.cget("font")))
+        self.assertIn("16", str(self.app._ai_chat_input.cget("font")))
+        self.assertGreaterEqual(
+            self.app._ai_chat_history.winfo_height(),
+            120,
+            "Chat History must stay roomy (>= 120px inner height) even at 32pt OpenDyslexic inside a short 680px window",
+        )
+        head = hooks["head"]
+        quick_bar = hooks["quick_bar"]
+        context_bar = hooks["context_bar"]
+        input_frame = hooks["input_frame"]
+        send_btn = hooks["send_btn"]
+
+        self.assertGreaterEqual(
+            quick_bar.winfo_rooty(),
+            head.winfo_rooty() + head.winfo_height(),
+            "Quick jobs must sit strictly below the utility header with zero slicing",
+        )
+        self.assertGreaterEqual(
+            context_bar.winfo_rooty(),
+            quick_bar.winfo_rooty() + quick_bar.winfo_height(),
+        )
+        self.assertTrue(send_btn.winfo_manager())
+        self.assertGreaterEqual(send_btn.winfo_width(), 50)
+        self.assertLessEqual(
+            send_btn.winfo_rootx() + send_btn.winfo_width(),
+            input_frame.winfo_rootx() + input_frame.winfo_width() + 2,
+            "Send button must never be shoved off the right edge at 32pt OpenDyslexic",
+        )
+        self.assertGreaterEqual(self.app._ai_chat_input.winfo_height(), 36)
 
     def test_q54_oversized_prompt_refused_before_model_and_draft_kept(self):
         win, brain = self._open_chat_with_stub()

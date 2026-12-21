@@ -55,10 +55,14 @@ Nano Banana schematic `9b9f3fa` — Owner UAT ✅ 2026-12-21), and **Batch 14**
 (`Q54` Path 1: AI Chat Calm Local Specialist with strict total word budget,
 single-focus `Look in:` picker, 2-turn memory, 4 Small-Model Quick Jobs, live
 `A−/A+` & `Format` legibility, and opt-in `🔊 Auto-Read`, blueprint `3a8bb22`),
+and **Batch 15** (`Q55`: AI Chat 5-row grid High-DPI & `OpenDyslexic` layout
+repair guaranteeing roomy `32 pt` Chat History, unclipped `Quick jobs`, compact
+2-line composer, and right-locked `Send`, Nano Banana schematic `7479a8d`),
 start at the
 [Sentinel Running Fix Log](Sentinel-Fix-Log.md) (governed by
 [.claude/skills/sentinel-fix-log/SKILL.md](../../.claude/skills/sentinel-fix-log/SKILL.md)),
 [Shop Foreman Handoff Log (2026-12-20)](../foreman/FOREMAN_LOG_2026-12-20.md),
+[Batch 15 Work Order & Nano Banana Diagram](../work-orders/QA-BATCH-2026-12-21-batch15-ai-chat-hidpi-layout.md),
 [Batch 14 Work Order & Blueprint Schematic](../work-orders/QA-BATCH-2026-12-21-batch14-ai-chat-local-specialist.md),
 [Batch 13 Work Order & Nano Banana Diagram](../work-orders/QA-BATCH-2026-12-20-batch13-memory-review-companion.md),
 [Batch 12 Work Order & Nano Banana Diagram](../work-orders/QA-BATCH-2026-12-20-batch12-prompt-library-traffic-light.md),
