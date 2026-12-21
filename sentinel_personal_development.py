@@ -4589,7 +4589,11 @@ class BookReader:
                      # Batch 13 (Q53 Option A): enroll Memory Review's flashcard
                      # surface so A−/A+ and Format (OpenDyslexic, ADHD, etc.)
                      # rescale the card live alongside every other Study pane.
-                     "_srs_card_text"):
+                     "_srs_card_text",
+                     # Batch 14 (Q54 Path 1): enroll AI Chat history & input
+                     # so A−/A+ and Format (OpenDyslexic, ADHD, etc.) rescale
+                     # AI Chat live alongside every other Study pane.
+                     "_ai_chat_history", "_ai_chat_input"):
             w = getattr(self, attr, None)
             if w is not None:
                 try:
@@ -4597,6 +4601,15 @@ class BookReader:
                                 spacing3=spec["spacing3"], wrap=tk.WORD)
                 except Exception:
                     pass
+        # Keep AI Chat speaker headers scaled cleanly alongside chat text.
+        ai_hist = getattr(self, "_ai_chat_history", None)
+        if ai_hist is not None:
+            try:
+                hdr_font = (spec["family"], spec["size"], "bold")
+                for tag_name in ("You", "Sentinel", "Error"):
+                    ai_hist.tag_configure(tag_name, font=hdr_font)
+            except Exception:
+                pass
         # Keep Memory Review's bold term heading scaled cleanly above body size.
         srs_txt = getattr(self, "_srs_card_text", None)
         if srs_txt is not None:
@@ -6121,13 +6134,28 @@ class BookReader:
         CAP = 2_000_000   # keep the whole doc (capped); we retrieve from it per-question
         self._ai_attachment = {"name": name, "text": text[:CAP]}
         kb = max(1, len(text) // 1024)
-        hint = "I'll pull the relevant parts" if len(text) > 6000 else "full text"
+        hint = "relevant part trimmed to fit" if len(text) > 4000 else "fits cleanly"
         self._set_attach_label(f"📎 {name} ({kb} KB — {hint})    ✕ remove", FG_TEXT)
+        look_var = getattr(self, "_ai_look_in_var", None)
+        if look_var is not None:
+            try:
+                from lyceum import chat_specialist as _cs
+                look_var.set(_cs.source_label_for_key("file"))
+            except Exception:
+                pass
 
     def _ai_chat_clear_attachment(self, _event=None) -> None:
         """Remove the pending chat attachment (✕, or after it has been sent)."""
         self._ai_attachment = None
         self._set_attach_label("", FG_MUTED)
+        look_var = getattr(self, "_ai_look_in_var", None)
+        if look_var is not None:
+            try:
+                from lyceum import chat_specialist as _cs
+                if _cs.source_key_for_label(look_var.get()) == "file":
+                    look_var.set(_cs.source_label_for_key("none"))
+            except Exception:
+                pass
 
     def _preindex_library(self) -> None:
         """Build the cached Library index (.docx/.pdf/.md/.txt/.html) in the
@@ -6195,17 +6223,47 @@ class BookReader:
                               force_lane)
 
     def _ai_prompt_budget(self):
-        """The real context budget of the local model (GATE-22 V1)."""
+        """The real context budget of the local model (GATE-22 V1 / Q54)."""
+        from lyceum import chat_specialist as _cs
         from lyceum import prompt_budget as _pb
         try:
-            import ai_brain
-            system = ai_brain.DEFAULT_SYSTEM
+            system = _cs.LOCAL_SPECIALIST_SYSTEM
             brain = getattr(self, "_ai_brain", None)
             num_ctx = int(getattr(brain, "num_ctx", 0) or
                           os.environ.get("SENTINEL_AI_NUM_CTX", "2048"))
         except Exception:
             system, num_ctx = "", 2048
         return _pb.budget(num_ctx, system)
+
+    def _ai_update_budget_meter(self) -> None:
+        """Live word-budget meter under AI Chat (Batch 14 · Q54 Path 1).
+        Shows the real local model ceiling BEFORE sending so Ollama never
+        silently drops an oversized prompt."""
+        var = getattr(self, "_ai_budget_var", None)
+        lbl = getattr(self, "_ai_budget_lbl", None)
+        inp = getattr(self, "_ai_chat_input", None)
+        if var is None or inp is None:
+            return
+        try:
+            text = inp.get("1.0", tk.END).strip()
+        except tk.TclError:
+            return
+        try:
+            from lyceum import chat_specialist as _cs
+            label, level = _cs.budget_meter_state(text, self._ai_prompt_budget())
+        except Exception:
+            return
+        var.set(label)
+        if lbl is not None:
+            try:
+                fg = (
+                    "#f87171" if level == "over" else
+                    "#fbbf24" if level == "warn" else
+                    FG_MUTED
+                )
+                lbl.configure(fg=fg)
+            except tk.TclError:
+                pass
 
     def _open_draft_doc_dialog(self) -> None:
         """📄 Describe a document; the assistant drafts it and the app
@@ -6569,69 +6627,147 @@ class BookReader:
             return f"Web search failed: {type(e).__name__}: {e}"
 
     def _build_tab_ai_chat(self, parent: tk.Frame) -> None:
-        """Builds the AI Chat panel into the Study Workspace."""
+        """Builds the Calm Local Specialist AI Chat panel (Batch 14 · Q54 Path 1):
+        strict single total-context budget + live word meter, explicit single-focus
+        'Look in:' picker, short 2-turn conversation memory, 4 Small-Model Quick
+        Jobs, live A−/A+ & Format legibility, and opt-in Auto-Read."""
+        from lyceum import chat_specialist as _cs
+
+        self._ai_chat_turns: list[tuple[str, str]] = []
+
         head = tk.Frame(parent, bg=BG_PANEL, padx=12, pady=8)
         head.pack(side=tk.TOP, fill=tk.X)
-        tk.Label(head, text="🤖 AI Chatbot Assistant", bg=BG_PANEL, fg=FG_TEXT,
-                 font=("Segoe UI", 13, "bold")).pack(side=tk.LEFT)
-                 
-        def _clear_chat_screen():
-            if tk.messagebox.askyesno("Clear Chat?", "Are you sure you want to clear the AI Chat conversation?"):
-                self._ai_chat_history.config(state=tk.NORMAL)
-                self._ai_chat_history.delete("1.0", tk.END)
-                self._ai_chat_history.config(state=tk.DISABLED)
-                
-        tk.Button(head, text="🧹 Clear Chat", command=_clear_chat_screen,
-                  bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE), activebackground=ACCENT_SLATE,
-                  font=("Segoe UI", 9, "bold"), relief=tk.FLAT, padx=10).pack(side=tk.RIGHT)
+        tk.Label(head, text="🤖 AI Chat — Local Specialist", bg=BG_PANEL,
+                 fg=FG_TEXT, font=("Segoe UI", 13, "bold")).pack(side=tk.LEFT)
 
-        # 1. Input area (packed BOTTOM first so it never gets squeezed out)
+        def _clear_chat_screen(confirm: bool = True):
+            if confirm and not tk.messagebox.askyesno(
+                "Clear Chat?",
+                "Clear the AI Chat screen and reset the 2-turn conversation memory?",
+            ):
+                return
+            self._ai_chat_turns = []
+            self._ai_chat_history.config(state=tk.NORMAL)
+            self._ai_chat_history.delete("1.0", tk.END)
+            self._ai_chat_history.config(state=tk.DISABLED)
+            try:
+                self.set_status("🤖 Chat cleared — 2-turn memory reset.")
+            except Exception:
+                pass
+
+        tk.Button(head, text="🧹 Clear Chat", command=_clear_chat_screen,
+                  bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
+                  activebackground=ACCENT_SLATE,
+                  font=("Segoe UI", 9, "bold"), relief=tk.FLAT,
+                  padx=10, cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
+
+        self._ai_auto_read_var = tk.BooleanVar(value=False)
+        tk.Checkbutton(
+            head, text="🔊 Auto-Read", variable=self._ai_auto_read_var,
+            bg=BG_PANEL, fg=FG_TEXT, selectcolor=BG_INPUT,
+            activebackground=BG_PANEL, activeforeground=FG_TEXT,
+            font=("Segoe UI", 9, "bold"), cursor="hand2",
+        ).pack(side=tk.RIGHT, padx=(0, 12))
+
+        # 1. Input area (packed BOTTOM first so A+ zoom never clips controls)
         input_frame = tk.Frame(parent, bg=BG_DARK)
-        input_frame.pack(side=tk.BOTTOM, fill=tk.X, padx=10, pady=(0, 10))
+        input_frame.pack(side=tk.BOTTOM, fill=tk.X, padx=10, pady=(4, 10))
 
         chat_input = tk.Text(input_frame, height=4, bg=BG_PANEL, fg=FG_TEXT,
-                             font=("Segoe UI", 10), wrap=tk.WORD, insertbackground=FG_TEXT)
+                             font=("Segoe UI", 10), wrap=tk.WORD,
+                             insertbackground=FG_TEXT, relief=tk.FLAT,
+                             padx=8, pady=6)
         chat_input.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self._ai_chat_input = chat_input
-        self._ai_chat_input.bind("<FocusIn>", lambda _e: self._set_mic_target(self._ai_chat_input), add="+")
-        self._attach_clipboard_menu(chat_input, clear_cmd=lambda: self._clear_input(chat_input), clear_label="Clear", track_for_mic=False)
+        self._ai_chat_input.bind(
+            "<FocusIn>",
+            lambda _e: self._set_mic_target(self._ai_chat_input), add="+")
+        self._attach_clipboard_menu(
+            chat_input, clear_cmd=lambda: self._clear_input(chat_input),
+            clear_label="Clear", track_for_mic=False)
 
-        # ✨ Prompt Coach — a live, teaching prompt-quality score under the
-        # input (from the Copilot-book prompt-engineering review). Scores
-        # the draft against the role/task/context/format/specific rubric
-        # and shows the single biggest improvement — turning the chat into
-        # a tool that teaches Shannon to prompt well as he types.
-        coach_bar = tk.Frame(parent, bg=BG_DARK)
-        coach_bar.pack(side=tk.BOTTOM, fill=tk.X, padx=12, pady=(0, 2))
-        self._ai_coach_var = tk.StringVar(value="")
-        tk.Label(coach_bar, textvariable=self._ai_coach_var, bg=BG_DARK,
-                 fg=FG_MUTED, font=("Segoe UI", 9), anchor=tk.W,
-                 justify=tk.LEFT).pack(side=tk.LEFT, fill=tk.X, expand=True)
-        tk.Button(coach_bar, text="✨ Improve", command=self._ai_improve_prompt,
-                  bg=ACCENT_PURPLE, fg=_ink(ACCENT_PURPLE), activebackground=ACCENT_PURPLE,
-                  font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=8, pady=1,
-                  cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
-        chat_input.bind("<KeyRelease>", lambda _e: self._ai_update_coach(),
-                        add="+")
+        btn_send = tk.Button(
+            input_frame, text="Send", bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
+            activebackground=ACCENT_CYAN, font=("Segoe UI", 10, "bold"),
+            relief=tk.FLAT, padx=18, cursor="hand2", borderwidth=0)
+        btn_send.pack(side=tk.RIGHT, fill=tk.Y, padx=(10, 0))
 
-        # QA-13 (2026-12-03): the coach line was triggered ONLY by
-        # <KeyRelease>. Send clears the box with
-        # chat_input.delete("1.0", tk.END), which fires no key event -- so
-        # the score for the message he had just sent stayed on screen,
-        # describing an empty field. The owner's screenshot shows
-        # "Prompt quality: 100/100 · Excellent" above a box with nothing
-        # in it. _ai_update_coach already handles empty text correctly
-        # (it blanks the line); it was simply never asked.
-        #
-        # Binding <<Modified>> as well catches PROGRAMMATIC edits, which
-        # is the repair for the class rather than for this one call site:
-        # the next place that clears or prefills this box gets it for
-        # free. <KeyRelease> stays -- the function is read-only, cheap and
-        # idempotent, so being asked twice costs nothing.
-        #
-        # Guard-and-reset copied from _on_notes_modified: <<Modified>>
-        # fires on the flag CHANGING, so the handler must ignore the
-        # transition back to False or it re-enters.
+        # 2. Single-focus "Look in:" picker + Attach + Live Word-Budget Meter
+        context_bar = tk.Frame(parent, bg=BG_DARK)
+        context_bar.pack(side=tk.BOTTOM, fill=tk.X, padx=12, pady=(2, 2))
+        tk.Label(context_bar, text="Look in:", bg=BG_DARK, fg=FG_MUTED,
+                 font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=(0, 6))
+
+        look_labels = [label for _key, label in _cs.LOOK_IN_SOURCES]
+        self._ai_look_in_var = tk.StringVar(value=look_labels[0])
+        look_menu = tk.OptionMenu(
+            context_bar, self._ai_look_in_var, *look_labels)
+        look_menu.configure(
+            bg=BG_PANEL, fg=FG_TEXT, activebackground=ACCENT_SLATE,
+            activeforeground=_ink(ACCENT_SLATE), font=("Segoe UI", 9, "bold"),
+            relief=tk.FLAT, highlightthickness=1,
+            highlightbackground="#334155", cursor="hand2")
+        look_menu["menu"].configure(
+            bg=BG_PANEL, fg=FG_TEXT, activebackground=ACCENT_CYAN,
+            activeforeground=_ink(ACCENT_CYAN), font=("Segoe UI", 9))
+        look_menu.pack(side=tk.LEFT, padx=(0, 8))
+
+        tk.Button(
+            context_bar, text="📎 Attach", bg=ACCENT_SLATE,
+            fg=_ink(ACCENT_SLATE), activebackground=ACCENT_SLATE,
+            font=("Segoe UI", 9, "bold"), relief=tk.FLAT, padx=10, pady=3,
+            cursor="hand2", borderwidth=0, command=self._ai_chat_attach_file,
+        ).pack(side=tk.LEFT, padx=(0, 8))
+
+        self._ai_attach_label = tk.Label(
+            context_bar, text="", bg=BG_DARK, fg=FG_MUTED,
+            font=("Segoe UI", 9), anchor="w", cursor="hand2")
+        self._ai_attach_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self._ai_attach_label.bind("<Button-1>", self._ai_chat_clear_attachment)
+
+        self._ai_budget_var = tk.StringVar(value="")
+        self._ai_budget_lbl = tk.Label(
+            context_bar, textvariable=self._ai_budget_var, bg=BG_DARK,
+            fg=FG_MUTED, font=("Segoe UI", 9, "bold"), anchor="e")
+        self._ai_budget_lbl.pack(side=tk.RIGHT, padx=(8, 0))
+
+        # 3. Four one-click Small-Model Quick Jobs tuned for llama3.2:3b
+        quick_bar = tk.Frame(parent, bg=BG_DARK)
+        quick_bar.pack(side=tk.BOTTOM, fill=tk.X, padx=12, pady=(2, 2))
+        tk.Label(quick_bar, text="Quick jobs:", bg=BG_DARK, fg=FG_MUTED,
+                 font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=(0, 6))
+
+        def _apply_job(job_key: str):
+            try:
+                cur = chat_input.get("1.0", tk.END)
+            except tk.TclError:
+                cur = ""
+            new_draft, target_src = _cs.apply_quick_job(job_key, cur)
+            chat_input.delete("1.0", tk.END)
+            chat_input.insert("1.0", new_draft)
+            self._ai_look_in_var.set(_cs.source_label_for_key(target_src))
+            self._ai_update_budget_meter()
+            try:
+                chat_input.mark_set(tk.INSERT, tk.END)
+                chat_input.focus_set()
+            except tk.TclError:
+                pass
+
+        for j_key, j_label, _j_src, _j_starter in _cs.QUICK_JOBS:
+            j_bg = ACCENT_GREEN if j_key == "find_card" else ACCENT_SLATE
+            tk.Button(
+                quick_bar, text=j_label,
+                command=lambda k=j_key: _apply_job(k),
+                bg=j_bg, fg=_ink(j_bg), activebackground=j_bg,
+                font=("Segoe UI", 9, "bold"), relief=tk.FLAT,
+                padx=10, pady=3, cursor="hand2", borderwidth=0,
+            ).pack(side=tk.LEFT, padx=(0, 6))
+
+        # Live word-budget meter tracks BOTH typing (<KeyRelease>) AND
+        # programmatic edits/clears (<<Modified>>, QA-13 contract).
+        chat_input.bind("<KeyRelease>",
+                        lambda _e: self._ai_update_budget_meter(), add="+")
+
         def _coach_on_modified(_e=None):
             try:
                 if not chat_input.edit_modified():
@@ -6639,88 +6775,43 @@ class BookReader:
                 chat_input.edit_modified(False)
             except Exception:
                 return
-            self._ai_update_coach()
+            self._ai_update_budget_meter()
 
         chat_input.bind("<<Modified>>", _coach_on_modified, add="+")
-
-
-        btn_send = tk.Button(input_frame, text="Send", bg=ACCENT_CYAN, fg=BG_DARK,
-                             font=("Segoe UI", 10, "bold"), relief=tk.FLAT)
-        btn_send.pack(side=tk.RIGHT, fill=tk.Y, padx=(10, 0))
-        web_var = tk.BooleanVar(value=False)
-        web_toggle = tk.Checkbutton(
-            input_frame, text="🌐 Web search", variable=web_var,
-            bg=BG_DARK, fg=FG_TEXT, selectcolor=BG_PANEL,
-            activebackground=BG_DARK, activeforeground=FG_TEXT,
-            font=("Segoe UI", 10, "bold"), cursor="hand2",
-        )
-        web_toggle.pack(side=tk.RIGHT, fill=tk.Y, padx=(10, 0))
-
-        # ☁ OneDrive — check it and the assistant can search every
-        # readable document in the user's synced OneDrive folder (local
-        # read-only retrieval; the index builds in the background on the
-        # first check and is cached afterwards).
-        onedrive_var = tk.BooleanVar(value=False)
-
-        def _onedrive_toggled():
-            if onedrive_var.get():
-                self._ensure_onedrive_index()
-
-        onedrive_toggle = tk.Checkbutton(
-            input_frame, text="☁ OneDrive", variable=onedrive_var,
-            command=_onedrive_toggled,
-            bg=BG_DARK, fg=FG_TEXT, selectcolor=BG_PANEL,
-            activebackground=BG_DARK, activeforeground=FG_TEXT,
-            font=("Segoe UI", 10, "bold"), cursor="hand2",
-        )
-        onedrive_toggle.pack(side=tk.RIGHT, fill=tk.Y, padx=(10, 0))
-        # 📎 Attach a file — its text becomes context for the next message.
-        btn_attach = tk.Button(
-            input_frame, text="📎", bg=BG_PANEL, fg=FG_TEXT,
-            font=("Segoe UI", 12), relief=tk.FLAT, cursor="hand2",
-            activebackground=BG_PANEL,
-            command=self._ai_chat_attach_file,
-        )
-        btn_attach.pack(side=tk.RIGHT, fill=tk.Y, padx=(10, 0))
-        # 📄 Draft document — the assistant WRITES a real Word or Excel
-        # file (letters, budgets with live formulas) into OneDrive.
-        btn_draft = tk.Button(
-            input_frame, text="📄 Draft", bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
-            font=("Segoe UI", 10, "bold"), relief=tk.FLAT, cursor="hand2",
-            activebackground=ACCENT_GREEN,
-            command=self._open_draft_doc_dialog,
-        )
-        btn_draft.pack(side=tk.RIGHT, fill=tk.Y, padx=(10, 0))
-
-        # Thin status row just above the input: shows the attached file + ✕ remove.
-        attach_bar = tk.Frame(parent, bg=BG_DARK)
-        attach_bar.pack(side=tk.BOTTOM, fill=tk.X, padx=12, pady=(0, 2))
-        self._ai_attach_label = tk.Label(
-            attach_bar, text="", bg=BG_DARK, fg=FG_MUTED,
-            font=("Segoe UI", 9), anchor="w", cursor="hand2",
-        )
-        self._ai_attach_label.pack(side=tk.LEFT)
-        self._ai_attach_label.bind("<Button-1>", self._ai_chat_clear_attachment)
         chat_input.focus_set()
 
-        # 2. History area (packed TOP, consumes remaining space)
+        # 4. History area (packed TOP, consumes remaining space)
         history_frame = tk.Frame(parent, bg=BG_DARK)
-        history_frame.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=10, pady=10)
-        
+        history_frame.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=10, pady=(10, 4))
+
         chat_history = tk.Text(history_frame, bg=BG_PANEL, fg=FG_TEXT,
                                font=("Segoe UI", 10), wrap=tk.WORD,
-                               insertbackground=FG_TEXT, state=tk.DISABLED)
+                               insertbackground=FG_TEXT, state=tk.DISABLED,
+                               relief=tk.FLAT, padx=12, pady=10)
         scroll = tk.Scrollbar(history_frame, command=chat_history.yview)
         chat_history.configure(yscrollcommand=scroll.set)
         scroll.pack(side=tk.RIGHT, fill=tk.Y)
         chat_history.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self._ai_chat_history = chat_history
-        self._ai_chat_history.bind("<1>", lambda _e: self._set_mic_target(self._ai_chat_history), add="+")
+        self._ai_chat_history.bind(
+            "<1>",
+            lambda _e: self._set_mic_target(self._ai_chat_history), add="+")
         self._attach_clipboard_menu(chat_history, track_for_mic=False)
 
-        chat_history.tag_config("You", foreground=ACCENT_CYAN, font=("Segoe UI", 10, "bold"))
-        chat_history.tag_config("Sentinel", foreground=ACCENT_PURPLE, font=("Segoe UI", 10, "bold"))
-        chat_history.tag_config("Error", foreground="#ff6b6b", font=("Segoe UI", 10, "bold"))
+        chat_history.tag_config("You", foreground=ACCENT_CYAN,
+                                font=("Segoe UI", 10, "bold"))
+        chat_history.tag_config("Sentinel", foreground=ACCENT_PURPLE,
+                                font=("Segoe UI", 10, "bold"))
+        chat_history.tag_config("Error", foreground="#ff6b6b",
+                                font=("Segoe UI", 10, "bold"))
+        _hl_hex = self.HIGHLIGHT_COLORS.get(
+            (self._ftb_read_color_var.get()
+             if getattr(self, "_ftb_read_color_var", None) is not None
+             else "Yellow"),
+            "#fde047")
+        chat_history.tag_configure("ftb_reading", background=_hl_hex,
+                                   foreground="#0f172a")
+        chat_history.tag_raise("ftb_reading")
 
         def _append_msg(tag: str, text: str):
             chat_history.config(state=tk.NORMAL)
@@ -6729,63 +6820,36 @@ class BookReader:
             chat_history.see(tk.END)
             chat_history.config(state=tk.DISABLED)
 
-        # 3. Connect to brain
+        # 5. Connect to brain & post honest Local Specialist arrival card
         try:
             import ai_brain
             brain = ai_brain.get_brain()
+            self._ai_brain = brain
             if not brain.available:
                 _append_msg("Sentinel", f"Offline. {brain.last_error}")
             else:
-                # What this assistant is FOR, said plainly on arrival.
-                # The old greeting advertised web research -- the one thing
-                # it is worst at -- and that invitation cost the owner two
-                # QA rounds chasing a model doing what it was never shaped
-                # to do. A control that promises what it cannot deliver is
-                # a defect wearing words instead of pixels.
-                #
-                # Sourcing discipline: exactly ONE claim here is cited, and
-                # it is quoted from the paper rather than paraphrased. The
-                # rest is labelled as what WE have seen on this machine,
-                # because the task-suitability lists common in practitioner
-                # advice are not, as far as a 2026-12-01 check could find,
-                # established in the literature. Saying "we have found"
-                # where the evidence is local is the whole point.
-                _append_msg("Sentinel", (
-                    f"I am {brain.model}, running on your laptop."
-                    "\n\n"
-                    "BEST RESULTS — hand me text and ask me to change it: "
-                    "tidy a sentence, title a note, pull out the key points, "
-                    "suggest a zone. Short input, one job."
-                    "\n\n"
-                    "BE CAREFUL — research, current events, and anything "
-                    "factual that costs money if it is wrong: bills, "
-                    "insurance, medical. I can sound confident and still be "
-                    "wrong, and you cannot tell which from the answer."
-                    "\n\n"
-                    "WHY: Wei et al. (2022) found smaller models produce "
-                    "\"fluent but illogical\" reasoning. That matches what we "
-                    "have seen here. Their work used older models, so treat "
-                    "it as a warning rather than a measurement of me."
-                    "\n\n"
-                    "\U0001F310 pulls in web results and names what it "
-                    "searched for — read those sources yourself. "
-                    "☁ OneDrive searches your own documents."
-                ))
+                b = self._ai_prompt_budget()
+                _append_msg(
+                    "Sentinel",
+                    _cs.build_welcome_message(brain.model, b.prompt_words),
+                )
         except Exception as e:
             brain = None
+            self._ai_brain = None
             _append_msg("Error", f"Could not load AI module: {e}")
 
-        # Shared with the 📄 Draft-document flow (runs outside this closure).
+        # Shared with the 📄 Draft-document helper if ever called externally.
         self._ai_chat_append = _append_msg
-        self._ai_brain = brain
+        self._ai_update_budget_meter()
+        self._apply_study_legibility()
 
         def _send(event=None):
             nonlocal brain
+            brain = getattr(self, "_ai_brain", brain)
             if brain is None or not brain.available:
                 # Availability was snapshotted when this tab was built —
                 # Ollama may have started since. Re-probe before declining
-                # (the one-shot check silently ate Enter presses, owner
-                # field report 2026-08-07: "text just sticks in the box").
+                # (Law 3: a decline must breadcrumb and tell).
                 try:
                     import ai_brain
                     brain = ai_brain.get_brain()
@@ -6795,8 +6859,6 @@ class BookReader:
                     _qlog(f"ai-send: ai_brain reload failed: {e!r}")
                     brain = None
                 if brain is None or not brain.available:
-                    # Law 3: a decline must BREADCRUMB and TELL. The draft
-                    # stays in the box on purpose — nothing to retype.
                     reason = (getattr(brain, "last_error", None)
                               or "the AI module failed to load")
                     _qlog(f"ai-send: declined — assistant offline: {reason}")
@@ -6813,144 +6875,126 @@ class BookReader:
             content = chat_input.get("1.0", tk.END).strip()
             if not content:
                 return "break"
-            use_web = bool(web_var.get())
-            use_onedrive = bool(onedrive_var.get())
-            # The query is EXTRACTED, not the whole message. Sending the
-            # entire text was the 2026-12-01 defect: a careful, structured
-            # prompt became a ninety-word DuckDuckGo query and returned
-            # nothing, so the better the owner's prompt the more certainly
-            # the search failed. Rules live in lyceum/web_query.py.
-            web_query_text = web_query.extract(content)
-            lower = content.lower()
-            if lower.startswith("/web "):
-                use_web = True
-            elif not use_web:
-                # One list, shared with the extractor, so the phrases that
-                # FIRE a search and the phrases STRIPPED from it can never
-                # drift apart.
-                for phrase in web_query.TRIGGERS:
-                    if phrase in lower:
-                        use_web = True
-                        break
 
+            budget = self._ai_prompt_budget()
+            precheck = _cs.assemble_local_turn(
+                content, budget=budget,
+                system_text=_cs.LOCAL_SPECIALIST_SYSTEM,
+            )
+            if not precheck.fits:
+                _qlog(f"ai-send: refused oversized message ({precheck.used_tokens} > {precheck.limit_tokens})")
+                _append_msg("Error", precheck.refusal_text)
+                try:
+                    self.set_status("⚠ Message is longer than the local model can read — draft kept in box.")
+                except Exception:
+                    pass
+                return "break"
+
+            source_key = _cs.source_key_for_label(self._ai_look_in_var.get())
+            att = getattr(self, "_ai_attachment", None)
+            if source_key == "file" and not att:
+                _append_msg(
+                    "Error",
+                    "No file attached yet — click 📎 Attach first, or switch "
+                    "'Look in:' to 💬 Just my message.",
+                )
+                return "break"
+
+            history_snapshot = list(self._ai_chat_turns[-2:])
             chat_input.delete("1.0", tk.END)
+            self._ai_update_budget_meter()
             _append_msg("You", content)
 
-            # Show temporary thinking indicator
             chat_history.config(state=tk.NORMAL)
             thinking_idx = chat_history.index(tk.END)
-            searching = ([" the web"] if use_web else []) + \
-                        ([" your OneDrive"] if use_onedrive else [])
-            thinking_text = (f"🔎 Searching{' +'.join(searching)}...\n\n"
-                             if searching else "Thinking...\n\n")
-            chat_history.insert(tk.END, f"Sentinel:\n{thinking_text}", "Sentinel")
+            source_hint = {
+                "cards": "🔎 Checking your Card Grid...\n\n",
+                "library": "🔎 Searching your Library...\n\n",
+                "file": f"🔎 Reading {att['name']}...\n\n" if att else "Thinking...\n\n",
+            }.get(source_key, "Thinking...\n\n")
+            chat_history.insert(tk.END, f"Sentinel:\n{source_hint}", "Sentinel")
             chat_history.see(tk.END)
             chat_history.config(state=tk.DISABLED)
 
             def _worker():
+                reply = ""
+                trimmed_note = ""
                 try:
-                    # Gather day planner context
-                    planner_context = ""
-                    pents = getattr(self, "_planner_entries", {}) or {}
-                    if pents:
-                        planner_lines = []
-                        for time_slot, text_widget in pents.items():
-                            try:
-                                txt = text_widget.get("1.0", tk.END).strip()
-                                if txt:
-                                    planner_lines.append(f"{time_slot}: {txt}")
-                            except Exception: pass
-                        if planner_lines:
-                            planner_context = "User's current day planner entries:\n" + "\n".join(planner_lines)
-
-                    # Ground the assistant in the user's OWN Library + study data
-                    # (local RAG) so it has context during a study session.
-                    local_context = self._ai_library_context(content)
-
-                    # 📎 Attached file — retrieve the passages relevant to THIS
-                    # question (chunk + rank), so a whole book works, not just its
-                    # opening. One-shot: cleared after the reply.
-                    attach_context = ""
-                    att = getattr(self, "_ai_attachment", None)
-                    if att:
+                    raw_ctx = ""
+                    if source_key == "cards":
+                        try:
+                            raw_ctx = grid_cards.context(
+                                study_db.grid_cards_all(), content)
+                        except Exception:
+                            raw_ctx = ""
+                    elif source_key == "library":
+                        raw_ctx = self._ai_library_context(content)
+                    elif source_key == "file" and att:
                         from lyceum.local_context import retrieve_from_text
                         body = retrieve_from_text(content, att.get("text", ""))
                         if body:
-                            attach_context = (f"From the attached file "
-                                              f"'{att['name']}':\n{body}")
+                            raw_ctx = f"From attached file '{att['name']}':\n{body}"
 
-                    # The owner's own note cards. They rank just behind the
-                    # file he has literally just handed over: he wrote them,
-                    # addressed them, and kept them, so they outrank a web
-                    # snippet and a document indexed months ago. Read from
-                    # the store every turn, so a card filed a moment ago is
-                    # findable in the very next message.
-                    cards_context = ""
-                    try:
-                        cards_context = grid_cards.context(
-                            study_db.grid_cards_all(), content)
-                    except Exception:
-                        pass   # a grid we cannot read must not stop the chat
-                    web_context = ""
-                    web_note = ""
-                    if use_web:
-                        web_context = self._ai_web_search_context(web_query_text)
-                        # Provenance: say what was ACTUALLY searched for,
-                        # and whether anything came back. Without this the
-                        # owner cannot tell a broken pipe from a bad model,
-                        # which is precisely what cost him two QA rounds.
-                        hits = web_context.count(chr(10) + chr(10)) if web_context else 0
-                        web_note = web_query.describe(web_query_text, hits)
-                    onedrive_context = ""
-                    if use_onedrive:
-                        onedrive_context = self._ai_onedrive_context(content)
-                    combined_context = "\n\n".join(
-                        part for part in
-                        (planner_context, local_context, attach_context,
-                         cards_context, onedrive_context, web_context)
-                        if part
+                    plan = _cs.assemble_local_turn(
+                        content,
+                        budget=budget,
+                        system_text=_cs.LOCAL_SPECIALIST_SYSTEM,
+                        context_text=raw_ctx,
+                        history_turns=history_snapshot,
+                        max_history_turns=2,
                     )
-
-                    reply = brain.ask(content, context=combined_context)
-                    reply = reply if reply else "I'm sorry, I couldn't reach the backend."
-                    if use_web:
-                        reply = reply + chr(10) + chr(10) + web_note
+                    reply = brain.ask(
+                        plan.user_prompt,
+                        system=plan.system_text,
+                        context=plan.context_text,
+                        history=plan.history,
+                    )
+                    if reply:
+                        self._ai_chat_turns = (self._ai_chat_turns + [(content, reply)])[-2:]
+                        if plan.context_trimmed:
+                            trimmed_note = "\n\n(Note: context was trimmed to fit your local model's window safely.)"
+                    else:
+                        reply = "I'm sorry, I couldn't reach the local assistant."
                 except Exception as ex:
                     reply = f"Error: {ex}"
-                
+
                 def _replace_thinking():
-                    # One-shot: the attached file was just used for this reply.
-                    self._ai_chat_clear_attachment()
+                    try:
+                        if not chat_history.winfo_exists():
+                            return
+                    except tk.TclError:
+                        return
+                    if source_key == "file":
+                        self._ai_chat_clear_attachment()
                     chat_history.config(state=tk.NORMAL)
                     chat_history.delete(f"{thinking_idx}-1c", tk.END)
                     chat_history.insert(tk.END, "\n")
-                    
-                    # Insert header manually so we can capture the index before the body
                     chat_history.insert(tk.END, "Sentinel:\n", "Sentinel")
                     read_start = chat_history.index("end-1c")
-                    chat_history.insert(tk.END, f"{reply.strip()}\n\n")
+                    chat_history.insert(tk.END, f"{reply.strip()}{trimmed_note}\n\n")
                     chat_history.see(tk.END)
                     chat_history.config(state=tk.DISABLED)
-                    
+
                     try:
-                        # Clear old selection if any exists
                         chat_history.tag_remove(tk.SEL, "1.0", tk.END)
-                        # Set cursor to start of actual response text
                         chat_history.mark_set(tk.INSERT, read_start)
-                        # Ensure the chat history is the target for the floating toolbar
                         self._mic_target = chat_history
-                        
-                        # Stop any currently active speech safely
-                        if getattr(self, "_ftb_reading", False):
-                            self._ftb_read_toggle()
-                            
-                        # Toggle on continuous reading with following highlighting
-                        chat_history.after(100, lambda: self._ftb_read_toggle() if not getattr(self, "_ftb_reading", False) else None)
+                        if bool(self._ai_auto_read_var.get()):
+                            if getattr(self, "_ftb_reading", False):
+                                self._ftb_read_toggle()
+                            chat_history.after(
+                                100,
+                                lambda: self._ftb_read_toggle()
+                                if not getattr(self, "_ftb_reading", False)
+                                else None,
+                            )
                     except Exception:
                         pass
 
-                # Using parent.after since win doesn't exist here
-                parent.after(0, _replace_thinking)
+                try:
+                    parent.after(0, _replace_thinking)
+                except Exception:
+                    pass
 
             import threading
             threading.Thread(target=_worker, daemon=True).start()
@@ -6967,8 +7011,16 @@ class BookReader:
                     return _send()
 
         chat_input.bind("<KeyPress>", _on_keypress)
-        
         btn_send.config(command=_send)
+
+        self._ai_chat_hooks = {
+            "send": _send,
+            "clear": _clear_chat_screen,
+            "apply_job": _apply_job,
+            "budget_var": self._ai_budget_var,
+            "look_in_var": self._ai_look_in_var,
+            "auto_read_var": self._ai_auto_read_var,
+        }
 
     def open_password_strength(self) -> None:
         """🔒 Local, private password-strength estimator (Shannon entropy,

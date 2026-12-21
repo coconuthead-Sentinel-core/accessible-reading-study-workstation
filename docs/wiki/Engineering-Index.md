@@ -51,10 +51,15 @@ retiring all three legacy bottom buttons and aligning `🟢 Add` / `🟡 Save` /
 **Batch 13** (`Q53` Option A: Companion Memory Review with docked Floating
 Toolbar for `▶ Read` / `A−/A+` / `🔴 Delete` card retirement, plain-English
 timed rating buttons, persistent feedback banner, and Glossary deletion sync,
-Nano Banana schematic `9b9f3fa`), start at the
+Nano Banana schematic `9b9f3fa` — Owner UAT ✅ 2026-12-21), and **Batch 14**
+(`Q54` Path 1: AI Chat Calm Local Specialist with strict total word budget,
+single-focus `Look in:` picker, 2-turn memory, 4 Small-Model Quick Jobs, live
+`A−/A+` & `Format` legibility, and opt-in `🔊 Auto-Read`, blueprint `3a8bb22`),
+start at the
 [Sentinel Running Fix Log](Sentinel-Fix-Log.md) (governed by
 [.claude/skills/sentinel-fix-log/SKILL.md](../../.claude/skills/sentinel-fix-log/SKILL.md)),
 [Shop Foreman Handoff Log (2026-12-20)](../foreman/FOREMAN_LOG_2026-12-20.md),
+[Batch 14 Work Order & Blueprint Schematic](../work-orders/QA-BATCH-2026-12-21-batch14-ai-chat-local-specialist.md),
 [Batch 13 Work Order & Nano Banana Diagram](../work-orders/QA-BATCH-2026-12-20-batch13-memory-review-companion.md),
 [Batch 12 Work Order & Nano Banana Diagram](../work-orders/QA-BATCH-2026-12-20-batch12-prompt-library-traffic-light.md),
 [Batch 11 Work Order & Nano Banana Diagram](../work-orders/QA-BATCH-2026-12-20-batch11-library-end-bookend.md),

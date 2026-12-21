@@ -469,3 +469,34 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
   in _delete_glossary_selected():
       DELETE FROM glossary; svc.retire_by_source("glossary", term); update review badge + open queue
   ```
+
+---
+
+## Q54 — AI Chat Calm Local Specialist Overhaul (Path 1: Strict Word Budget, Single-Focus Picker, 2-Turn Memory & Legibility) (2026-12-21)
+- **Area:** `lyceum/chat_specialist.py`, `ai_brain.py`, `sentinel_personal_development.py` · **Branch:** `antigravity/qa-batch14-ai-chat-local-specialist-2026-12-21` · **Guard:** `tests/test_chat_specialist.py`, `tests/test_qa_batch14_ai_chat_local_specialist_2026_12_21.py`, `tests/test_ai_chat_send_gate.py`
+- **Proof:** AI Chat previously dumped up to six unbounded background sources (Library, Attachment, OneDrive, Card Grid, Planner, Web Search) into `llama3.2:3b`'s `2048`-token cup with no combined cap and no visible word meter, causing Ollama to silently truncate prompts and drift while sending zero prior turns (total amnesia on follow-ups), pushing cloud-model `Prompt Coach` boilerplate, omitting `A−/A+` & `OpenDyslexic` legibility, and auto-reading replies unexpectedly. Adding the pure turn packager `lyceum/chat_specialist.py` (`assemble_local_turn`, `trim_to_token_budget`, `apply_quick_job`, `budget_meter_state`) and backwards-compatible multi-turn `history` support in `ai_brain.py` guarantees mathematically that `system + single Look-In context + up to 2 recent turns + user prompt` never overflows `num_ctx`, refusing oversized drafts honestly before sending and marking any trimmed context explicitly. Rebuilding `_build_tab_ai_chat()` around one explicit `"Look in:"` picker (`Just my message`, `My Card Grid`, `My Library`, `Attached file`), four Small-Model Quick Jobs (`Tidy text`, `Key points`, `Title note`, `Find card`), a live word-budget meter, live `A−/A+` & `Format` enrollment on both chat history and input, and an opt-in `🔊 Auto-Read` checkbox aligns the UI cleanly with what the local 3B model excels at. Verified by headless kernel tests, real-Tk UI/isolation/memory tests, live High-DPI `PrintWindow` capture, and `scripts/ci_test_gate.py` (`1,451` passing, `0` skipped).
+- **Pseudocode:**
+  ```text
+  LOOK_IN_SOURCES = ("none":"💬 Just my message", "cards":"🗂 My Card Grid",
+                     "library":"📚 My Library",   "file":"📎 Attached file")
+  QUICK_JOBS      = ("tidy", "keypoints", "title", "find_card")
+
+  function assemble_local_turn(prompt, budget, system, context, history_turns, max_turns=2):
+      if estimate_tokens(prompt) > budget.prompt_tokens:
+          return TurnPlan(fits=False, refusal_text=prompt_budget.refusal(prompt, budget))
+      remaining = budget.prompt_tokens - estimate_tokens(prompt)
+      cap_ctx = remaining if no history else int(remaining * 0.70)
+      final_ctx, trimmed = trim_to_token_budget(context, cap_ctx)
+      remaining -= estimate_tokens(final_ctx)
+      keep newest turns from history_turns[-max_turns:] while turn_tokens <= remaining
+      return TurnPlan(fits=True, ..., used_tokens <= budget.prompt_tokens)
+
+  in ai_brain.LocalBrain.ask(..., history=None):
+      messages = [system] + valid (user/assistant) history messages + [user]
+
+  in _build_tab_ai_chat():
+      retire Web search / OneDrive / Draft / Improve rubric clutter from default bar
+      wire Quick jobs, Look in picker, live word meter (<KeyRelease> + <<Modified>>),
+           opt-in 🔊 Auto-Read (default False), Clear Chat (resets 2-turn memory),
+           and enroll _ai_chat_history & _ai_chat_input in _apply_study_legibility()
+  ```

@@ -114,8 +114,28 @@ class LocalBrain:
                 names.append(n)
         return names
 
+    @staticmethod
+    def _build_messages(sys_text: str, prompt: str, history=None) -> list[dict]:
+        """Build the Ollama chat messages list with optional prior turns.
+
+        ``history`` is an optional iterable of ``(role, content)`` pairs
+        (only ``'user'`` and ``'assistant'`` with non-empty text are kept).
+        When omitted or empty, produces the exact 2-message single-turn shape.
+        """
+        msgs = [{"role": "system", "content": sys_text}]
+        for item in (history or ()):
+            try:
+                role, content = item
+            except (TypeError, ValueError):
+                continue
+            if role in ("user", "assistant") and str(content or "").strip():
+                msgs.append({"role": role, "content": str(content).strip()})
+        msgs.append({"role": "user", "content": prompt})
+        return msgs
+
     def ask(self, prompt: str, system: Optional[str] = None,
-            context: str = "", temperature: float = 0.5) -> Optional[str]:
+            context: str = "", temperature: float = 0.5,
+            history=None) -> Optional[str]:
         """Return the model's reply, or None if the backend is unavailable / errors."""
         if not self.available:
             return None
@@ -125,10 +145,7 @@ class LocalBrain:
         try:
             resp = ollama.chat(
                 model=self.model,
-                messages=[
-                    {"role": "system", "content": sys_text},
-                    {"role": "user", "content": prompt},
-                ],
+                messages=self._build_messages(sys_text, prompt, history=history),
                 keep_alive=self.keep_alive,
                 options={
                     "temperature": temperature,
@@ -151,7 +168,8 @@ class LocalBrain:
         )
 
     def stream(self, prompt: str, system: Optional[str] = None,
-               context: str = "", temperature: float = 0.5):
+               context: str = "", temperature: float = 0.5,
+               history=None):
         """Yield the model's reply in text chunks as they arrive.
 
         Enables low-latency speech: a caller can start speaking each sentence as
@@ -166,10 +184,7 @@ class LocalBrain:
         try:
             for part in ollama.chat(
                 model=self.model,
-                messages=[
-                    {"role": "system", "content": sys_text},
-                    {"role": "user", "content": prompt},
-                ],
+                messages=self._build_messages(sys_text, prompt, history=history),
                 keep_alive=self.keep_alive,
                 stream=True,
                 options={
