@@ -11,8 +11,10 @@ Read this first; it is short on purpose.
    before code, tests before UI), `scope-first` (no code without a
    scope statement), `shop-defect-laws` (breadcrumbs first, full-path
    QA, silent declines are defects, the Tk trap checklist),
-   `clinical-science-gate` and `learning-science` (no unverified or
-   neuromyth claims — ever).
+   `modern-hci-ux` (university CS/HCI textbooks, Microsoft Fluent 2 /
+   Windows App Guidelines, WCAG 2.2 AA, atomic SQLite, clean IP &
+   Store readiness), `clinical-science-gate` and `learning-science`
+   (no unverified or neuromyth claims — ever).
 3. **The records.** Start at the [engineering index](docs/wiki/Engineering-Index.md).
    Use the [Sentinel Change Record skill](.claude/skills/sentinel-change-record/SKILL.md)
    and the [Sentinel Fix Log skill](.claude/skills/sentinel-fix-log/SKILL.md)

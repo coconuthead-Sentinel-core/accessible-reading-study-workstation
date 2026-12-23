@@ -19,7 +19,8 @@ def purpose_heading() -> str:
 
 
 def purpose_prompt() -> str:
-    return "State your purpose — the one aim for this sitting. Then enter."
+    return ("State your overarching North Star — your big aim for this "
+            "season (today's sitting lives in Focus). Then enter.")
 
 
 def purpose_placeholder() -> str:
@@ -33,14 +34,14 @@ def purpose_saved_status() -> str:
 def score_line(done: int, total: int) -> str:
     """A finished count. An empty board asks for activities."""
     if total <= 0:
-        return "Add lead measures"
+        return "Add daily actions"
     done_n = max(0, int(done))
     total_n = max(0, int(total))
     return f"{done_n} of {total_n} done"
 
 
 def measures_button() -> str:
-    return "Daily lead measures"
+    return "Daily actions"
 
 
 def chip_text(text: str) -> str:

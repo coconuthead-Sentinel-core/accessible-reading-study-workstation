@@ -200,6 +200,19 @@ class GoalMatrixDeclineTest(unittest.TestCase):
         return found
 
     def _press(self, label):
+        # Batch 16 (Q61/Q62): Goals uses the Floating Toolbar Traffic Light
+        # (🟢 Add -> _clear_form, 🟡 Save -> _save_goal, 🔴 Delete -> _delete_goal).
+        tl_map = {
+            "＋ New": self.app._ftb_action_add,
+            "💾 Save": self.app._ftb_action_save,
+            "🗑 Delete": self.app._ftb_action_remove,
+        }
+        if label in tl_map:
+            self.app._ftb_dock_target = "main"
+            self.app._main_active_page = "goals"
+            tl_map[label]()
+            self.root.update()
+            return
         hits = [b for b in self._walk(self.frame, "Button")
                 if b.cget("text") == label]
         self.assertEqual(len(hits), 1, "expected one %r button" % label)

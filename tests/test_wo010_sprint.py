@@ -136,6 +136,18 @@ class _GuiBase(unittest.TestCase):
     def _button(self, frame, label):
         hits = [b for b in self._walk(frame, "Button")
                 if label in b.cget("text")]
+        if not hits and label in ("New", "Save", "Delete"):
+            # Batch 16 (Q61/Q62): Goals routes Add / Save / Delete through
+            # the Floating Toolbar Traffic Light instead of duplicate inline buttons.
+            verb = {"New": "add", "Save": "save", "Delete": "delete"}[label]
+            hooks = getattr(self.app, "_goals_hooks", None) or {}
+            if verb in hooks:
+                class _TrafficLightProxy:
+                    def __init__(self, fn):
+                        self._fn = fn
+                    def invoke(self):
+                        return self._fn()
+                return _TrafficLightProxy(hooks[verb])
         self.assertEqual(len(hits), 1,
                          "expected one %r button, found %d"
                          % (label, len(hits)))

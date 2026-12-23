@@ -27,8 +27,8 @@ _MINUTE_CHOICES = (
     ("2 hr", 120),
 )
 
-_NAMING = ("minutes", "start", "exit")
-_STARTED = ("minutes", "start", "end_block", "done", "exit")
+_NAMING = ("minutes", "start")
+_STARTED = ("minutes", "start", "end_block", "done")
 
 
 def focus_minute_choices() -> tuple[tuple[str, int], ...]:
@@ -41,9 +41,10 @@ def default_focus_minutes() -> str:
 
 
 def focus_controls(started: bool) -> tuple[str, ...]:
-    """Controls on the Focus bar.
+    """Controls on the Focus bar (Q67 Choice A — calm sprint room).
 
-    Before a block has been started, the actions are Start and Exit.
+    Before a block has been started, the actions are Minutes and Start
+    (window close uses standard X / Esc without a redundant Exit button).
     After that, End block and Done are available, and Done is not
     listed ahead of Start.
     """

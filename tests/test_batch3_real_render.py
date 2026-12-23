@@ -291,10 +291,11 @@ class Batch3RenderTest(unittest.TestCase):
             self.assertTrue(blanks, "no blank entry to use as the target")
             blanks[0].insert(0, date.today().strftime("%Y-%m-%d"))
         self.root.update()
-        saves = [b for b in self._walk(frame, "Button")
-                 if "Save" in b.cget("text")]
-        self.assertEqual(len(saves), 1, "expected one Save button")
-        saves[0].invoke()
+        # Batch 16 (Q61/Q62): Goals saves through the Floating Toolbar Traffic Light.
+        hooks = getattr(self.app, "_goals_hooks", None) or {}
+        save_fn = hooks.get("save")
+        self.assertIsNotNone(save_fn, "Goals must register Toolbar 🟡 Save hook")
+        save_fn()
         self.root.update()
         return self.app.status_var.get()
 

@@ -108,6 +108,8 @@ class RealTkBatch5BarSymmetryTest(unittest.TestCase):
         app_mod.HANDOFF_STATE_PATH = cls._handoff
 
         cls.root = gui_base._shared_root()
+        cls.root.geometry("1120x680+20+20")
+        cls.root.deiconify()
         cls.app = app_mod.BookReader(cls.root)
         cls.root.update()
 
@@ -130,6 +132,10 @@ class RealTkBatch5BarSymmetryTest(unittest.TestCase):
                 child.destroy()
             except Exception:
                 pass
+        try:
+            cls.root.withdraw()
+        except Exception:
+            pass
         study_db.STUDY_DB = cls._saved_db
         cls.app_mod.HANDOFF_STATE_PATH = cls._saved_handoff
 

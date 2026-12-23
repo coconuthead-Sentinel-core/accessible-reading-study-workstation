@@ -123,12 +123,13 @@ NEXT_STEP = {
 }
 
 # (floor_pct, band, badge) — highest floor ≤ pct wins. Honest names.
+# Solid dot ● renders cleanly on Windows Segoe UI without hatched monochrome boxes.
 BANDS = (
-    (0,   "cold_start",      "🔴 COLD START"),
-    (20,  "foundations",     "🟠 FOUNDATIONS"),
-    (40,  "warming_up",      "🟡 WARMING UP"),
-    (60,  "in_the_hunt",     "🔵 IN THE HUNT"),
-    (80,  "interview_ready", "🟢 INTERVIEW READY"),
+    (0,   "cold_start",      "● COLD START"),
+    (20,  "foundations",     "● FOUNDATIONS"),
+    (40,  "warming_up",      "● WARMING UP"),
+    (60,  "in_the_hunt",     "● IN THE HUNT"),
+    (80,  "interview_ready", "● INTERVIEW READY"),
     (100, "offer_ready",     "🏆 OFFER READY"),
 )
 

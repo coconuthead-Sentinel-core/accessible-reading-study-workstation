@@ -13,9 +13,10 @@ from lyceum.focus_arrival import (default_focus_minutes, focus_controls,
 class FocusArrivalTest(unittest.TestCase):
     def test_naming_offers_start_and_exit_only(self):
         controls = focus_controls(False)
-        self.assertEqual(controls, ("minutes", "start", "exit"))
+        self.assertEqual(controls, ("minutes", "start"))
         self.assertNotIn("done", controls)
         self.assertNotIn("end_block", controls)
+        self.assertNotIn("exit", controls)
 
     def test_after_start_done_follows_start(self):
         controls = focus_controls(True)
