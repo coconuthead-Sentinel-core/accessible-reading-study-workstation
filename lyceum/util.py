@@ -33,9 +33,9 @@ def fmt_hm(minutes) -> str:
 
 
 def habit_formula(cue, new) -> str:
-    """James Clear habit stack: 'After I [cue], I will [new].' Empty -> ''."""
-    cue = (cue or "").strip().rstrip(".")
-    new = (new or "").strip().rstrip(".")
+    """Implementation-intention habit cue: 'After I [cue], I will [new].' Empty -> ''."""
+    from lyceum import room_dock
+    cue, new = room_dock.normalize_habit_inputs(cue, new)
     if not cue and not new:
         return ""
     return f"After I {cue or '…'}, I will {new or '…'}."

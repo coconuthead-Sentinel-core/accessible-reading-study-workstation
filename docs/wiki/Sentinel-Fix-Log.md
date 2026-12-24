@@ -523,3 +523,38 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
       Row 4: input_frame -> pack btn_send (side=RIGHT) FIRST, scrollbar (side=RIGHT),
              chat_input (width=1, height=2, input_legibility_spec, side=LEFT, expand=True)
   ```
+
+---
+
+## Q56–Q77 — Universal Follow-Me Floating Toolbar, Campus HCI Skill, Dashboard/Plan/Track Overhaul & Clean IP Scrub (2026-12-23)
+- **Area:** `.claude/skills/modern-hci-ux/SKILL.md`, `lyceum/room_dock.py`, `lyceum/util.py`, `lyceum/first_screen.py`, `lyceum/reward_engine.py`, `lyceum/focus_arrival.py`, `lyceum/job_readiness.py`, `sentinel_personal_development.py` · **Branch:** `antigravity/qa-batch16-campus-ux-follow-me-toolbar-2026-12-23` · **Guard:** `tests/test_qa_batch16_campus_ux_2026_12_23.py`, `tests/test_qa_batch5_2026_12_19.py`
+- **Proof:** Live 175% High-DPI walkthroughs across Check-In, City Gates, Goals, all thirteen Plan drawers, and Track exposed a shared structural defect: secondary windows lacked explicit Follow-Me toolbar registration (letting background Study Notes hijack Traffic Light clicks, leaving redundant inline CRUD buttons everywhere, stranding four delete helpers, and leaving blank toolbar slabs or Windows `WM_SETFOCUS` root bounces when switching rooms), while fixed pixel widths, missing `<MouseWheel>` bindings, non-atomic saves, `-topmost` slideshows, and leftover third-party coach/trademark names broke Fluent 2, WCAG 2.2 AA, and Store readiness. Extracting UI-free policy helpers into `lyceum/room_dock.py` and wiring `_register_dockable_room()` with collapsed vacant dock hosts, explicit per-room Traffic Light handlers, focus-verified `<FocusIn>` debouncing (ignoring transient root bounces right after an explicit room open), and `_study_owns_toolbar()` anti-hijack guards gives every dockable room one consistent 2-row home base without touching calm no-toolbar rooms (`Focus Block`, `Vision` slideshow). Rebuilding the pinned Dashboard header/tabs, all thirteen Plan drawers, Track's four Store-safe pillars (with sorted horizontal Time Log bars and undo), and clean-IP copy under the new `.claude/skills/modern-hci-ux/SKILL.md` standard resolved every clipping, scrolling, contrast, right-click paste, and naming defect in one cohesive pass. Verified via 15 new pure-core and real-Tk tests, 9/9 live 175% High-DPI `PrintWindow` Follow-Me captures, and `scripts/ci_test_gate.py` (`ran 1467 | failures 0 | errors 0 | skipped 0`).
+- **Pseudocode:**
+  ```text
+  NON_DOCKABLE_ROOMS = {"focus_mode", "vision_slideshow"}
+
+  function should_auto_dock(room_key, user_undocked, current_dock_key):
+      if user_undocked or not room_key or room_key in NON_DOCKABLE_ROOMS:
+          return False
+      return room_key != current_dock_key
+
+  in _register_dockable_room(key, win, actions=None, auto_dock=True):
+      registered_rooms[key] = win
+      if actions: room_actions[key] = copy(actions)
+      bind <FocusIn> -> _ftb_on_room_focus(key, win)   # 60 ms debounced; ignores root bounce < 0.5s after explicit open
+      bind <Destroy> -> unregister key if matching win
+      if auto_dock:
+          if win is not root: win.lift(); win.focus_set()
+          record (last_open_dock_key=key, last_open_dock_ts=now)
+          _floating_toolbar_dock_to(key)   # pack_forget() vacated host so no empty slab remains
+
+  in _ftb_on_room_focus -> _perform():
+      if root.focus_get().winfo_toplevel() is not win: return   # focus moved on
+      _floating_toolbar_dock_to(key)
+
+  in _study_owns_toolbar():
+      return _study_workspace_visible() and _ftb_should_act_on(_study_win, "study")
+
+  in _ftb_dispatch_registered(verb):
+      route to room_actions[active_key][verb] -> Goals hooks on main/goals -> Study only if _study_owns_toolbar()
+  ```

@@ -51,16 +51,22 @@ retiring all three legacy bottom buttons and aligning `🟢 Add` / `🟡 Save` /
 **Batch 13** (`Q53` Option A: Companion Memory Review with docked Floating
 Toolbar for `▶ Read` / `A−/A+` / `🔴 Delete` card retirement, plain-English
 timed rating buttons, persistent feedback banner, and Glossary deletion sync,
-Nano Banana schematic `9b9f3fa` — Owner UAT ✅ 2026-12-21), and **Batch 14**
-(`Q54` Path 1: AI Chat Calm Local Specialist with strict total word budget,
+Nano Banana schematic `9b9f3fa` — Owner UAT ✅ 2026-12-21), and **Batch 14** (`Q54` Path 1: AI Chat Calm Local Specialist with strict total word budget,
 single-focus `Look in:` picker, 2-turn memory, 4 Small-Model Quick Jobs, live
-`A−/A+` & `Format` legibility, and opt-in `🔊 Auto-Read`, blueprint `3a8bb22`),
-and **Batch 15** (`Q55`: AI Chat 5-row grid High-DPI & `OpenDyslexic` layout
+`A−/A+` & `Format` legibility, and opt-in `🔊 Auto-Read`, blueprint `3a8bb22` — **Owner UAT ✅ 2026-12-21**),
+**Batch 15** (`Q55`: AI Chat 5-row grid High-DPI & `OpenDyslexic` layout
 repair guaranteeing roomy `32 pt` Chat History, unclipped `Quick jobs`, compact
-2-line composer, and right-locked `Send`, Nano Banana schematic `7479a8d`),
+2-line composer, and right-locked `Send`, Nano Banana schematic `7479a8d` — **Owner UAT ✅ 2026-12-21**),
+and **Batch 16** (`Q56`–`Q77`: permanent `.claude/skills/modern-hci-ux/SKILL.md`,
+pure `lyceum/room_dock.py`, Universal Follow-Me Floating Toolbar & Study anti-hijack,
+pinned Dashboard tabs, all 13 responsive Plan drawers, Track's 4 Store-safe pillars
+with sorted horizontal Time Log bars, and clean-IP scrub, Nano Banana blueprint `84843e2`),
 start at the
 [Sentinel Running Fix Log](Sentinel-Fix-Log.md) (governed by
 [.claude/skills/sentinel-fix-log/SKILL.md](../../.claude/skills/sentinel-fix-log/SKILL.md)),
+[Modern Campus CS/HCI & Fluent 2 Skill](../../.claude/skills/modern-hci-ux/SKILL.md),
+[Shop Foreman Handoff Log (2026-12-23)](../foreman/FOREMAN_LOG_2026-12-23.md),
+[Batch 16 Work Order & Nano Banana Diagram](../work-orders/QA-BATCH-2026-12-23-batch16-campus-ux-follow-me-toolbar.md),
 [Shop Foreman Handoff Log (2026-12-20)](../foreman/FOREMAN_LOG_2026-12-20.md),
 [Batch 15 Work Order & Nano Banana Diagram](../work-orders/QA-BATCH-2026-12-21-batch15-ai-chat-hidpi-layout.md),
 [Batch 14 Work Order & Blueprint Schematic](../work-orders/QA-BATCH-2026-12-21-batch14-ai-chat-local-specialist.md),

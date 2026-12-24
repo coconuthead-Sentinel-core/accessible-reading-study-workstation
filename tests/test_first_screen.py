@@ -20,12 +20,12 @@ class FirstScreenTest(unittest.TestCase):
     def test_score_is_a_finished_count(self):
         self.assertEqual(score_line(0, 3), "0 of 3 done")
         self.assertEqual(score_line(3, 3), "3 of 3 done")
-        self.assertEqual(score_line(0, 0), "Add lead measures")
+        self.assertEqual(score_line(0, 0), "Add daily actions")
         for line in (score_line(0, 3), score_line(1, 3), score_line(3, 3)):
             self.assertNotIn("win", line.lower())
 
     def test_measures_button_names_the_window(self):
-        self.assertEqual(measures_button(), "Daily lead measures")
+        self.assertEqual(measures_button(), "Daily actions")
 
     def test_chip_keeps_the_whole_sentence(self):
         sentence = ("Draft a mock packet — outline one synthetic hospice "

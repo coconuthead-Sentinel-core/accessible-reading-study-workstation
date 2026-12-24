@@ -208,9 +208,11 @@ class TheConfirmNamesTheGoalAtRuntimeTest(unittest.TestCase):
         finally:
             lb.configure(exportselection=was)
 
-        buttons = [b for b in self._widgets("Button")
-                   if "delete" in (b.cget("text") or "").lower()]
-        self.assertTrue(buttons, "the Goals panel must have a Delete button")
+        # Batch 16 (Q61/Q62): Goals routes Delete through the Floating Toolbar
+        # Traffic Light (_goals_hooks["delete"]) rather than a duplicate inline button.
+        hooks = getattr(self.app, "_goals_hooks", None) or {}
+        delete_fn = hooks.get("delete")
+        self.assertIsNotNone(delete_fn, "Goals must register Toolbar 🔴 Delete hook")
 
         seen = []
         real = messagebox.askyesno
@@ -218,7 +220,7 @@ class TheConfirmNamesTheGoalAtRuntimeTest(unittest.TestCase):
             seen.append(" ".join(str(x) for x in a)
                         + " " + str(k.get("message", ""))), False)[1]
         try:
-            buttons[0].invoke()
+            delete_fn()
             self.root.update()
         finally:
             messagebox.askyesno = real

@@ -87,6 +87,7 @@ from lyceum import util as _util
 from lyceum import goals as _goals
 from lyceum import ideas as _ideas
 from lyceum import reading as _reading
+from lyceum import room_dock as _room_dock
 import subprocess
 import tempfile
 import threading
@@ -1377,6 +1378,12 @@ class BookReader:
         # the cursor is hovering over an inner scrollable widget (the
         # reader text, notes, commentary, listboxes) — those keep
         # their normal wheel behavior.
+        # Q63 (Batch 16): pin the Main Dashboard header + 8-tab Room Bar above
+        # the scroll canvas so scrolling Check-In, City Gates, or Goals never
+        # hides navigation tabs.
+        self._dash_pinned_top = tk.Frame(root, bg=BG_DARK)
+        self._dash_pinned_top.pack(side=tk.TOP, fill=tk.X)
+
         dash_holder = tk.Frame(root, bg=BG_DARK)
         dash_holder.pack(fill=tk.BOTH, expand=True)
         dash_canvas = tk.Canvas(
@@ -1426,6 +1433,9 @@ class BookReader:
             """Recompute the window item's height and the scrollregion."""
             _dash_scroll_pending["id"] = None
             try:
+                pinned = getattr(self, "_dash_pinned_top", None)
+                if pinned is not None and pinned.winfo_exists():
+                    pinned.update_idletasks()
                 dash.update_idletasks()          # settle layout FIRST (2)
                 natural_h = dash.winfo_reqheight()
                 view_h = dash_canvas.winfo_height()
@@ -1958,6 +1968,17 @@ class BookReader:
         # "prompt_library", ...) — None while floating. Lets Add/Remove
         # act on the docked window even before anything there has focus.
         self._ftb_dock_target: str | None = None
+        # Q66 (Batch 16): Universal Follow-Me Floating Toolbar registry.
+        # Every dockable room registers its window and optional explicit
+        # Traffic Light contract {"add", "save", "delete"}. Clicking into a
+        # registered room auto-docks the toolbar unless the user explicitly
+        # clicked Undock.
+        self._ftb_registered_rooms: dict = {}
+        self._ftb_room_actions: dict = {}
+        self._ftb_user_undocked: bool = False
+        self._ftb_auto_dock_after_id = None
+        if not hasattr(self, "_main_active_page"):
+            self._main_active_page = "start"
         # ❓ Tour state: [(widget, title, text), ...] rebuilt with the bar;
         # _ftb_tour_lit remembers the control being flashed so its colors
         # can be restored.
@@ -1969,6 +1990,15 @@ class BookReader:
         st = self._load_handoff_state() or {}
         saved = st.get("floating_toolbar") or {}
         self._ftb_is_docked = bool(saved.get("docked", True))
+        self._ftb_user_undocked = not self._ftb_is_docked
+        try:
+            self.root.bind(
+                "<FocusIn>",
+                lambda e: self._ftb_on_room_focus(e, "main", self.root),
+                add="+",
+            )
+        except tk.TclError:
+            pass
         xy = saved.get("xy")
         if isinstance(xy, list) and len(xy) == 2:
             try:
@@ -2523,34 +2553,276 @@ class BookReader:
              "know what you're working on."),
         ]
 
+    def _register_dockable_room(self, key: str, win,
+                                actions: dict | None = None,
+                                auto_dock: bool = True) -> None:
+        """Register a secondary room with the Universal Follow-Me Floating Toolbar
+        (Q59, Q62, Q66) and optional explicit Traffic Light handlers.
+
+        Shop Defect Law 4: explicit registration beats fragile widget-tree
+        heuristics. Auto-docks when opened or focused unless the user
+        explicitly clicked Undock or the room is in NON_DOCKABLE_ROOMS.
+        """
+        if not key or win is None:
+            return
+        if not hasattr(self, "_ftb_registered_rooms"):
+            self._ftb_registered_rooms = {}
+        if not hasattr(self, "_ftb_room_actions"):
+            self._ftb_room_actions = {}
+        self._ftb_registered_rooms[key] = win
+        if actions is not None:
+            self._ftb_room_actions[key] = dict(actions)
+
+        def _on_destroy(event):
+            if event.widget is not win:
+                return
+            if self._ftb_registered_rooms.get(key) is win:
+                self._ftb_registered_rooms.pop(key, None)
+                self._ftb_room_actions.pop(key, None)
+
+        try:
+            win.bind("<FocusIn>",
+                     lambda e, k=key, w=win: self._ftb_on_room_focus(e, k, w),
+                     add="+")
+            win.bind("<Destroy>", _on_destroy, add="+")
+        except tk.TclError:
+            pass
+
+        if auto_dock:
+            if win is not self.root:
+                try:
+                    win.lift()
+                    win.focus_set()
+                except tk.TclError:
+                    pass
+            self._ftb_schedule_auto_dock(key, win, immediate=True)
+
+    def _ftb_on_room_focus(self, event, key: str, win) -> None:
+        """Debounced Follow-Me auto-dock when the user clicks into a room."""
+        try:
+            w = getattr(event, "widget", None)
+            if w is not None and self._ftb_is_toolbar_widget(w):
+                return
+        except Exception:
+            pass
+        # Ignore transient Windows WM_SETFOCUS bounce back to root right after
+        # another room explicitly opened and docked (e.g. closing Room A then
+        # opening Room B, or launching Room B from a button on Main).
+        if key == "main":
+            last_ts = getattr(self, "_ftb_last_open_dock_ts", 0.0)
+            last_key = getattr(self, "_ftb_last_open_dock_key", None)
+            if (last_key and last_key != "main"
+                    and (time.monotonic() - last_ts) < 0.5):
+                other = getattr(self, "_ftb_registered_rooms", {}).get(last_key)
+                try:
+                    if other is not None and other.winfo_exists() and other.state() != "withdrawn":
+                        return
+                except tk.TclError:
+                    pass
+        self._ftb_schedule_auto_dock(key, win, immediate=False)
+
+    def _ftb_schedule_auto_dock(self, key: str, win,
+                                immediate: bool = False) -> None:
+        """Move the docked toolbar to ``key`` if Follow-Me policy permits."""
+        if not getattr(self, "_ftb_is_docked", False):
+            return
+        if not _room_dock.should_auto_dock(
+                key,
+                getattr(self, "_ftb_user_undocked", False),
+                getattr(self, "_ftb_dock_target", None)):
+            return
+
+        def _perform():
+            self._ftb_auto_dock_after_id = None
+            if not getattr(self, "_ftb_is_docked", False):
+                return
+            if not _room_dock.should_auto_dock(
+                    key,
+                    getattr(self, "_ftb_user_undocked", False),
+                    getattr(self, "_ftb_dock_target", None)):
+                return
+            try:
+                if win is None or not win.winfo_exists():
+                    return
+                if win is not self.root and win.state() == "withdrawn":
+                    return
+                if not immediate:
+                    focused = self.root.focus_get()
+                    if focused is not None and focused.winfo_toplevel() is not win:
+                        return
+            except tk.TclError:
+                return
+            try:
+                self._floating_toolbar_dock_to(key)
+            except tk.TclError:
+                pass
+
+        aid = getattr(self, "_ftb_auto_dock_after_id", None)
+        if aid is not None:
+            try:
+                self.root.after_cancel(aid)
+            except Exception:
+                pass
+            self._ftb_auto_dock_after_id = None
+        if immediate:
+            self._ftb_last_open_dock_key = key
+            self._ftb_last_open_dock_ts = time.monotonic()
+            _perform()
+        else:
+            try:
+                self._ftb_auto_dock_after_id = self.root.after(60, _perform)
+            except tk.TclError:
+                pass
+
+    def _study_owns_toolbar(self) -> bool:
+        """True only when Study Workspace is visible AND owns the toolbar (Q62).
+
+        Prevents an open background Study Notes window from hijacking Traffic
+        Light clicks intended for Main Dashboard (Goals/Check-In), Plan, or Track.
+        """
+        if not self._study_workspace_visible():
+            return False
+        return self._ftb_should_act_on(getattr(self, "_study_win", None), "study")
+
+    def _ftb_dispatch_registered(self, verb: str) -> bool:
+        """Route Traffic Light Add/Save/Delete to the active registered room.
+
+        Contract (Q62, Q66, Shop Defect Law 3 & 4):
+        - When docked to 'main' on the Goals tab, Goals handles add/save/delete.
+        - When docked to 'main' on City Gates, Save snapshots the board.
+        - When docked to any registered Plan/Track room (or floating with focus
+          inside it), that room's explicit actions claim the click cleanly.
+        """
+        dock_key = getattr(self, "_ftb_dock_target", None)
+        reg_rooms = getattr(self, "_ftb_registered_rooms", {}) or {}
+        reg_actions = getattr(self, "_ftb_room_actions", {}) or {}
+
+        # Determine active room key: docked target wins, else check floating focus
+        active_key = dock_key
+        if active_key is None:
+            for target in self._ftb_action_targets():
+                if isinstance(target, (tk.Tk, tk.Toplevel)):
+                    continue
+                for k, w in reg_rooms.items():
+                    if k in reg_actions and self._ftb_widget_is_descendant(target, w):
+                        active_key = k
+                        break
+                if active_key is not None:
+                    break
+                if self._ftb_widget_is_descendant(target, self.root):
+                    active_key = "main"
+                    break
+
+        if active_key == "main":
+            page = getattr(self, "_main_active_page", "start")
+            if page == "goals":
+                hooks = getattr(self, "_goals_hooks", None) or {}
+                fn = hooks.get(verb)
+                if callable(fn):
+                    fn()
+                    return True
+            elif page == "wheel" and verb == "save":
+                hooks = getattr(self, "_wheel_hooks", None) or {}
+                fn = hooks.get("save")
+                if callable(fn):
+                    fn()
+                    return True
+            return False
+
+        if active_key and active_key in reg_actions:
+            win = reg_rooms.get(active_key)
+            try:
+                alive = win is not None and win.winfo_exists()
+            except tk.TclError:
+                alive = False
+            if alive:
+                actions = reg_actions.get(active_key) or {}
+                fn = actions.get(verb)
+                if callable(fn):
+                    fn()
+                    return True
+                # Room explicitly owns the toolbar, so never fall through to a
+                # background window like Study Notes — speak cleanly (Law 3).
+                label = actions.get("label") or active_key.replace("_", " ").title()
+                verb_word = {"add": "Add", "save": "Save", "delete": "Delete"}.get(verb, verb)
+                _qlog(f"ftb-{verb}: {active_key!r} owns toolbar; no {verb} action defined")
+                self.set_status(f"{label} does not use {verb_word} on the toolbar.")
+                return True
+        return False
+
+    def _docked_room_geometry(self, win, pref_w: int = 1040, pref_h: int = 660,
+                              min_w: int = 620, min_h: int = 440) -> tuple[int, int]:
+        """Size a dockable secondary room wide enough for the 2-row Floating
+        Toolbar (~1020-1060 px when the screen allows) while clamping cleanly
+        to the visible High-DPI viewport so nothing ever overflows or wraps
+        the toolbar into 4 tall rows."""
+        try:
+            sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
+        except tk.TclError:
+            sw, sh = 1280, 800
+        w = min(pref_w, max(min_w, sw - 40))
+        h = min(pref_h, max(min_h, sh - 64))
+        x = max(0, (sw - w) // 2)
+        y = max(0, (sh - h) // 2 - 20)
+        win.geometry(f"{w}x{h}+{x}+{y}")
+        win.minsize(min(min_w, max(460, sw - 60)), min(min_h, max(380, sh - 90)))
+        return w, h
+
+    def _ftb_collapse_host(self, host) -> None:
+        """Destroy children and collapse a vacated dock host so no secondary
+        window or main dashboard ever displays an empty gray toolbar slab."""
+        if host is None:
+            return
+        try:
+            if not host.winfo_exists():
+                return
+            for ch in host.winfo_children():
+                try:
+                    ch.destroy()
+                except tk.TclError:
+                    pass
+            host.pack_forget()
+        except tk.TclError:
+            pass
+
+    def _ftb_ensure_host_packed(self, host, target_win) -> None:
+        """Ensure ``host`` is packed at the very top of ``target_win``."""
+        if host is None or target_win is None:
+            return
+        try:
+            if not host.winfo_exists() or not target_win.winfo_exists():
+                return
+            if host.winfo_manager():
+                return
+            slaves = [s for s in target_win.pack_slaves() if s is not host]
+            if slaves:
+                host.pack(side=tk.TOP, fill=tk.X, before=slaves[0])
+            else:
+                host.pack(side=tk.TOP, fill=tk.X)
+        except tk.TclError:
+            pass
+
     def _floating_toolbar_dock_to(self, target_host: str) -> None:
         """Docks the floating toolbar to a specific parent host."""
+        # Cancel any stale debounced auto-dock timer so a delayed FocusIn from
+        # a previously active window cannot yank the toolbar away mid-open.
+        aid = getattr(self, "_ftb_auto_dock_after_id", None)
+        if aid is not None:
+            try:
+                self.root.after_cancel(aid)
+            except Exception:
+                pass
+            self._ftb_auto_dock_after_id = None
+
         if self._ftb_win is not None:
             try:
                 self._ftb_win.destroy()
             except tk.TclError:
                 pass
             self._ftb_win = None
-            
-        # Clean current host. The previous host may already be DEAD (its
-        # window was closed) — winfo_children() on a destroyed frame
-        # raises TclError, which used to kill the whole re-dock and lose
-        # the toolbar until restart. Clean both candidates defensively.
-        for host in (getattr(self, "_ftb_current_host", None),
-                     self._ftb_dock_host):
-            if host is None:
-                continue
-            try:
-                children = host.winfo_children()
-            except tk.TclError:
-                continue
-            for ch in children:
-                try:
-                    ch.destroy()
-                except tk.TclError:
-                    pass
 
-        # Apply new host dynamically
+        # Apply new host dynamically (registered rooms first, then built-in map)
+        reg_rooms = getattr(self, "_ftb_registered_rooms", {}) or {}
         window_map = {
             "main": self.root,
             "study": getattr(self, "_study_win", None),
@@ -2561,29 +2833,27 @@ class BookReader:
             "matrix": getattr(self, "_matrix_win", None),
             "planner": getattr(self, "_planner_win", None),
             "prompt_library": getattr(self, "_prompt_lib_win", None),
-            # owner QA find #2 (2026-07-16): the AAR window was missing
-            # from the dock map, so the bar (and its mic) could never
-            # live there even though its dispatch handlers were wired.
             "review": getattr(self, "_review_win", None),
             "srs_review": getattr(self, "_srs_review_win", None),
-            # owner QA find (2026-07-20): the ⏱ Time Check popup was
-            # outside the dispatch chain entirely — no dock, no Save,
-            # no mic for the note box.
             "time_check": getattr(self, "_time_audit_win", None),
-            # GATE-25 M3 / GATE-26 N8 (owner QA find, 2026-12-05): three
-            # more rooms were shipped without ever being registered here, so
-            # the toolbar's green Add, yellow Save and red Delete did
-            # nothing in them and the bar could not dock there at all. The
-            # owner expected the red trash can to work "in all the panels";
-            # in four rooms the bar's advertised universality was simply
-            # false. Each earlier omission (Review, Time Check) was also
-            # found by owner QA -- that makes this a checklist item for any
-            # new window, not three separate bugs.
             "leadlag": getattr(self, "_leadlag_win", None),
             "tracker": getattr(self, "_tracker_win", None),
-            "not_to_do": getattr(self, "_not_to_do_win", None)
+            "not_to_do": getattr(self, "_not_to_do_win", None),
+            "ideas": getattr(self, "_idea_win", None),
+            "v2mom": getattr(self, "_v2mom_win", None),
+            "ten_goals": getattr(self, "_ten_goals_win", None),
+            "systems": getattr(self, "_systems_win", None),
+            "roles": getattr(self, "_roles_win", None),
+            "habits": getattr(self, "_habits_win", None),
+            "pert": getattr(self, "_pert_win", None),
+            "vision": getattr(self, "_vision_win", None),
+            "job_ready": getattr(self, "_job_ready_win", None),
+            "time_log": getattr(self, "_time_log_win", None),
+            "track": getattr(self, "_track_win", None),
+            "treasury": getattr(self, "_money_panel_win", None),
         }
-        
+        window_map.update(reg_rooms)
+
         target_win = window_map.get(target_host, self.root)
         if target_win is None or not target_win.winfo_exists():
             target_win = self.root
@@ -2591,36 +2861,45 @@ class BookReader:
 
         # Find or create a dock host frame on the target window
         host_attr_name = f"_ftb_host_{target_host}"
-        
-        # We always keep "_ftb_dock_host" around for "main", so handle that:
+
         if target_host == "main":
-            self._ftb_current_host = self._ftb_dock_host
+            new_host = self._ftb_dock_host
         elif hasattr(self, host_attr_name) and getattr(self, host_attr_name, None) and getattr(self, host_attr_name).winfo_exists():
-            self._ftb_current_host = getattr(self, host_attr_name)
+            new_host = getattr(self, host_attr_name)
         else:
             host_frame = tk.Frame(
                 target_win, bg=BG_PANEL, height=34,
                 highlightbackground=_toolbar_layout.CHROME_DIVIDER,
                 highlightthickness=1)
-            try:
-                children = list(target_win.pack_slaves())
-                if children:
-                    host_frame.pack(side=tk.TOP, fill=tk.X, before=children[0])
-                else:
-                    host_frame.pack(side=tk.TOP, fill=tk.X)
-            except tk.TclError:
-                host_frame.pack(side=tk.TOP, fill=tk.X)
             host_frame.pack_propagate(False)
-            # If the host window is closed while the bar lives in it,
-            # send the bar home to the dashboard instead of letting it
-            # vanish with the window.
             host_frame.bind(
                 "<Destroy>",
                 lambda e, key=target_host: self._ftb_host_destroyed(e, key))
             setattr(self, host_attr_name, host_frame)
-            self._ftb_current_host = host_frame
-            
+            new_host = host_frame
+
+        # Clean & collapse every vacated host so zero ghost blank slabs remain
+        for old_host in (getattr(self, "_ftb_current_host", None),
+                         self._ftb_dock_host):
+            if old_host is None:
+                continue
+            if old_host is new_host:
+                try:
+                    for ch in old_host.winfo_children():
+                        try:
+                            ch.destroy()
+                        except tk.TclError:
+                            pass
+                except tk.TclError:
+                    pass
+            else:
+                self._ftb_collapse_host(old_host)
+
+        self._ftb_current_host = new_host
+        self._ftb_ensure_host_packed(new_host, target_win)
+
         self._ftb_is_docked = True
+        self._ftb_user_undocked = False
         self._ftb_dock_target = target_host
         self._build_floating_toolbar_widgets(self._ftb_current_host)
         self._save_floating_toolbar_state(target_host=target_host)
@@ -2663,21 +2942,10 @@ class BookReader:
             pass
 
     def _floating_toolbar_undock(self) -> None:
-        # Same defensive cleanup as _floating_toolbar_dock_to — the old
-        # host may live in a window that's already been destroyed.
+        # Collapse every dock host so no window keeps a blank gray toolbar strip.
         for host in (getattr(self, "_ftb_current_host", None),
                      self._ftb_dock_host):
-            if host is None:
-                continue
-            try:
-                children = host.winfo_children()
-            except tk.TclError:
-                continue
-            for ch in children:
-                try:
-                    ch.destroy()
-                except tk.TclError:
-                    pass
+            self._ftb_collapse_host(host)
 
         win = tk.Toplevel(self.root)
         # Withdraw while building and measuring so Tk never maps the floating
@@ -2689,6 +2957,7 @@ class BookReader:
         win.protocol("WM_DELETE_WINDOW", self._floating_toolbar_dock)
         self._ftb_win = win
         self._ftb_is_docked = False
+        self._ftb_user_undocked = True
         self._ftb_dock_target = None
         self._build_floating_toolbar_widgets(win)
         # QA-25 (2026-12-03): this window was "830x36". The docked bar
@@ -2798,36 +3067,45 @@ class BookReader:
             menu = tk.Menu(self.root, tearoff=0, bg=BG_DARK, fg=FG_TEXT)
             menu.add_command(label="Dock to Main Dashboard", command=lambda: self._floating_toolbar_dock_to("main"))
             
-            # Map of panel names to their underlying attributes to check if they're open
-            panels = {
-                "Study Workspace": "_study_win",
-                "Priority Table": "_matrix_win",
-                "Weekly Schedule": "_planner_win",
-                "Session Start": "_session_start_win",
-                "Session End": "_session_end_win",
-                "Library": "_library_win",
-                "Planning Hub": "_planning_win",
-                "Prompt Library": "_prompt_lib_win",
-                "Memory Review": "_srs_review_win",
-                "After-Action Review": "_review_win",
-                "Time Check": "_time_audit_win"
-            }
+            # Map of built-in + dynamically registered open rooms (Q66)
+            panels = [
+                ("Study Workspace", "study", getattr(self, "_study_win", None)),
+                ("Priority Table", "matrix", getattr(self, "_matrix_win", None)),
+                ("Weekly Schedule", "planner", getattr(self, "_planner_win", None)),
+                ("Session Start", "session_start", getattr(self, "_session_start_win", None)),
+                ("Session End", "session_end", getattr(self, "_session_end_win", None)),
+                ("Library", "library", getattr(self, "_library_win", None)),
+                ("Planning Hub", "planning", getattr(self, "_planning_win", None)),
+                ("Prompt Library", "prompt_library", getattr(self, "_prompt_lib_win", None)),
+                ("Memory Review", "srs_review", getattr(self, "_srs_review_win", None)),
+                ("Evening Check-In", "review", getattr(self, "_review_win", None)),
+                ("Time Check", "time_check", getattr(self, "_time_audit_win", None)),
+                ("Time Log", "time_log", getattr(self, "_time_log_win", None)),
+                ("Daily Streaks", "tracker", getattr(self, "_tracker_win", None)),
+                ("Focus Boundaries", "not_to_do", getattr(self, "_not_to_do_win", None)),
+            ]
+            seen_keys = {k for _l, k, _w in panels}
+            for k, win_obj in (getattr(self, "_ftb_registered_rooms", {}) or {}).items():
+                if k in seen_keys or k == "main":
+                    continue
+                try:
+                    lbl = (win_obj.title() or k.replace("_", " ").title())
+                except Exception:
+                    lbl = k.replace("_", " ").title()
+                panels.append((lbl, k, win_obj))
+                seen_keys.add(k)
 
-            for label, attr in panels.items():
-                win_obj = getattr(self, attr, None)
-                if win_obj is not None and win_obj.winfo_exists():
-                    target_key = label.lower().replace(" ", "_")
-                    if label == "Session Start": target_key = "session_start"
-                    elif label == "Session End": target_key = "session_end"
-                    elif label == "Study Workspace": target_key = "study"
-                    elif label == "Priority Table": target_key = "matrix"
-                    elif label == "Weekly Schedule": target_key = "planner"
-                    elif label == "Planning Hub": target_key = "planning"
-                    elif label == "Library": target_key = "library"
-                    elif label == "Memory Review": target_key = "srs_review"
-                    elif label == "After-Action Review": target_key = "review"
-                    
-                    menu.add_command(label=f"Dock to {label}", command=lambda tk=target_key: self._floating_toolbar_dock_to(tk))
+            for label, target_key, win_obj in panels:
+                try:
+                    alive = (win_obj is not None and win_obj.winfo_exists()
+                             and win_obj.state() != "withdrawn")
+                except tk.TclError:
+                    alive = False
+                if alive:
+                    menu.add_command(
+                        label=f"Dock to {label}",
+                        command=lambda tk_key=target_key: self._floating_toolbar_dock_to(tk_key),
+                    )
                 
             btn_x = self._ftb_dock_btn.winfo_rootx()
             btn_y = self._ftb_dock_btn.winfo_rooty() + self._ftb_dock_btn.winfo_height()
@@ -2869,8 +3147,13 @@ class BookReader:
                 return False
         except tk.TclError:
             return False
-        if getattr(self, "_ftb_dock_target", None) == dock_key:
+        cur_dock = getattr(self, "_ftb_dock_target", None)
+        if cur_dock == dock_key:
             return True
+        if cur_dock is not None and cur_dock != dock_key:
+            # Docked explicitly to a DIFFERENT room — never let a background
+            # window steal Traffic Light actions (Q62).
+            return False
         for target in self._ftb_action_targets():
             # Bare windows say nothing about where the user is working;
             # only a real widget should decide the routing.
@@ -3057,6 +3340,8 @@ class BookReader:
         if inline is not None:
             inline()
             return
+        if self._ftb_dispatch_registered("add"):
+            return
         if self._prompt_lib_add_from_toolbar():
             return
         if self._library_add_from_toolbar():
@@ -3092,7 +3377,7 @@ class BookReader:
         # app after the workspace closed (Blueprint §11, KNOWN TRAP).
         # One seam with the other study claims (punch #4): visible
         # window or no claim — hidden workspaces don't own clicks.
-        if not self._study_workspace_visible():
+        if not (self._study_workspace_visible() and self._study_owns_toolbar()):
             return False
         tab = getattr(self, "_study_active_tab", None)
         if tab == "study_notes":
@@ -3140,6 +3425,8 @@ class BookReader:
 
     def _ftb_action_remove(self) -> None:
         """Context-aware Remove button from the floating toolbar."""
+        if self._ftb_dispatch_registered("delete"):
+            return
         if self._prompt_lib_remove_from_toolbar():
             return
         if self._srs_review_remove_from_toolbar():
@@ -3183,6 +3470,8 @@ class BookReader:
         inline = getattr(self, "_ftb_inline_input", None)
         if inline is not None:
             inline()
+            return
+        if self._ftb_dispatch_registered("save"):
             return
         if self._session_setup_save_from_toolbar():
             return
@@ -7267,8 +7556,8 @@ class BookReader:
         # The clamping and the never-remember-a-maximized-size rules moved to
         # _place_room / lyceum.win_geometry when three more rooms turned out
         # to need them (GATE-19 R5, GATE-21 L3, GATE-23 S4).
-        w, h = self._place_room(win, "time_log_geometry", 620, 500, 540, 430,
-                                corner="lower-left")
+        w, h = self._place_room(win, "time_log_geometry", 1040, 640, 620, 460,
+                                corner="center")
         win.configure(bg=BG_DARK)
         # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
 
@@ -7292,11 +7581,14 @@ class BookReader:
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
-        tk.Label(win, text="“Is what I’m doing right now making the very best "
-                 "use of my time?” — a quick audit is a freeing factor, not a "
-                 "limit.", bg=BG_DARK, fg=FG_MUTED,
-                 font=("Segoe UI", 9, "italic"), wraplength=w - 40,
-                 justify=tk.LEFT, padx=14).pack(fill=tk.X, pady=(6, 2))
+        tl_sub = tk.Label(
+            win,
+            text="See where your hours really went this week — sorted largest to smallest.",
+            bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9, "italic"),
+            wraplength=w - 40, justify=tk.LEFT, anchor="w", padx=14)
+        tl_sub.pack(fill=tk.X, pady=(6, 2))
+        tl_sub.bind("<Configure>", lambda e: tl_sub.configure(
+            wraplength=max(160, e.width - 28)))
 
         enabled, interval = self._time_audit_prefs()
         ctrl = tk.Frame(win, bg=BG_DARK, padx=12, pady=6); ctrl.pack(fill=tk.X)
@@ -7328,15 +7620,72 @@ class BookReader:
         self._time_log_summary_var = tk.StringVar(value="")
         tk.Label(win, textvariable=self._time_log_summary_var, bg=BG_DARK,
                  fg=FG_TEXT, font=("Segoe UI", 11, "bold"), padx=14,
-                 anchor="w").pack(fill=tk.X, pady=(8, 0))
+                 anchor="w").pack(fill=tk.X, pady=(6, 0))
 
-        body = tk.Frame(win, bg=BG_DARK, padx=12, pady=8)
+        # Q77 (Batch 16 — Stephen Few clarity): sorted horizontal bars +
+        # selectable recent entries list so Traffic Light 🔴 Delete removes a
+        # misclicked entry cleanly.
+        body = tk.Frame(win, bg=BG_DARK, padx=12, pady=6)
         body.pack(fill=tk.BOTH, expand=True)
-        self._time_log_canvas = tk.Canvas(body, width=260, height=260,
-                                          bg=BG_DARK, highlightthickness=0)
-        self._time_log_canvas.pack(side=tk.LEFT, padx=(0, 12))
+        self._time_log_canvas = tk.Canvas(body, height=112,
+                                          bg=BG_PANEL, highlightthickness=0)
+        self._time_log_canvas.pack(fill=tk.X, pady=(0, 8))
+        self._time_log_canvas.bind(
+            "<Configure>", lambda _e: self._refresh_time_log_report())
         self._time_log_legend = tk.Frame(body, bg=BG_DARK)
-        self._time_log_legend.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self._time_log_legend.pack(fill=tk.X)
+
+        rec_hdr = tk.Frame(body, bg=BG_DARK)
+        rec_hdr.pack(fill=tk.X, pady=(6, 2))
+        tk.Label(rec_hdr, text="Recent entries (this week)", bg=BG_DARK,
+                 fg=FG_MUTED, font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT)
+        tk.Label(rec_hdr, text="Toolbar: Log now (green) · Undo selected (red)",
+                 bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 8, "italic")
+                 ).pack(side=tk.RIGHT)
+        rec_wrap = tk.Frame(body, bg=BG_DARK)
+        rec_wrap.pack(fill=tk.BOTH, expand=True)
+        rec_lb = tk.Listbox(rec_wrap, bg=BG_INPUT, fg=FG_TEXT,
+                            selectbackground=ACCENT_CYAN,
+                            selectforeground=_ink(ACCENT_CYAN),
+                            relief=tk.FLAT, font=("Segoe UI", 9),
+                            activestyle="none", highlightthickness=0,
+                            exportselection=False, height=5)
+        rec_sb = tk.Scrollbar(rec_wrap, orient=tk.VERTICAL, command=rec_lb.yview, width=14)
+        rec_lb.configure(yscrollcommand=rec_sb.set)
+        rec_sb.pack(side=tk.RIGHT, fill=tk.Y)
+        rec_lb.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self._time_log_recent_lb = rec_lb
+        self._time_log_recent_ids = []
+
+        def _delete_recent_entry():
+            sel = rec_lb.curselection()
+            ids = getattr(self, "_time_log_recent_ids", []) or []
+            if not sel or not (0 <= sel[0] < len(ids)):
+                self.set_status("⏱ Select a recent entry below first, then press 🔴 Delete.")
+                return
+            entry_id = ids[sel[0]]
+            label = rec_lb.get(sel[0])
+            if not messagebox.askyesno(
+                    "Remove Time Log entry",
+                    f"Remove this entry?\n\n{label}",
+                    default="no", parent=win):
+                return
+            try:
+                self._db_exec("DELETE FROM time_log WHERE id=?", (entry_id,))
+            except Exception as exc:
+                messagebox.showerror("Could not remove entry", str(exc), parent=win)
+                return
+            self.set_status("🗑 Removed Time Log entry.")
+            self._refresh_time_log_report()
+
+        self._register_dockable_room(
+            "time_log", win,
+            actions={
+                "add": lambda: self._show_time_audit_popup(self._time_audit_prefs()[1]),
+                "delete": _delete_recent_entry,
+                "label": "Time Log",
+            },
+        )
         self._refresh_time_log_report()
         # Redraw once geometry is realized (winfo_width is 1 before idle).
         try:
@@ -7356,31 +7705,82 @@ class BookReader:
             return
         totals = self._time_log_week_totals()
         total_min = sum(m for _, m in totals)
-        self._draw_time_pie(canvas, totals)
+        bars = _room_dock.sort_time_log_bars(totals)
+        color_of = dict(TIME_AUDIT_CATEGORIES)
+
+        # Draw sorted horizontal bars (Stephen Few clarity — easier to compare
+        # than pie slices and zero overlapping wedge labels).
+        canvas.delete("all")
+        try:
+            W = max(240, int(canvas.winfo_width()))
+            H = max(140, int(canvas.winfo_height()))
+        except tk.TclError:
+            W, H = 560, 190
+        if not bars:
+            canvas.create_text(
+                W // 2, H // 2,
+                text="No entries yet this week — click ⏱ Log now or 🟢 Add to start.",
+                fill=FG_MUTED, font=("Segoe UI", 10, "italic"))
+        else:
+            row_h = min(28, max(20, (H - 16) // max(1, len(bars))))
+            lbl_w = min(150, max(100, W // 3))
+            val_w = 105
+            bar_max = max(40, W - lbl_w - val_w - 20)
+            y = 10
+            for b in bars:
+                cat = b["category"]
+                mins = int(round(b["minutes"]))
+                pct = int(round(b["pct"]))
+                fill = color_of.get(cat, ACCENT_CYAN)
+                canvas.create_text(
+                    10, y + row_h // 2, text=cat[:18], fill=FG_TEXT,
+                    anchor="w", font=("Segoe UI", 9, "bold"))
+                bw = max(4, int(bar_max * b["ratio"]))
+                canvas.create_rectangle(
+                    lbl_w, y + 4, lbl_w + bar_max, y + row_h - 4,
+                    fill=BG_INPUT, outline="")
+                canvas.create_rectangle(
+                    lbl_w, y + 4, lbl_w + bw, y + row_h - 4,
+                    fill=fill, outline="")
+                canvas.create_text(
+                    lbl_w + bar_max + 8, y + row_h // 2,
+                    text=f"{_util.fmt_hm(mins)} ({pct}%)",
+                    fill=FG_TEXT, anchor="w", font=("Segoe UI", 9))
+                y += row_h
+
         for ch in legend.winfo_children():
             ch.destroy()
-        color_of = dict(TIME_AUDIT_CATEGORIES)
         if not totals:
-            tk.Label(legend, text="No entries yet this week.\n\nClick ⏱ Log now, "
-                     "or let the check-in chime catch you each hour.",
-                     bg=BG_DARK, fg=FG_MUTED, justify=tk.LEFT,
-                     font=("Segoe UI", 10)).pack(anchor="w")
             if hasattr(self, "_time_log_summary_var"):
                 self._time_log_summary_var.set("This week: nothing logged yet")
-            return
-        for label, mins in sorted(totals, key=lambda t: -t[1]):
-            pct = round(100 * mins / total_min) if total_min else 0
-            row = tk.Frame(legend, bg=BG_DARK); row.pack(fill=tk.X, anchor="w", pady=1)
-            tk.Label(row, text="    ", bg=color_of.get(label, "#888888")).pack(
-                side=tk.LEFT)
-            tk.Label(row, text=f"  {label} — {_util.fmt_hm(mins)} ({pct}%)",
-                     bg=BG_DARK, fg=FG_TEXT, font=("Segoe UI", 10)).pack(side=tk.LEFT)
-        distract = sum(m for l, m in totals if "Distract" in l)
-        summary = f"This week: {_util.fmt_hm(total_min)} logged"
-        if distract and total_min:
-            summary += f"   ·   😵 {round(100 * distract / total_min)}% distracted"
-        if hasattr(self, "_time_log_summary_var"):
-            self._time_log_summary_var.set(summary)
+        else:
+            distract = sum(m for l, m in totals if "Distract" in l)
+            summary = f"This week: {_util.fmt_hm(total_min)} logged"
+            if distract and total_min:
+                summary += f"   ·   😵 {round(100 * distract / total_min)}% distracted"
+            if hasattr(self, "_time_log_summary_var"):
+                self._time_log_summary_var.set(summary)
+
+        # Populate selectable recent entries for 🔴 Delete undo
+        rec_lb = getattr(self, "_time_log_recent_lb", None)
+        if rec_lb is not None:
+            try:
+                if rec_lb.winfo_exists():
+                    rec_lb.delete(0, tk.END)
+                    self._time_log_recent_ids = []
+                    monday = (date.today() - timedelta(days=date.today().weekday())).strftime("%Y-%m-%d")
+                    recent = self._db_query(
+                        "SELECT id, log_date, logged_at, category, minutes, note "
+                        "FROM time_log WHERE log_date>=? ORDER BY id DESC LIMIT 30",
+                        (monday,))
+                    for rid, ldate, lat, cat, mins, note in recent:
+                        self._time_log_recent_ids.append(rid)
+                        note_s = f" — {note.strip()[:40]}" if (note or "").strip() else ""
+                        rec_lb.insert(
+                            tk.END,
+                            f"{ldate} {lat} · {cat} ({_util.fmt_hm(mins)}){note_s}")
+            except Exception:
+                pass
 
     def _draw_time_pie(self, canvas: tk.Canvas, totals: list[tuple[str, int]]) -> None:
         canvas.delete("all")
@@ -7541,7 +7941,7 @@ class BookReader:
 
         win = tk.Toplevel(self.root)
         self._review_win = win
-        win.title("🪞 After-Action Review")
+        win.title("🪞 Evening Check-In")
         try:
             sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
         except tk.TclError:
@@ -7698,7 +8098,7 @@ class BookReader:
         win.protocol("WM_DELETE_WINDOW", _close)
 
         head = tk.Frame(win, bg=BG_PANEL, padx=14, pady=10); head.pack(fill=tk.X)
-        tk.Label(head, text="🪞 After-Action Review", bg=BG_PANEL, fg=FG_TEXT,
+        tk.Label(head, text="🪞 Evening Check-In", bg=BG_PANEL, fg=FG_TEXT,
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
@@ -7844,16 +8244,8 @@ class BookReader:
         self._review_hooks = {"save": _save, "today": _goto_today,
                               "clear_today": _clear_today, "notify": _note}
 
-        # The floating toolbar can dock HERE too (owner QA find #2): the
-        # window is registered in the dock map as "review". If the bar
-        # lived here last time, bring it home once the window is up —
-        # the same re-dock precedent the Study window uses.
-        if getattr(self, "_ftb_is_docked", False):
-            st = self._load_handoff_state() or {}
-            saved = st.get("floating_toolbar") or {}
-            if saved.get("host") == "review":
-                self.root.after(
-                    50, lambda: self._floating_toolbar_dock_to("review"))
+        # Q66/Q77: Follow-Me toolbar registration for Evening Check-In.
+        self._register_dockable_room("review", win)
 
         _refresh_list()
         _load(_today())
@@ -9127,9 +9519,15 @@ class BookReader:
         dlg.geometry(f"{w}x{h}+{max(0, (sw-w)//2)}+{max(0, (sh-h)//2 - 20)}")
         body = tk.Frame(dlg, bg=BG_DARK, padx=22, pady=18)
         body.pack(fill=tk.BOTH, expand=True)
+        # Q56 (Batch 16): honor user's active dyslexia-friendly reading font
+        # family (e.g. OpenDyslexic) inside the Purpose / text edit dialog.
+        try:
+            _ask_fam = (self._study_legibility_spec() or {}).get("family") or "Segoe UI"
+        except Exception:
+            _ask_fam = "Segoe UI"
         prompt_lbl = tk.Label(body, text=prompt, bg=BG_DARK, fg=FG_TEXT,
                               wraplength=w - 60, justify=tk.LEFT, anchor="w",
-                              font=("Segoe UI", 11))
+                              font=(_ask_fam, 11))
         prompt_lbl.pack(fill=tk.X, pady=(0, 14))
         prompt_lbl.bind("<Configure>", lambda e: prompt_lbl.configure(
             wraplength=max(1, e.width - 4)))
@@ -9137,7 +9535,7 @@ class BookReader:
         if multiline:
             ent = tk.Text(body, height=4, wrap=tk.WORD, bg=BG_INPUT, fg=FG_TEXT,
                           insertbackground=FG_TEXT, relief=tk.FLAT,
-                          padx=10, pady=8, font=("Segoe UI", 14), undo=True)
+                          padx=10, pady=8, font=(_ask_fam, 14), undo=True)
             if initial:
                 ent.insert("1.0", initial)
             ent.mark_set("insert", "end-1c")
@@ -9149,7 +9547,7 @@ class BookReader:
             ent_wrap = tk.Frame(body, bg=BG_INPUT, padx=8, pady=4)
             ent = tk.Entry(ent_wrap, textvariable=var, bg=BG_INPUT, fg=FG_TEXT,
                            insertbackground=FG_TEXT, relief=tk.FLAT,
-                           font=("Segoe UI", 14))
+                           font=(_ask_fam, 14))
             ent.pack(fill=tk.X)
 
             def _value():
@@ -11516,14 +11914,7 @@ class BookReader:
         self._v2mom_win = win
         self._v2mom_current_id = None
         win.title("🧭 Your Compass")
-        try:
-            sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
-        except tk.TclError:
-            sw, sh = 1280, 800
-        w = min(900, max(680, sw - 70)); h = min(700, max(480, sh - 90))
-        x = max(0, (sw - w) // 2); y = max(0, (sh - h) // 2 - 24)
-        win.geometry(f"{w}x{h}+{x}+{y}")
-        win.minsize(680, 480)
+        w, h = self._docked_room_geometry(win, pref_w=1040, pref_h=660, min_w=680, min_h=480)
         win.configure(bg=BG_DARK)
         # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
 
@@ -11544,11 +11935,16 @@ class BookReader:
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
-        tk.Label(win, text="Knowing WHY you want something is far more powerful "
+        sub_v = tk.Label(
+            win,
+            text="Knowing WHY you want something is far more powerful "
                  "than knowing how. A goal can't be saved until you've written "
-                 "your Why and named the obstacles in the way.", bg=BG_DARK,
-                 fg=FG_MUTED, font=("Segoe UI", 9, "italic"), wraplength=w - 40,
-                 justify=tk.LEFT, padx=14).pack(fill=tk.X, pady=(6, 4))
+                 "your Why and named the obstacles in the way.",
+            bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9, "italic"),
+            wraplength=w - 40, justify=tk.LEFT, anchor="w", padx=14)
+        sub_v.pack(fill=tk.X, pady=(6, 4))
+        sub_v.bind("<Configure>", lambda e: sub_v.configure(
+            wraplength=max(180, e.width - 28)))
 
         paned = tk.PanedWindow(win, orient=tk.HORIZONTAL, sashwidth=6,
                                bg=BG_DARK, bd=0, sashrelief=tk.FLAT)
@@ -11561,35 +11957,63 @@ class BookReader:
         listbox = tk.Listbox(lwrap, bg=BG_INPUT, fg=FG_TEXT, font=("Segoe UI", 10),
                              relief=tk.FLAT, bd=0, highlightthickness=0,
                              activestyle="none", selectbackground=ACCENT_CYAN,
-                             selectforeground="white", width=24)
+                             selectforeground=_ink(ACCENT_CYAN), width=24,
+                             exportselection=False)
         lsb = tk.Scrollbar(lwrap, command=listbox.yview, width=16)
         listbox.configure(yscrollcommand=lsb.set)
         lsb.pack(side=tk.RIGHT, fill=tk.Y)
         listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        tk.Button(left, text="＋ New goal", command=lambda: _new(),
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
-                  activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=8, pady=3,
-                  cursor="hand2", borderwidth=0).pack(fill=tk.X, pady=(4, 0))
         paned.add(left, minsize=180)
 
         right = tk.Frame(paned, bg=BG_DARK)
-        # Save row reserved at the bottom.
-        srow = tk.Frame(right, bg=BG_DARK); srow.pack(side=tk.BOTTOM, fill=tk.X, pady=(6, 0))
+        # Hint row reserved at bottom; Traffic Light handles Add/Save/Delete (Q68).
+        srow = tk.Frame(right, bg=BG_DARK); srow.pack(side=tk.BOTTOM, fill=tk.X, pady=(4, 0))
+        tk.Label(srow, text="Toolbar: Add new (green) · Save (yellow) · Delete (red)",
+                 bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9, "italic"),
+                 anchor="w").pack(side=tk.LEFT)
+
+        # Q68 (Batch 16): Scrollable canvas wraps all 6 fields so If-Then &
+        # Measurement are NEVER clipped off-screen at 175% High-DPI.
+        v_outer = tk.Frame(right, bg=BG_DARK)
+        v_outer.pack(fill=tk.BOTH, expand=True)
+        v_canvas = tk.Canvas(v_outer, bg=BG_DARK, highlightthickness=0)
+        v_sb = tk.Scrollbar(v_outer, orient=tk.VERTICAL, command=v_canvas.yview, width=16)
+        v_inner = tk.Frame(v_canvas, bg=BG_DARK)
+        v_fid = v_canvas.create_window((0, 0), window=v_inner, anchor="nw")
+        v_inner.bind("<Configure>", lambda _e: v_canvas.configure(
+            scrollregion=v_canvas.bbox("all")))
+        v_canvas.bind("<Configure>", lambda e: v_canvas.itemconfig(v_fid, width=e.width))
+        v_canvas.configure(yscrollcommand=v_sb.set)
+        v_sb.pack(side=tk.RIGHT, fill=tk.Y)
+        v_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        def _v_wheel(event):
+            try:
+                v_canvas.yview_scroll(-int(event.delta / 120), "units")
+            except tk.TclError:
+                pass
+        win.bind("<MouseWheel>", _v_wheel, add="+")
 
         boxes = {}
 
-        def _field(key, label, required=False, height=2):
+        def _field(key, label, required=False, height=3):
             star = "★ " if required else ""
-            tk.Label(right, text=star + label, bg=BG_DARK,
-                     fg=("#fca5a5" if required else FG_TEXT),
-                     font=("Segoe UI", 10, "bold"), anchor=tk.W).pack(
-                         fill=tk.X, padx=2, pady=(6, 0))
-            t = scrolledtext.ScrolledText(right, height=height, wrap=tk.WORD,
+            lbl = tk.Label(v_inner, text=star + label, bg=BG_DARK,
+                           fg=("#fca5a5" if required else FG_TEXT),
+                           font=("Segoe UI", 10, "bold"), anchor=tk.W,
+                           justify=tk.LEFT, wraplength=480)
+            lbl.pack(fill=tk.X, padx=2, pady=(8, 2))
+            lbl.bind("<Configure>", lambda e, l=lbl: l.configure(
+                wraplength=max(160, e.width - 8)))
+            t = scrolledtext.ScrolledText(v_inner, height=height, wrap=tk.WORD,
                                           font=("Segoe UI", 11), bg=BG_INPUT,
                                           fg=FG_TEXT, insertbackground=FG_TEXT,
                                           relief=tk.FLAT, padx=8, pady=6, undo=True)
-            t.pack(fill=tk.BOTH, expand=True, padx=2)
+            t.pack(fill=tk.X, padx=2)
             t.bind("<FocusIn>", lambda _e, b=t: self._set_mic_target(b), add="+")
+            self._attach_clipboard_menu(
+                t, clear_cmd=lambda b=t: self._clear_input(b),
+                clear_label="Clear", track_for_mic=False)
             boxes[key] = t
             return t
         _field("vision", "Vision — what do you want? (the goal)", height=2)
@@ -11719,18 +12143,16 @@ class BookReader:
                 return
             self.set_status(f"🗑 Deleted “{_vtitle}”.")
             _new(); _refresh_list()
-        # 💾/🗑 restored: the "remove Save widgets" sweep orphaned _save
-        # and _delete — goals could be typed here but never kept.
-        tk.Button(srow, text="💾 Save goal", command=_save,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
-                  activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=14,
-                  pady=5, cursor="hand2", borderwidth=0
-                  ).pack(side=tk.RIGHT)
-        tk.Button(srow, text="🗑 Delete", command=_delete,
-                  font=("Segoe UI", 10), bg=ACCENT_RED, fg=_ink(ACCENT_RED),
-                  activebackground=ACCENT_RED, relief=tk.FLAT, padx=12,
-                  pady=5, cursor="hand2", borderwidth=0
-                  ).pack(side=tk.LEFT)
+        # Q68 (Batch 16): Pure Traffic Light replaces inline Save/Delete/New.
+        self._register_dockable_room(
+            "v2mom", win,
+            actions={
+                "add": _new,
+                "save": _save,
+                "delete": _delete,
+                "label": "Your Compass",
+            },
+        )
         paned.add(right)
 
         listbox.bind("<<ListboxSelect>>", lambda _e: (
@@ -11812,14 +12234,7 @@ class BookReader:
         win = tk.Toplevel(self.root)
         self._ten_goals_win = win
         win.title("✍ Daily 10 Goals")
-        try:
-            sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
-        except tk.TclError:
-            sw, sh = 1280, 800
-        w = min(680, max(520, sw - 100)); h = min(680, max(480, sh - 90))
-        x = max(0, (sw - w) // 2); y = max(0, (sh - h) // 2 - 24)
-        win.geometry(f"{w}x{h}+{x}+{y}")
-        win.minsize(520, 480)
+        w, h = self._docked_room_geometry(win, pref_w=1040, pref_h=660, min_w=640, min_h=480)
         win.configure(bg=BG_DARK)
         # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
 
@@ -11843,30 +12258,78 @@ class BookReader:
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
-        tk.Label(win, text=GOALS_INSTRUCTION, bg=BG_DARK,
-                 fg=FG_TEXT, font=("Segoe UI", 11), wraplength=w - 40,
-                 justify=tk.LEFT, padx=14).pack(fill=tk.X, pady=(6, 4))
+        inst_lbl = tk.Label(win, text=GOALS_INSTRUCTION, bg=BG_DARK,
+                            fg=FG_TEXT, font=("Segoe UI", 11), wraplength=w - 40,
+                            justify=tk.LEFT, anchor="w", padx=14)
+        inst_lbl.pack(fill=tk.X, pady=(6, 4))
+        inst_lbl.bind("<Configure>", lambda e: inst_lbl.configure(
+            wraplength=max(160, e.width - 28)))
 
-        # bottom save row reserved first
+        # bottom feedback row reserved first
         srow = tk.Frame(win, bg=BG_DARK, padx=12); srow.pack(side=tk.BOTTOM,
                                                              fill=tk.X, pady=(4, 10))
 
-        # scrollable list of 10 numbered lines
+        # scrollable list of 10 numbered lines (Q69: responsive full width + wheel)
         outer = tk.Frame(win, bg=BG_DARK); outer.pack(fill=tk.BOTH, expand=True,
                                                       padx=12, pady=4)
         canvas = tk.Canvas(outer, bg=BG_DARK, highlightthickness=0)
         vsb = tk.Scrollbar(outer, command=canvas.yview, width=16)
         inner = tk.Frame(canvas, bg=BG_DARK)
+        inner_id = canvas.create_window((0, 0), window=inner, anchor="nw")
         inner.bind("<Configure>",
                    lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas.create_window((0, 0), window=inner, anchor="nw", width=w - 56)
+        canvas.bind("<Configure>",
+                    lambda e: canvas.itemconfig(inner_id, width=e.width))
         canvas.configure(yscrollcommand=vsb.set)
         vsb.pack(side=tk.RIGHT, fill=tk.Y)
         canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
+        def _ten_wheel(event):
+            try:
+                canvas.yview_scroll(-int(event.delta / 120), "units")
+            except tk.TclError:
+                pass
+        win.bind("<MouseWheel>", _ten_wheel, add="+")
+
         entries = []
+        focused_slot = {"idx": 0}
+
+        def _checkoff_slot(idx: int):
+            """Non-destructive check-off (Q69): archive finished goal into
+            archived_work and clear the slot cleanly."""
+            ev, ent_w = entries[idx]
+            rec = _room_dock.build_goal_checkoff_record(
+                ev.get(), idx + 1, date.today().isoformat())
+            if rec is None:
+                self.set_status("✍ That line is already blank.")
+                return
+            now_iso = datetime.now().isoformat()
+            try:
+                with _db_transaction() as con:
+                    con.execute(
+                        "INSERT INTO archived_work "
+                        "(source, source_id, body, archived_at) "
+                        "VALUES ('ten_goals', NULL, ?, ?)",
+                        (rec["archive_note"], now_iso))
+            except Exception as exc:
+                messagebox.showerror("Could not archive goal", str(exc), parent=win)
+                return
+            ev.set("")
+            remaining = ["I " + v.get().strip() for v, _ in entries if v.get().strip()]
+            saved_text = "\n".join(remaining)
+            self._ten_goals_save(saved_text)
+            _refresh_heading(saved_text)
+            saved_var.set(f"✓ Completed & archived #{idx + 1}!")
+            self.set_status(f"✓ {rec['archive_note']} (saved to Archive).")
+
         for i in range(10):
             r = tk.Frame(inner, bg=BG_DARK); r.pack(fill=tk.X, pady=3)
+            tk.Button(
+                r, text="☐", command=lambda idx=i: _checkoff_slot(idx),
+                font=("Segoe UI", 11, "bold"), bg=BG_DARK, fg=ACCENT_GREEN,
+                activebackground=BG_PANEL, activeforeground=ACCENT_GREEN,
+                relief=tk.FLAT, padx=4, pady=0, cursor="hand2", borderwidth=0,
+            ).pack(side=tk.LEFT, padx=(0, 2))
             tk.Label(r, text=f"{i + 1:>2}.", bg=BG_DARK, fg=ACCENT_PINK,
                      font=("Segoe UI", 12, "bold"), width=3).pack(side=tk.LEFT)
             tk.Label(r, text="I ", bg=BG_DARK, fg=FG_MUTED,
@@ -11876,7 +12339,12 @@ class BookReader:
                          insertbackground=FG_TEXT, relief=tk.FLAT,
                          font=("Segoe UI", 12))
             e.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=3)
-            e.bind("<FocusIn>", lambda _e, b=e: self._set_mic_target(b), add="+")
+            e.bind("<FocusIn>",
+                   lambda _e, b=e, idx=i: (focused_slot.__setitem__("idx", idx),
+                                           self._set_mic_target(b)), add="+")
+            self._attach_clipboard_menu(
+                e, clear_cmd=lambda b=e: self._clear_input(b),
+                clear_label="Clear", track_for_mic=False)
             if i < 9:
                 e.bind("<Return>", lambda _e, nx=i: entries[nx + 1][1].focus_set())
             entries.append((ev, e))
@@ -11920,19 +12388,50 @@ class BookReader:
             saved_var.set(f"✓ Saved {n} line{'s' if n != 1 else ''}")
             self.set_status(f"✍ Saved {n} line{'s' if n != 1 else ''}.")
             win.after(1600, _close)
-        # 💾 restored: the sweep orphaned _save — the 10 goals could be
-        # written but never recorded, so the streak never counted. Enter
-        # on the last line saves too. A big green ✓ confirms in-window,
-        # then the notebook closes itself: written, recorded, done.
         saved_var = tk.StringVar(value="")
         tk.Label(srow, textvariable=saved_var, bg=BG_DARK, fg=ACCENT_GREEN,
-                 font=("Segoe UI", 12, "bold")).pack(side=tk.LEFT)
-        tk.Button(srow, text="💾 Save today's goals", command=_save,
-                  font=("Segoe UI", 11, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
-                  activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=16,
-                  pady=6, cursor="hand2", borderwidth=0
-                  ).pack(side=tk.RIGHT)
+                 font=("Segoe UI", 11, "bold")).pack(side=tk.LEFT)
+        tk.Label(srow, text="Click ☐ to complete & archive · Toolbar: Next blank (green) · Save (yellow) · Clear line (red)",
+                 bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9, "italic")
+                 ).pack(side=tk.RIGHT)
         entries[9][1].bind("<Return>", lambda _e: _save())
+
+        def _focus_next_blank():
+            for ev, ent_w in entries:
+                if not ev.get().strip():
+                    ent_w.focus_set()
+                    self.set_status("✍ Ready on next blank goal line.")
+                    return
+            entries[-1][1].focus_set()
+            self.set_status("✍ All 10 lines are filled — check off ☐ or edit any line.")
+
+        def _clear_focused_line():
+            idx = focused_slot.get("idx", 0)
+            ev, ent_w = entries[idx]
+            if not ev.get().strip():
+                self.set_status("✍ That line is already empty.")
+                return
+            if not messagebox.askyesno(
+                    "Clear line",
+                    f"Clear goal line #{idx + 1}?\n\nTip: click ☐ to archive a finished goal instead.",
+                    default="no", parent=win):
+                return
+            ev.set("")
+            remaining = ["I " + v.get().strip() for v, _ in entries if v.get().strip()]
+            self._ten_goals_save("\n".join(remaining))
+            _refresh_heading("\n".join(remaining))
+            saved_var.set(f"Cleared line #{idx + 1}")
+            self.set_status(f"🗑 Cleared Daily 10 Goal line #{idx + 1}.")
+
+        self._register_dockable_room(
+            "ten_goals", win,
+            actions={
+                "add": _focus_next_blank,
+                "save": _save,
+                "delete": _clear_focused_line,
+                "label": "Daily 10 Goals",
+            },
+        )
 
         _refresh_heading(shown)
         entries[0][1].focus_set()
@@ -11977,15 +12476,8 @@ class BookReader:
 
         win = tk.Toplevel(self.root)
         self._job_ready_win = win
-        win.title("💼 Job Readiness")
-        try:
-            sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
-        except tk.TclError:
-            sw, sh = 1280, 800
-        w = min(720, max(540, sw - 100)); h = min(680, max(480, sh - 90))
-        x = max(0, (sw - w) // 2); y = max(0, (sh - h) // 2 - 24)
-        win.geometry(f"{w}x{h}+{x}+{y}")
-        win.minsize(540, 480)
+        win.title("💼 Job Ready")
+        w, h = self._docked_room_geometry(win, pref_w=1040, pref_h=660, min_w=640, min_h=480)
         win.configure(bg=BG_DARK)
 
         def _close():
@@ -12003,7 +12495,7 @@ class BookReader:
         }
 
         head = tk.Frame(win, bg=BG_PANEL, padx=14, pady=10); head.pack(fill=tk.X)
-        tk.Label(head, text="💼 Job Readiness", bg=BG_PANEL, fg=FG_TEXT,
+        tk.Label(head, text="💼 Job Ready", bg=BG_PANEL, fg=FG_TEXT,
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         badge_var = tk.StringVar()
         badge_lbl = tk.Label(head, textvariable=badge_var, bg=BG_PANEL,
@@ -12015,45 +12507,63 @@ class BookReader:
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
-        tk.Label(win, text="Six things a real hiring process actually checks. "
-                 "Score yourself 0-4 — cold honesty beats a pretty number. "
+        jr_sub = tk.Label(
+            win,
+            text="Six things a real hiring process actually checks. "
+                 "Score yourself 0–4 — cold honesty beats a pretty number. "
                  "The meter and your next move update as you slide.",
-                 bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9, "italic"),
-                 wraplength=w - 40, justify=tk.LEFT, padx=14).pack(
-                     fill=tk.X, pady=(6, 4))
+            bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9, "italic"),
+            wraplength=w - 40, justify=tk.LEFT, anchor="w", padx=14)
+        jr_sub.pack(fill=tk.X, pady=(6, 4))
+        jr_sub.bind("<Configure>", lambda e: jr_sub.configure(
+            wraplength=max(160, e.width - 28)))
 
-        # bottom save row reserved first (same trick as Daily 10 Goals)
+        # bottom status row reserved first (Q76: pure Traffic Light 🟡 Save)
         srow = tk.Frame(win, bg=BG_DARK, padx=12)
         srow.pack(side=tk.BOTTOM, fill=tk.X, pady=(4, 10))
         history_var = tk.StringVar()
-        tk.Label(win, textvariable=history_var, bg=BG_DARK, fg=FG_MUTED,
-                 font=("Segoe UI", 9), padx=14, anchor="w").pack(
-                     side=tk.BOTTOM, fill=tk.X, pady=(0, 2))
+        hist_lbl = tk.Label(win, textvariable=history_var, bg=BG_DARK, fg=FG_MUTED,
+                            font=("Segoe UI", 9), padx=14, anchor="w",
+                            justify=tk.LEFT, wraplength=w - 40)
+        hist_lbl.pack(side=tk.BOTTOM, fill=tk.X, pady=(0, 2))
+        hist_lbl.bind("<Configure>", lambda e: hist_lbl.configure(
+            wraplength=max(160, e.width - 28)))
 
-        # meter: the number needs a picture — a bar filled to pct, band colour
+        # meter: high-contrast bar + centered readable label
         meter_wrap = tk.Frame(win, bg=BG_DARK, padx=14)
         meter_wrap.pack(fill=tk.X, pady=(2, 2))
-        meter = tk.Canvas(meter_wrap, height=22, bg=BG_INPUT,
+        meter = tk.Canvas(meter_wrap, height=24, bg=BG_INPUT,
                           highlightthickness=0)
         meter.pack(fill=tk.X)
         move_var = tk.StringVar()
-        tk.Label(win, textvariable=move_var, bg=BG_DARK, fg=FG_TEXT,
-                 font=("Segoe UI", 10, "bold"), wraplength=w - 40,
-                 justify=tk.LEFT, padx=14, anchor="w").pack(
-                     fill=tk.X, pady=(2, 4))
+        move_lbl = tk.Label(win, textvariable=move_var, bg=BG_DARK, fg=FG_TEXT,
+                            font=("Segoe UI", 10, "bold"), wraplength=w - 40,
+                            justify=tk.LEFT, padx=14, anchor="w")
+        move_lbl.pack(fill=tk.X, pady=(4, 4))
+        move_lbl.bind("<Configure>", lambda e: move_lbl.configure(
+            wraplength=max(160, e.width - 28)))
 
-        # scrollable pillar rows
+        # scrollable pillar rows (Q76: responsive full width + mouse wheel)
         outer = tk.Frame(win, bg=BG_DARK)
         outer.pack(fill=tk.BOTH, expand=True, padx=12, pady=4)
         canvas = tk.Canvas(outer, bg=BG_DARK, highlightthickness=0)
         vsb = tk.Scrollbar(outer, command=canvas.yview, width=16)
         inner = tk.Frame(canvas, bg=BG_DARK)
+        inner_id = canvas.create_window((0, 0), window=inner, anchor="nw")
         inner.bind("<Configure>",
                    lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas.create_window((0, 0), window=inner, anchor="nw", width=w - 56)
+        canvas.bind("<Configure>",
+                    lambda e: canvas.itemconfig(inner_id, width=e.width))
         canvas.configure(yscrollcommand=vsb.set)
         vsb.pack(side=tk.RIGHT, fill=tk.Y)
         canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        def _jr_wheel(event):
+            try:
+                canvas.yview_scroll(-int(event.delta / 120), "units")
+            except tk.TclError:
+                pass
+        win.bind("<MouseWheel>", _jr_wheel, add="+")
 
         scales = {}          # pillar key -> tk.Scale
         rubric_vars = {}     # pillar key -> StringVar with the level text
@@ -12069,9 +12579,13 @@ class BookReader:
             badge_lbl.configure(fg=color)
             mw = max(1, meter.winfo_width())
             meter.delete("all")
-            meter.create_rectangle(0, 0, mw * pct / 100, 22,
-                                   fill=color, width=0)
-            meter.create_text(mw // 2, 11, text=f"{pct}% ready",
+            fill_w = mw * pct / 100
+            meter.create_rectangle(0, 0, fill_w, 24, fill=color, width=0)
+            # High-contrast pill behind percentage so it never washes out
+            # across the bar edge.
+            meter.create_rectangle(mw // 2 - 48, 2, mw // 2 + 48, 22,
+                                   fill=BG_DARK, outline="#334155")
+            meter.create_text(mw // 2, 12, text=f"{pct}% ready",
                               fill=FG_TEXT, font=("Segoe UI", 10, "bold"))
             moves = _jr.next_moves(sc, k=1)
             if moves:
@@ -12089,11 +12603,15 @@ class BookReader:
             row.pack(fill=tk.X, pady=3)
             top = tk.Frame(row, bg=BG_PANEL); top.pack(fill=tk.X)
             tk.Label(top, text=label, bg=BG_PANEL, fg=FG_TEXT,
-                     font=("Segoe UI", 11, "bold")).pack(side=tk.LEFT)
-            tk.Label(top, text=question, bg=BG_PANEL, fg=FG_MUTED,
-                     font=("Segoe UI", 9), wraplength=w - 200,
-                     justify=tk.LEFT).pack(side=tk.LEFT, padx=(10, 0))
-            mid = tk.Frame(row, bg=BG_PANEL); mid.pack(fill=tk.X)
+                     font=("Segoe UI", 11, "bold"), width=10, anchor="w"
+                     ).pack(side=tk.LEFT)
+            q_lbl = tk.Label(top, text=question, bg=BG_PANEL, fg=FG_MUTED,
+                             font=("Segoe UI", 9), wraplength=420,
+                             justify=tk.LEFT, anchor="w")
+            q_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(8, 0))
+            q_lbl.bind("<Configure>", lambda e, l=q_lbl: l.configure(
+                wraplength=max(140, e.width - 8)))
+            mid = tk.Frame(row, bg=BG_PANEL); mid.pack(fill=tk.X, pady=(2, 0))
             sc = tk.Scale(mid, from_=0, to=_jr.MAX_SCORE, orient=tk.HORIZONTAL,
                           bg=BG_PANEL, fg=FG_TEXT, troughcolor=BG_INPUT,
                           highlightthickness=0, length=180, showvalue=True,
@@ -12101,10 +12619,12 @@ class BookReader:
             sc.pack(side=tk.LEFT)
             scales[key] = sc
             rubric_vars[key] = tk.StringVar()
-            tk.Label(mid, textvariable=rubric_vars[key], bg=BG_PANEL,
-                     fg=ACCENT_GOLD, font=("Segoe UI", 9, "italic"),
-                     wraplength=w - 280, justify=tk.LEFT).pack(
-                         side=tk.LEFT, padx=(10, 0))
+            r_lbl = tk.Label(mid, textvariable=rubric_vars[key], bg=BG_PANEL,
+                             fg=ACCENT_GOLD, font=("Segoe UI", 9, "italic"),
+                             wraplength=360, justify=tk.LEFT, anchor="w")
+            r_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(10, 0))
+            r_lbl.bind("<Configure>", lambda e, l=r_lbl: l.configure(
+                wraplength=max(140, e.width - 8)))
 
         def _refresh_history():
             try:
@@ -12161,10 +12681,14 @@ class BookReader:
             _refresh_history()
             self.set_status(f"💼 Job-readiness check-in saved: {pct}% ready.")
 
-        tk.Button(srow, text="💾 Save check-in", command=_save,
-                  font=("Segoe UI", 11, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
-                  activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=16,
-                  pady=6, cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
+        tk.Label(srow, text="Toolbar: Save check-in (yellow)",
+                 bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9, "italic")
+                 ).pack(side=tk.RIGHT)
+
+        self._register_dockable_room(
+            "job_ready", win,
+            actions={"save": _save, "label": "Job Ready"},
+        )
 
         _refresh_history()
         win.after(50, _redraw)
@@ -12282,15 +12806,8 @@ class BookReader:
         win = tk.Toplevel(self.root)
         self._systems_win = win
         self._system_current = None
-        win.title("🪜 Systems & Checklists")
-        try:
-            sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
-        except tk.TclError:
-            sw, sh = 1280, 800
-        w = min(900, max(680, sw - 70)); h = min(700, max(480, sh - 90))
-        x = max(0, (sw - w) // 2); y = max(0, (sh - h) // 2 - 24)
-        win.geometry(f"{w}x{h}+{x}+{y}")
-        win.minsize(680, 480)
+        win.title("🪜 Step Checklists")
+        w, h = self._docked_room_geometry(win, pref_w=1040, pref_h=660, min_w=680, min_h=480)
         win.configure(bg=BG_DARK)
         # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
 
@@ -12303,7 +12820,7 @@ class BookReader:
         win.protocol("WM_DELETE_WINDOW", _close)
 
         head = tk.Frame(win, bg=BG_PANEL, padx=14, pady=10); head.pack(fill=tk.X)
-        tk.Label(head, text="🪜 Systems & Checklists", bg=BG_PANEL, fg=FG_TEXT,
+        tk.Label(head, text="🪜 Step Checklists", bg=BG_PANEL, fg=FG_TEXT,
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
@@ -12311,38 +12828,45 @@ class BookReader:
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
-        tk.Label(win, text="Goals set the direction; systems get you there. Break "
-                 "the big goal (Z) into a checklist — you only ever need to know "
-                 "the next step (B).", bg=BG_DARK, fg=FG_MUTED,
-                 font=("Segoe UI", 9, "italic"), wraplength=w - 40,
-                 justify=tk.LEFT, padx=14).pack(fill=tk.X, pady=(6, 4))
+        sys_sub = tk.Label(
+            win,
+            text="Break any big goal into a step-by-step checklist — you only "
+                 "ever need to focus on the very next step.",
+            bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9, "italic"),
+            wraplength=w - 40, justify=tk.LEFT, anchor="w", padx=14)
+        sys_sub.pack(fill=tk.X, pady=(6, 4))
+        sys_sub.bind("<Configure>", lambda e: sys_sub.configure(
+            wraplength=max(160, e.width - 28)))
 
         paned = tk.PanedWindow(win, orient=tk.HORIZONTAL, sashwidth=6,
                                bg=BG_DARK, bd=0, sashrelief=tk.FLAT)
         paned.pack(fill=tk.BOTH, expand=True, padx=12, pady=8)
 
         left = tk.Frame(paned, bg=BG_DARK)
-        tk.Label(left, text="Your systems (Z)", bg=BG_DARK, fg=FG_MUTED,
+        tk.Label(left, text="Your checklists", bg=BG_DARK, fg=FG_MUTED,
                  font=("Segoe UI", 11, "bold"), anchor=tk.W).pack(fill=tk.X, pady=(0, 4))
         lwrap = tk.Frame(left, bg=BG_DARK); lwrap.pack(fill=tk.BOTH, expand=True)
         slist = tk.Listbox(lwrap, bg=BG_INPUT, fg=FG_TEXT, font=("Segoe UI", 10),
                            relief=tk.FLAT, bd=0, highlightthickness=0,
                            activestyle="none", selectbackground=ACCENT_TEAL,
-                           selectforeground="white", width=26)
+                           selectforeground=_ink(ACCENT_TEAL), width=26,
+                           exportselection=False)
         ssb = tk.Scrollbar(lwrap, command=slist.yview, width=16)
         slist.configure(yscrollcommand=ssb.set)
         ssb.pack(side=tk.RIGHT, fill=tk.Y)
         slist.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
         def _new_system():
-            g = self._ask_text("New system",
-                               "What's the big goal (Z)? e.g. “Ship my app to the "
-                               "Microsoft Store.”")
+            g = self._ask_text("New checklist",
+                               "Name your goal or checklist (e.g. “Ship my app "
+                               "to the Microsoft Store”).")
             if not g:
                 return
             sid = self._system_add(g)
             _refresh_systems(select=sid)
-        tk.Button(left, text="＋ New system", command=_new_system,
+        # Q71 Choice A (Microsoft To Do Master-Detail): one clean left-sidebar
+        # "+ New checklist" button; Traffic Light handles steps & safe Delete.
+        tk.Button(left, text="＋ New checklist", command=_new_system,
                   font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=8, pady=3,
                   cursor="hand2", borderwidth=0).pack(fill=tk.X, pady=(4, 0))
@@ -12353,16 +12877,22 @@ class BookReader:
 
         # right-side widgets (rebuilt by _render)
         title_var = tk.StringVar(); next_var = tk.StringVar(); prog_var = tk.StringVar()
+        selected_step = {"id": None}
+        cur_pct = {"v": 0.0}
+
         title_row = tk.Frame(right, bg=BG_DARK); title_row.pack(fill=tk.X)
-        tk.Label(title_row, textvariable=title_var, bg=BG_DARK, fg=FG_TEXT,
-                 font=("Segoe UI", 14, "bold"), anchor=tk.W, wraplength=w - 300,
-                 justify=tk.LEFT).pack(side=tk.LEFT, fill=tk.X, expand=True)
+        title_lbl = tk.Label(title_row, textvariable=title_var, bg=BG_DARK, fg=FG_TEXT,
+                             font=("Segoe UI", 14, "bold"), anchor=tk.W, wraplength=w - 300,
+                             justify=tk.LEFT)
+        title_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        title_lbl.bind("<Configure>", lambda e: title_lbl.configure(
+            wraplength=max(140, e.width - 12)))
 
         def _rename():
             if self._system_current is None:
                 return
-            g = self._ask_text("Rename system", "The big goal (Z):",
-                               title_var.get())
+            cur_name = title_var.get().lstrip("🎯 ").strip()
+            g = self._ask_text("Rename checklist", "Checklist name:", cur_name)
             if g:
                 self._system_rename(self._system_current, g)
                 _refresh_systems(select=self._system_current)
@@ -12370,67 +12900,104 @@ class BookReader:
                   bg=BG_PANEL, fg=FG_MUTED, activebackground=ACCENT_SLATE,
                   activeforeground=_ink(ACCENT_SLATE), relief=tk.FLAT, padx=8, pady=2,
                   cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
-        # (🗑 Delete system removed — Delete/Remove widgets were taken out.)
 
         nextbar = tk.Label(right, textvariable=next_var, bg="#042f2e", fg="#6ee7b7",
                            font=("Segoe UI", 13, "bold"), anchor=tk.W, padx=12,
                            pady=8, wraplength=w - 240, justify=tk.LEFT)
         nextbar.pack(fill=tk.X, pady=(6, 2))
+        nextbar.bind("<Configure>", lambda e: nextbar.configure(
+            wraplength=max(160, e.width - 28)))
         bar = tk.Canvas(right, height=16, bg=BG_INPUT, highlightthickness=0)
         bar.pack(fill=tk.X, pady=(2, 2))
         tk.Label(right, textvariable=prog_var, bg=BG_DARK, fg=FG_MUTED,
                  font=("Segoe UI", 9, "bold"), anchor=tk.W).pack(fill=tk.X)
 
-        # add-step row
+        # add-step row (Q71: Enter or Toolbar 🟢 Add adds the step; no duplicate button)
         arow = tk.Frame(right, bg=BG_DARK); arow.pack(fill=tk.X, pady=(6, 2))
-        tk.Label(arow, text="Next action:", bg=BG_DARK, fg=FG_TEXT,
+        tk.Label(arow, text="New step:", bg=BG_DARK, fg=FG_TEXT,
                  font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
         step_var = tk.StringVar()
         step_ent = tk.Entry(arow, textvariable=step_var, bg=BG_INPUT, fg=FG_TEXT,
                             insertbackground=FG_TEXT, relief=tk.FLAT,
                             font=("Segoe UI", 11))
-        step_ent.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(6, 6), ipady=2)
+        step_ent.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(6, 0), ipady=2)
         step_ent.bind("<FocusIn>", lambda _e: self._set_mic_target(step_ent), add="+")
+        self._attach_clipboard_menu(
+            step_ent, clear_cmd=lambda: self._clear_input(step_ent),
+            clear_label="Clear", track_for_mic=False)
 
         def _add_step():
             if self._system_current is None:
-                messagebox.showinfo("Systems", "Create or pick a system first.")
+                messagebox.showinfo("Step Checklists",
+                                    "Create or pick a checklist on the left first.",
+                                    parent=win)
                 return
             t = step_var.get().strip()
             if not t:
+                step_ent.focus_set()
+                self.set_status("🪜 Type a step first, then press Enter or 🟢 Add.")
                 return
             self._step_add(self._system_current, t)
-            step_var.set(""); _render_steps()
-        tk.Button(arow, text="+ Add step", command=_add_step,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_TEAL, fg=_ink(ACCENT_TEAL),
-                  activebackground=ACCENT_TEAL, relief=tk.FLAT, padx=10, pady=3,
-                  cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
+            step_var.set("")
+            self.set_status("🪜 ✓ Step added.")
+            _render_steps()
         step_ent.bind("<Return>", lambda _e: _add_step())
 
-        # scrollable steps
+        tk.Label(right, text="Toolbar: Add step (green) · Rename (yellow) · Delete (red)",
+                 bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 8, "italic"),
+                 anchor="w").pack(fill=tk.X, pady=(2, 0))
+
+        # scrollable steps (Q71: dynamic width + mouse wheel)
         souter = tk.Frame(right, bg=BG_DARK); souter.pack(fill=tk.BOTH, expand=True,
                                                           pady=(4, 0))
         scan = tk.Canvas(souter, bg=BG_DARK, highlightthickness=0)
         svsb = tk.Scrollbar(souter, command=scan.yview, width=16)
         sinner = tk.Frame(scan, bg=BG_DARK)
+        scan_fid = scan.create_window((0, 0), window=sinner, anchor="nw")
         sinner.bind("<Configure>",
                     lambda _e: scan.configure(scrollregion=scan.bbox("all")))
-        scan.create_window((0, 0), window=sinner, anchor="nw", width=w - 290)
+        scan.bind("<Configure>", lambda e: scan.itemconfig(scan_fid, width=e.width))
         scan.configure(yscrollcommand=svsb.set)
         svsb.pack(side=tk.RIGHT, fill=tk.Y)
         scan.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
+        def _sys_wheel(event):
+            try:
+                scan.yview_scroll(-int(event.delta / 120), "units")
+            except tk.TclError:
+                pass
+        win.bind("<MouseWheel>", _sys_wheel, add="+")
+
         def _del_system():
             if self._system_current is None:
+                self.set_status("🪜 Select a checklist or step first, then press 🔴 Delete.")
                 return
-            if not messagebox.askyesno("Delete system",
-                                       "Delete this system and all its steps?"):
+            if not messagebox.askyesno("Delete checklist",
+                                       "Delete this checklist and all its steps?",
+                                       default="no", parent=win):
                 return
             self._system_delete(self._system_current)
             self._system_current = None
+            selected_step["id"] = None
+            self.set_status("🗑 Checklist deleted.")
             _refresh_systems()
 
+        def _delete_selected_or_system():
+            sid = selected_step.get("id")
+            if sid is not None:
+                if not messagebox.askyesno("Delete step",
+                                           "Delete the selected step?",
+                                           default="no", parent=win):
+                    return
+                self._step_delete(sid)
+                selected_step["id"] = None
+                self.set_status("🗑 Step deleted.")
+                _render_steps()
+                return
+            _del_system()
+
         def _draw_bar(pct):
+            cur_pct["v"] = pct
             bar.delete("all")
             try:
                 W = int(bar.winfo_width()) or 400
@@ -12443,6 +13010,7 @@ class BookReader:
                 bar.create_rectangle(0, 0, int(W * pct), 16,
                                      fill=("#22c55e" if pct >= 1 else ACCENT_TEAL),
                                      outline="")
+        bar.bind("<Configure>", lambda _e: _draw_bar(cur_pct["v"]))
 
         def _render_steps():
             for ch in sinner.winfo_children():
@@ -12451,41 +13019,43 @@ class BookReader:
             if sid is None:
                 return
             steps = self._system_steps(sid)
+            valid_ids = {s[0] for s in steps}
+            if selected_step["id"] not in valid_ids:
+                selected_step["id"] = None
             nxt = self._system_next_step(sid)
             done, total = self._system_progress(sid)
             pct = (done / total) if total else 0.0
             _draw_bar(pct)
             prog_var.set(f"{done} / {total} steps  ·  {round(pct * 100)}%")
             if total == 0:
-                next_var.set("👉 Add the first step (B) that moves you toward Z.")
+                next_var.set("👉 Add your first step above.")
             elif nxt is None:
-                next_var.set("🎉 Z reached — every step complete!")
+                next_var.set("🎉 Every step complete!")
             else:
-                next_var.set(f"👉 Your next step (B):  {nxt}")
+                next_var.set(f"👉 Next step:  {nxt}")
             first_open_marked = False
             for stp_id, step, sdone, _so in steps:
                 is_next = (not sdone and not first_open_marked)
                 if is_next:
                     first_open_marked = True
-                rb = "#16331f" if sdone else ("#0e2a28" if is_next else BG_PANEL)
-                row = tk.Frame(sinner, bg=rb, padx=8, pady=5); row.pack(fill=tk.X, pady=2)
+                is_sel = (selected_step["id"] == stp_id)
+                rb = "#1e293b" if is_sel else ("#16331f" if sdone else ("#0e2a28" if is_next else BG_PANEL))
+                row = tk.Frame(
+                    sinner, bg=rb, padx=8, pady=5,
+                    highlightthickness=1 if is_sel else 0,
+                    highlightbackground=ACCENT_CYAN)
+                row.pack(fill=tk.X, pady=2)
+
+                def _sel_step(_e=None, s=stp_id):
+                    selected_step["id"] = (None if selected_step["id"] == s else s)
+                    _render_steps()
+                row.bind("<Button-1>", _sel_step)
                 tk.Button(row, text=("✓" if sdone else "○"),
                           command=lambda s=stp_id: (self._step_toggle(s), _render_steps()),
                           font=("Segoe UI", 12, "bold"),
                           bg=rb, fg=("#22c55e" if sdone else FG_MUTED),
                           activebackground=rb, relief=tk.FLAT, padx=4, pady=0,
                           cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
-                txt = step
-                lab = tk.Label(row, text=txt, bg=rb,
-                               fg=(FG_MUTED if sdone else FG_TEXT),
-                               font=("Segoe UI", 11,
-                                     "overstrike" if sdone else "normal"),
-                               wraplength=w - 430, justify=tk.LEFT, anchor=tk.W)
-                lab.pack(side=tk.LEFT, padx=(6, 0), fill=tk.X, expand=True)
-                if is_next:
-                    tk.Label(row, text="NEXT", bg=rb, fg="#5eead4",
-                             font=("Segoe UI", 8, "bold")).pack(side=tk.LEFT, padx=(6, 0))
-                # (🗑 Delete step removed — Delete/Remove widgets were taken out.)
                 tk.Button(row, text="↓", command=lambda s=stp_id: (
                               self._step_move(sid, s, 1), _render_steps()),
                           font=("Segoe UI", 9), bg=rb, fg=FG_MUTED,
@@ -12498,9 +13068,22 @@ class BookReader:
                           activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                           relief=tk.FLAT, padx=4, cursor="hand2",
                           borderwidth=0).pack(side=tk.RIGHT)
+                if is_next:
+                    tk.Label(row, text="NEXT", bg=rb, fg="#5eead4",
+                             font=("Segoe UI", 8, "bold")).pack(side=tk.RIGHT, padx=(6, 6))
+                lab = tk.Label(row, text=step, bg=rb,
+                               fg=(FG_MUTED if sdone else FG_TEXT),
+                               font=("Segoe UI", 11,
+                                     "overstrike" if sdone else "normal"),
+                               wraplength=360, justify=tk.LEFT, anchor=tk.W)
+                lab.pack(side=tk.LEFT, padx=(6, 0), fill=tk.X, expand=True)
+                lab.bind("<Button-1>", _sel_step)
+                lab.bind("<Configure>", lambda e, l=lab: l.configure(
+                    wraplength=max(140, e.width - 8)))
 
         def _load_system(sid):
             self._system_current = sid
+            selected_step["id"] = None
             g = next((gg for ii, gg in self._systems_all() if ii == sid), "")
             title_var.set("🎯 " + g)
             _render_steps()
@@ -12522,7 +13105,7 @@ class BookReader:
                 _load_system(pick)
             else:
                 self._system_current = None
-                title_var.set("← Create a system to begin")
+                title_var.set("← Create a checklist to begin")
                 next_var.set(""); prog_var.set(""); _draw_bar(0)
                 for ch in sinner.winfo_children():
                     ch.destroy()
@@ -12530,6 +13113,16 @@ class BookReader:
         slist.bind("<<ListboxSelect>>", lambda _e: (
             getattr(self, "_systems_ids", None) and slist.curselection()
             and _load_system(self._systems_ids[slist.curselection()[0]])))
+
+        self._register_dockable_room(
+            "systems", win,
+            actions={
+                "add": _add_step,
+                "save": lambda: (_add_step() if step_var.get().strip() else _rename()),
+                "delete": _delete_selected_or_system,
+                "label": "Step Checklists",
+            },
+        )
 
         _refresh_systems()
 
@@ -12992,15 +13585,8 @@ class BookReader:
 
         win = tk.Toplevel(self.root)
         self._habits_win = win
-        win.title("🔁 Habit Stacker")
-        try:
-            sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
-        except tk.TclError:
-            sw, sh = 1280, 800
-        w = min(760, max(560, sw - 80)); h = min(680, max(470, sh - 100))
-        x = max(0, (sw - w) // 2); y = max(0, (sh - h) // 2 - 24)
-        win.geometry(f"{w}x{h}+{x}+{y}")
-        win.minsize(560, 470)
+        win.title("🔁 Habits")
+        w, h = self._docked_room_geometry(win, pref_w=1040, pref_h=660, min_w=640, min_h=470)
         win.configure(bg=BG_DARK)
         # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
 
@@ -13013,7 +13599,7 @@ class BookReader:
         win.protocol("WM_DELETE_WINDOW", _close)
 
         head = tk.Frame(win, bg=BG_PANEL, padx=14, pady=10); head.pack(fill=tk.X)
-        tk.Label(head, text="🔁 Habit Stacker", bg=BG_PANEL, fg=FG_TEXT,
+        tk.Label(head, text="🔁 Habits", bg=BG_PANEL, fg=FG_TEXT,
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
@@ -13021,14 +13607,19 @@ class BookReader:
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
-        tk.Label(win, text="Tie a new habit to one you already do, and shrink it "
-                 "to a 2-minute version so starting is effortless.", bg=BG_DARK,
-                 fg=FG_MUTED, font=("Segoe UI", 9, "italic"), wraplength=w - 40,
-                 justify=tk.LEFT, padx=14).pack(fill=tk.X, pady=(6, 4))
+        hab_sub = tk.Label(
+            win,
+            text="Pair a new habit with a daily cue you already do, and shrink "
+                 "it to a 2-minute start so beginning is effortless.",
+            bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9, "italic"),
+            wraplength=w - 40, justify=tk.LEFT, anchor="w", padx=14)
+        hab_sub.pack(fill=tk.X, pady=(6, 4))
+        hab_sub.bind("<Configure>", lambda e: hab_sub.configure(
+            wraplength=max(160, e.width - 28)))
 
         # ---- builder ----
-        form = tk.Frame(win, bg="#1e1b4b", padx=14, pady=10)
-        form.pack(fill=tk.X, padx=12, pady=(2, 6))
+        form = tk.Frame(win, bg="#1e1b4b", padx=14, pady=6)
+        form.pack(fill=tk.X, padx=12, pady=(2, 4))
         line = tk.Frame(form, bg="#1e1b4b"); line.pack(fill=tk.X)
         tk.Label(line, text="After I", bg="#1e1b4b", fg="#c7d2fe",
                  font=("Segoe UI", 11, "bold")).pack(side=tk.LEFT)
@@ -13036,76 +13627,106 @@ class BookReader:
         cue_e = tk.Entry(line, textvariable=cue_var, width=20, bg=BG_INPUT,
                          fg=FG_TEXT, insertbackground=FG_TEXT, relief=tk.FLAT,
                          font=("Segoe UI", 11))
-        cue_e.pack(side=tk.LEFT, padx=(6, 6), ipady=2)
+        cue_e.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(6, 6), ipady=2)
         tk.Label(line, text=", I will", bg="#1e1b4b", fg="#c7d2fe",
                  font=("Segoe UI", 11, "bold")).pack(side=tk.LEFT)
         new_var = tk.StringVar()
         new_e = tk.Entry(line, textvariable=new_var, width=22, bg=BG_INPUT,
                          fg=FG_TEXT, insertbackground=FG_TEXT, relief=tk.FLAT,
                          font=("Segoe UI", 11))
-        new_e.pack(side=tk.LEFT, padx=(6, 0), ipady=2)
-        for e in (cue_e, new_e):
-            e.bind("<FocusIn>", lambda _ev, b=e: self._set_mic_target(b), add="+")
+        new_e.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(6, 0), ipady=2)
 
         prev_var = tk.StringVar()
-        tk.Label(form, textvariable=prev_var, bg="#1e1b4b", fg="#fef9c3",
-                 font=("Segoe UI", 12, "bold italic"), wraplength=w - 60,
-                 justify=tk.LEFT, anchor=tk.W).pack(fill=tk.X, pady=(8, 4))
+        prev_lbl = tk.Label(form, textvariable=prev_var, bg="#1e1b4b", fg="#fef9c3",
+                            font=("Segoe UI", 11, "bold italic"), wraplength=w - 60,
+                            justify=tk.LEFT, anchor=tk.W)
+        prev_lbl.pack(fill=tk.X, pady=(4, 3))
+        prev_lbl.bind("<Configure>", lambda e: prev_lbl.configure(
+            wraplength=max(160, e.width - 12)))
 
-        tk.Label(form, text="🔬 What's the 2-minute version? (the gateway — e.g. "
-                 "“read one page”, “put on my running shoes”)", bg="#1e1b4b",
-                 fg="#a5b4fc", font=("Segoe UI", 9), wraplength=w - 60,
-                 justify=tk.LEFT).pack(anchor="w")
+        opt_row = tk.Frame(form, bg="#1e1b4b")
+        opt_row.pack(fill=tk.X, pady=(0, 3))
+        opt_left = tk.Frame(opt_row, bg="#1e1b4b")
+        opt_left.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 12))
+        two_lbl = tk.Label(
+            opt_left,
+            text="🔬 2-minute start (optional — e.g. “read one page”)",
+            bg="#1e1b4b", fg="#a5b4fc", font=("Segoe UI", 9),
+            justify=tk.LEFT, anchor="w")
+        two_lbl.pack(fill=tk.X)
         two_var = tk.StringVar()
-        two_e = tk.Entry(form, textvariable=two_var, bg=BG_INPUT, fg=FG_TEXT,
+        two_e = tk.Entry(opt_left, textvariable=two_var, bg=BG_INPUT, fg=FG_TEXT,
                          insertbackground=FG_TEXT, relief=tk.FLAT,
-                         font=("Segoe UI", 11))
-        two_e.pack(fill=tk.X, ipady=3, pady=(2, 6))
-        two_e.bind("<FocusIn>", lambda _ev: self._set_mic_target(two_e), add="+")
+                         font=("Segoe UI", 10))
+        two_e.pack(fill=tk.X, ipady=2, pady=(1, 0))
 
-        # GATE-27 S1 / Law 4: the red streak banner told the owner to "Pick
-        # an exact time: At ___ I will do this habit" and printed that blank
-        # literally -- there was no field anywhere that took it, and no
-        # column to put it in. He read the instruction and went looking.
-        # The cue above is Clear's habit-stacking anchor; this is
-        # Gollwitzer's implementation intention, the thing the banner was
-        # actually asking for (d~0.65, Gollwitzer & Sheeran 2006). Optional:
-        # a habit anchored to another habit does not need a clock.
-        tk.Label(form, text="⏰ At what time? (optional — e.g. “07:00”. The "
-                 "streak banner asks for this when two days go unmarked)",
-                 bg="#1e1b4b", fg="#a5b4fc", font=("Segoe UI", 9),
-                 wraplength=w - 60, justify=tk.LEFT).pack(anchor="w")
+        opt_right = tk.Frame(opt_row, bg="#1e1b4b")
+        opt_right.pack(side=tk.RIGHT)
+        at_lbl = tk.Label(
+            opt_right,
+            text="⏰ Time (optional — e.g. 07:00)",
+            bg="#1e1b4b", fg="#a5b4fc", font=("Segoe UI", 9),
+            justify=tk.LEFT, anchor="w")
+        at_lbl.pack(anchor="w")
         at_var = tk.StringVar()
-        at_e = tk.Entry(form, textvariable=at_var, bg=BG_INPUT, fg=FG_TEXT,
+        at_e = tk.Entry(opt_right, textvariable=at_var, bg=BG_INPUT, fg=FG_TEXT,
                         insertbackground=FG_TEXT, relief=tk.FLAT,
-                        font=("Segoe UI", 11), width=10)
-        at_e.pack(anchor="w", ipady=3, pady=(2, 6))
-        at_e.bind("<FocusIn>", lambda _ev: self._set_mic_target(at_e), add="+")
+                        font=("Segoe UI", 10), width=14)
+        at_e.pack(anchor="w", ipady=2, pady=(1, 0))
 
+        for _he in (cue_e, new_e, two_e, at_e):
+            _he.bind("<FocusIn>", lambda _ev, b=_he: self._set_mic_target(b), add="+")
+            self._attach_clipboard_menu(
+                _he, clear_cmd=lambda b=_he: self._clear_input(b),
+                clear_label="Clear", track_for_mic=False)
+
+        # Q73: variable traces update preview on keystroke, paste, AND dictation
         def _preview(*_a):
             f = _util.habit_formula(cue_var.get(), new_var.get())
             prev_var.set(f if f else "After I … , I will … .")
-        cue_e.bind("<KeyRelease>", _preview)
-        new_e.bind("<KeyRelease>", _preview)
+        cue_var.trace_add("write", _preview)
+        new_var.trace_add("write", _preview)
 
-        def _save():
-            cue = cue_var.get().strip(); new = new_var.get().strip()
+        selected_habit = {"id": None}
+
+        def _save(*_):
+            cue, new = _room_dock.normalize_habit_inputs(cue_var.get(), new_var.get())
             if not cue or not new:
-                messagebox.showinfo("Habit", "Fill in both halves: After I __, "
-                                    "I will __.")
+                messagebox.showinfo("Habits",
+                                    "Fill in both halves: After I __, I will __.",
+                                    parent=win)
+                (cue_e if not cue else new_e).focus_set()
                 return
             self._habit_add(cue, new, two_var.get().strip(),
                             at_var.get().strip())
             cue_var.set(""); new_var.set(""); two_var.set("")
             at_var.set(""); _preview()
-            self.set_status("🔁 Habit stacked. Tiny + anchored = it sticks.")
+            self.set_status("🔁 ✓ Habit added.")
             _render()
-        tk.Button(form, text="＋ Stack this habit", command=_save,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_INDIGO, fg=_ink(ACCENT_INDIGO),
-                  activebackground=ACCENT_INDIGO, relief=tk.FLAT, padx=12, pady=4,
-                  cursor="hand2", borderwidth=0).pack(anchor="w")
 
-        # ---- list ----
+        def _delete_selected_habit():
+            hid = selected_habit.get("id")
+            if hid is None:
+                self.set_status("🔁 Click a habit card below first, then press 🔴 Delete.")
+                return
+            if not self._confirm_destroy(
+                    "habit",
+                    "Delete this habit and its whole check-in history?",
+                    permanent=True):
+                return
+            self._habit_delete(hid)
+            selected_habit["id"] = None
+            self.set_status("🗑 Habit deleted.")
+            _render()
+
+        for _he in (cue_e, new_e, two_e, at_e):
+            _he.bind("<Return>", lambda _ev: _save())
+
+        tk.Label(form, text="Toolbar: Add / Save habit (green or yellow) · Delete selected (red)",
+                 bg="#1e1b4b", fg="#c7d2fe", font=("Segoe UI", 8, "italic"),
+                 anchor="w").pack(fill=tk.X)
+
+        # ---- list (Q73: responsive width + mouse wheel + WCAG contrast) ----
         tk.Label(win, text="Your habits", bg=BG_DARK, fg=FG_MUTED,
                  font=("Segoe UI", 11, "bold"), anchor=tk.W).pack(fill=tk.X, padx=14)
         outer = tk.Frame(win, bg=BG_DARK); outer.pack(fill=tk.BOTH, expand=True,
@@ -13113,60 +13734,88 @@ class BookReader:
         canvas = tk.Canvas(outer, bg=BG_DARK, highlightthickness=0)
         vsb = tk.Scrollbar(outer, command=canvas.yview, width=16)
         inner = tk.Frame(canvas, bg=BG_DARK)
+        inner_id = canvas.create_window((0, 0), window=inner, anchor="nw")
         inner.bind("<Configure>",
                    lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas.create_window((0, 0), window=inner, anchor="nw", width=w - 56)
+        canvas.bind("<Configure>",
+                    lambda e: canvas.itemconfig(inner_id, width=e.width))
         canvas.configure(yscrollcommand=vsb.set)
         vsb.pack(side=tk.RIGHT, fill=tk.Y)
         canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        def _hab_wheel(event):
+            try:
+                canvas.yview_scroll(-int(event.delta / 120), "units")
+            except tk.TclError:
+                pass
+        win.bind("<MouseWheel>", _hab_wheel, add="+")
 
         def _render():
             for ch in inner.winfo_children():
                 ch.destroy()
             habits = self._habits_all()
             if not habits:
-                tk.Label(inner, text="No habits yet — stack your first one above.",
+                tk.Label(inner, text="No habits yet — type one above and press 🟢 Add.",
                          bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 11)).pack(
                              anchor="w", pady=8)
+                return
+            valid_ids = {h[0] for h in habits}
+            if selected_habit["id"] not in valid_ids:
+                selected_habit["id"] = None
             for hid, cue, new, two in habits:
                 done = self._habit_done_today(hid)
                 streak = self._habit_streak(hid)
-                rb = "#1e293b" if done else BG_PANEL
-                card = tk.Frame(inner, bg=rb, padx=10, pady=7); card.pack(fill=tk.X, pady=3)
+                is_sel = (selected_habit["id"] == hid)
+                rb = "#1e293b" if (done or is_sel) else BG_PANEL
+                card = tk.Frame(
+                    inner, bg=rb, padx=10, pady=7,
+                    highlightthickness=2 if is_sel else 0,
+                    highlightbackground=ACCENT_CYAN)
+                card.pack(fill=tk.X, pady=3)
+
+                def _sel_card(_e=None, i=hid):
+                    selected_habit["id"] = (None if selected_habit["id"] == i else i)
+                    _render()
+                card.bind("<Button-1>", _sel_card)
                 topl = tk.Frame(card, bg=rb); topl.pack(fill=tk.X)
                 tk.Button(topl, text=("✓ today" if done else "○ today"),
                           command=lambda i=hid: (self._habit_toggle_today(i), _render()),
                           font=("Segoe UI", 9, "bold"),
                           bg=(ACCENT_GREEN if done else BG_INPUT),
-                          fg=("white" if done else FG_MUTED),
+                          fg=(_ink(ACCENT_GREEN) if done else FG_MUTED),
                           activebackground=ACCENT_GREEN, activeforeground=_ink(ACCENT_GREEN),
                           relief=tk.FLAT, padx=8, pady=2, cursor="hand2",
                           borderwidth=0).pack(side=tk.LEFT)
                 if streak:
                     tk.Label(topl, text=f"🔥 {streak}d", bg=rb, fg=ACCENT_AMBER,
                              font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=(8, 0))
-                # GATE-20: _habit_delete is atomic and correct and had no
-                # caller. This one is a HARD delete that takes the marks with
-                # it, so the confirmation says exactly that.
-                tk.Button(topl, text="🗑", font=("Segoe UI", 8, "bold"),
-                          bg=rb, fg=FG_MUTED, activebackground=ACCENT_RED,
-                          activeforeground=_ink(ACCENT_RED), relief=tk.FLAT,
-                          padx=6, pady=2, cursor="hand2", borderwidth=0,
-                          command=lambda i=hid: (
-                              self._confirm_destroy(
-                                  "habit",
-                                  "Delete this habit and its whole check-in "
-                                  "history?", permanent=True)
-                              and (self._habit_delete(i), _render()))
-                          ).pack(side=tk.RIGHT)
-                tk.Label(card, text=_util.habit_formula(cue, new), bg=rb, fg=FG_TEXT,
-                         font=("Segoe UI", 12, "bold"), wraplength=w - 130,
-                         justify=tk.LEFT, anchor=tk.W).pack(fill=tk.X, pady=(4, 0))
+                formula_lbl = tk.Label(
+                    card, text=_util.habit_formula(cue, new), bg=rb, fg=FG_TEXT,
+                    font=("Segoe UI", 12, "bold"), wraplength=480,
+                    justify=tk.LEFT, anchor=tk.W)
+                formula_lbl.pack(fill=tk.X, pady=(4, 0))
+                formula_lbl.bind("<Button-1>", _sel_card)
+                formula_lbl.bind("<Configure>", lambda e, l=formula_lbl: l.configure(
+                    wraplength=max(160, e.width - 12)))
                 if two.strip():
-                    tk.Label(card, text=f"🔬 2-min start:  {two}", bg=rb,
-                             fg="#93c5fd", font=("Segoe UI", 10, "italic"),
-                             wraplength=w - 130, justify=tk.LEFT, anchor=tk.W).pack(
-                                 fill=tk.X)
+                    two_card = tk.Label(
+                        card, text=f"🔬 2-min start:  {two}", bg=rb,
+                        fg="#93c5fd", font=("Segoe UI", 10, "italic"),
+                        wraplength=480, justify=tk.LEFT, anchor=tk.W)
+                    two_card.pack(fill=tk.X)
+                    two_card.bind("<Button-1>", _sel_card)
+                    two_card.bind("<Configure>", lambda e, l=two_card: l.configure(
+                        wraplength=max(160, e.width - 12)))
+
+        self._register_dockable_room(
+            "habits", win,
+            actions={
+                "add": _save,
+                "save": _save,
+                "delete": _delete_selected_habit,
+                "label": "Habits",
+            },
+        )
 
         _preview()
         _render()
@@ -13309,7 +13958,7 @@ class BookReader:
 
         win = tk.Toplevel(self.root)
         self._tracker_win = win
-        win.title("📅 Never Miss Twice")
+        win.title("📅 Daily Streaks")
         try:
             sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
         except tk.TclError:
@@ -13332,7 +13981,7 @@ class BookReader:
         win.protocol("WM_DELETE_WINDOW", _close)
 
         head = tk.Frame(win, bg=BG_PANEL, padx=14, pady=10); head.pack(fill=tk.X)
-        tk.Label(head, text="📅 Never Miss Twice", bg=BG_PANEL, fg=FG_TEXT,
+        tk.Label(head, text="📅 Daily Streaks", bg=BG_PANEL, fg=FG_TEXT,
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
@@ -13340,13 +13989,15 @@ class BookReader:
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
+        self._register_dockable_room("tracker", win)
+
         habits = self._habits_all()
         if not habits:
             tk.Label(win, text="No habits to track yet.\n\nCreate one in "
                      "🔁 Habits, then come back to watch the chain grow.",
                      bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 12),
                      justify=tk.CENTER).pack(expand=True, pady=20)
-            tk.Button(win, text="🔁 Open Habit Stacker",
+            tk.Button(win, text="🔁 Open Habits",
                       command=lambda: (_close(), self.open_habits()),
                       font=("Segoe UI", 11, "bold"), bg=ACCENT_INDIGO, fg=_ink(ACCENT_INDIGO),
                       activebackground=ACCENT_INDIGO, relief=tk.FLAT, padx=14,
@@ -13809,15 +14460,8 @@ class BookReader:
         win = tk.Toplevel(self.root)
         self._pert_win = win
         self._pert_current = None
-        win.title("⏪ Back-From-The-Future Planner")
-        try:
-            sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
-        except tk.TclError:
-            sw, sh = 1280, 800
-        w = min(920, max(700, sw - 60)); h = min(700, max(490, sh - 90))
-        x = max(0, (sw - w) // 2); y = max(0, (sh - h) // 2 - 24)
-        win.geometry(f"{w}x{h}+{x}+{y}")
-        win.minsize(700, 490)
+        win.title("⏪ Reverse Map")
+        w, h = self._docked_room_geometry(win, pref_w=1040, pref_h=660, min_w=700, min_h=490)
         win.configure(bg=BG_DARK)
         # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
 
@@ -13830,7 +14474,7 @@ class BookReader:
         win.protocol("WM_DELETE_WINDOW", _close)
 
         head = tk.Frame(win, bg=BG_PANEL, padx=14, pady=10); head.pack(fill=tk.X)
-        tk.Label(head, text="⏪ Back-From-The-Future", bg=BG_PANEL, fg=FG_TEXT,
+        tk.Label(head, text="⏪ Reverse Map", bg=BG_PANEL, fg=FG_TEXT,
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
@@ -13838,11 +14482,15 @@ class BookReader:
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
-        tk.Label(win, text="Start from the future you want, then work backward. "
-                 "Set the target date, list the milestones, and see exactly when "
-                 "each must begin.", bg=BG_DARK, fg=FG_MUTED,
-                 font=("Segoe UI", 9, "italic"), wraplength=w - 40,
-                 justify=tk.LEFT, padx=14).pack(fill=tk.X, pady=(6, 4))
+        pert_sub = tk.Label(
+            win,
+            text="Start from the target date you want, then work backward. "
+                 "List the milestones and see exactly when each must begin.",
+            bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9, "italic"),
+            wraplength=w - 40, justify=tk.LEFT, anchor="w", padx=14)
+        pert_sub.pack(fill=tk.X, pady=(6, 4))
+        pert_sub.bind("<Configure>", lambda e: pert_sub.configure(
+            wraplength=max(160, e.width - 28)))
 
         paned = tk.PanedWindow(win, orient=tk.HORIZONTAL, sashwidth=6,
                                bg=BG_DARK, bd=0, sashrelief=tk.FLAT)
@@ -13855,31 +14503,34 @@ class BookReader:
         plist = tk.Listbox(lwrap, bg=BG_INPUT, fg=FG_TEXT, font=("Segoe UI", 10),
                            relief=tk.FLAT, bd=0, highlightthickness=0,
                            activestyle="none", selectbackground=ACCENT_GOLD,
-                           selectforeground="white", width=22)
+                           selectforeground=_ink(ACCENT_GOLD), width=22,
+                           exportselection=False)
         psb = tk.Scrollbar(lwrap, command=plist.yview, width=16)
         plist.configure(yscrollcommand=psb.set)
         psb.pack(side=tk.RIGHT, fill=tk.Y)
         plist.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
         def _new_plan():
-            g = self._ask_text("New plan", "The ideal future result — e.g. "
-                               "“Graduate with my CS degree”:")
+            g = self._ask_text("New plan", "Your target result — e.g. "
+                               "“Earn my certification”:")
             if not g:
                 return
-            dflt = (date.today() + timedelta(days=730)).isoformat()
-            tgt = self._ask_text("Target date", "When? (YYYY-MM-DD)", dflt)
+            dflt = (date.today() + timedelta(days=365)).isoformat()
+            tgt = self._ask_text("Target date", "Target date (e.g. 2027-06-15 or June 15, 2027):", dflt)
             if not tgt:
                 return
-            try:
-                date.fromisoformat(tgt.strip())
-            except ValueError:
+            norm_tgt = _dates.normalise(tgt.strip())
+            if not norm_tgt:
                 messagebox.showinfo(
                     "Date",
-                    "I could not read that date. Use YYYY-MM-DD — "
-                    "for example 2026-06-15.")
+                    "I could not read that date. Try YYYY-MM-DD (e.g. 2027-06-15) "
+                    "or a plain date like June 15, 2027.",
+                    parent=win)
                 return
-            pid = self._pert_add_plan(g, tgt.strip())
+            pid = self._pert_add_plan(g, norm_tgt)
             _refresh_plans(select=pid)
+        # Q74 Choice A (Microsoft To Do Master-Detail): left "+ New plan",
+        # right side uses Traffic Light 🟢 Add / 🟡 Save / 🔴 Delete.
         tk.Button(left, text="＋ New plan", command=_new_plan,
                   font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=8, pady=3,
@@ -13890,87 +14541,126 @@ class BookReader:
         paned.add(right)
 
         title_var = tk.StringVar()
+        selected_m = {"id": None}
         trow = tk.Frame(right, bg=BG_DARK); trow.pack(fill=tk.X)
-        tk.Label(trow, textvariable=title_var, bg=BG_DARK, fg=FG_TEXT,
-                 font=("Segoe UI", 13, "bold"), anchor=tk.W, wraplength=w - 360,
-                 justify=tk.LEFT).pack(side=tk.LEFT, fill=tk.X, expand=True)
-        tk.Label(trow, text="🎯", bg=BG_DARK, fg="#fcd34d",
-                 font=("Segoe UI", 12)).pack(side=tk.LEFT, padx=(6, 2))
         tgt_var = tk.StringVar()
-        tgt_e = tk.Entry(trow, textvariable=tgt_var, width=11, bg=BG_INPUT,
+        tgt_e = tk.Entry(trow, textvariable=tgt_var, width=13, bg=BG_INPUT,
                          fg=FG_TEXT, insertbackground=FG_TEXT, relief=tk.FLAT,
                          font=("Segoe UI", 11, "bold"))
-        tgt_e.pack(side=tk.LEFT, ipady=2)
-        # (🗑 Delete plan removed — Delete/Remove widgets were taken out.)
+        tgt_e.pack(side=tk.RIGHT, ipady=2)
+        tk.Label(trow, text="🎯", bg=BG_DARK, fg="#fcd34d",
+                 font=("Segoe UI", 12)).pack(side=tk.RIGHT, padx=(6, 2))
+        title_lbl = tk.Label(trow, textvariable=title_var, bg=BG_DARK, fg=FG_TEXT,
+                             font=("Segoe UI", 13, "bold"), anchor=tk.W, wraplength=380,
+                             justify=tk.LEFT)
+        title_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        title_lbl.bind("<Configure>", lambda e: title_lbl.configure(
+            wraplength=max(140, e.width - 12)))
 
         banner = tk.Label(right, text="", bg="#1e1b4b", fg="#fef9c3",
-                          font=("Segoe UI", 12, "bold"), wraplength=w - 250,
+                          font=("Segoe UI", 11, "bold"), wraplength=480,
                           justify=tk.LEFT, anchor=tk.W, padx=12, pady=8)
         banner.pack(fill=tk.X, pady=(6, 4))
+        banner.bind("<Configure>", lambda e: banner.configure(
+            wraplength=max(160, e.width - 28)))
         timeline = tk.Canvas(right, height=84, bg="#0b1220", highlightthickness=0)
         timeline.pack(fill=tk.X, pady=(0, 4))
 
         arow = tk.Frame(right, bg=BG_DARK); arow.pack(fill=tk.X, pady=(4, 2))
         tk.Label(arow, text="Milestone:", bg=BG_DARK, fg=FG_TEXT,
                  font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
+        wk_var = tk.StringVar(value="4")
+        tk.Label(arow, text="wks", bg=BG_DARK, fg=FG_MUTED,
+                 font=("Segoe UI", 9)).pack(side=tk.RIGHT, padx=(2, 0))
+        wk_e = tk.Entry(arow, textvariable=wk_var, width=4, bg=BG_INPUT, fg=FG_TEXT,
+                        insertbackground=FG_TEXT, relief=tk.FLAT, font=("Segoe UI", 11))
+        wk_e.pack(side=tk.RIGHT, ipady=2)
         nm_var = tk.StringVar()
         nm_e = tk.Entry(arow, textvariable=nm_var, bg=BG_INPUT, fg=FG_TEXT,
                         insertbackground=FG_TEXT, relief=tk.FLAT,
                         font=("Segoe UI", 11))
         nm_e.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(6, 6), ipady=2)
-        nm_e.bind("<FocusIn>", lambda _e: self._set_mic_target(nm_e), add="+")
-        wk_var = tk.StringVar(value="4")
-        tk.Entry(arow, textvariable=wk_var, width=4, bg=BG_INPUT, fg=FG_TEXT,
-                 insertbackground=FG_TEXT, relief=tk.FLAT, font=("Segoe UI", 11)
-                 ).pack(side=tk.LEFT, ipady=2)
-        tk.Label(arow, text="wks", bg=BG_DARK, fg=FG_MUTED,
-                 font=("Segoe UI", 9)).pack(side=tk.LEFT, padx=(2, 6))
+        for _pe in (tgt_e, nm_e, wk_e):
+            _pe.bind("<FocusIn>", lambda _e, b=_pe: self._set_mic_target(b), add="+")
+            self._attach_clipboard_menu(
+                _pe, clear_cmd=lambda b=_pe: self._clear_input(b),
+                clear_label="Clear", track_for_mic=False)
 
         def _add_step():
             if self._pert_current is None:
-                messagebox.showinfo("Plan", "Create or pick a plan first.")
+                messagebox.showinfo("Reverse Map",
+                                    "Create or pick a plan on the left first.",
+                                    parent=win)
                 return
             nm = nm_var.get().strip()
             if not nm:
+                nm_e.focus_set()
+                self.set_status("⏪ Type a milestone first, then press Enter or 🟢 Add.")
                 return
             self._pert_add_step(self._pert_current, nm,
                                 _finance.money_parse(wk_var.get()) or 1)
-            nm_var.set(""); wk_var.set("4"); _render()
-        tk.Button(arow, text="+ Add", command=_add_step,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GOLD, fg=_ink(ACCENT_GOLD),
-                  activebackground=ACCENT_GOLD, relief=tk.FLAT, padx=10, pady=3,
-                  cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
+            nm_var.set(""); wk_var.set("4")
+            self.set_status("⏪ ✓ Milestone added.")
+            _render()
         nm_e.bind("<Return>", lambda _e: _add_step())
-        tk.Label(right, text="List milestones in the order you'll do them — the "
-                 "planner schedules them backward from your target.", bg=BG_DARK,
-                 fg=FG_MUTED, font=("Segoe UI", 8, "italic"), anchor=tk.W).pack(
-                     fill=tk.X)
+        wk_e.bind("<Return>", lambda _e: _add_step())
+        tk.Label(right, text="List milestones in the order you'll do them · Toolbar: Add (green) · Save (yellow) · Delete (red)",
+                 bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 8, "italic"),
+                 anchor=tk.W).pack(fill=tk.X)
 
         souter = tk.Frame(right, bg=BG_DARK); souter.pack(fill=tk.BOTH, expand=True,
                                                           pady=(4, 0))
         scan = tk.Canvas(souter, bg=BG_DARK, highlightthickness=0)
         svsb = tk.Scrollbar(souter, command=scan.yview, width=16)
         sinner = tk.Frame(scan, bg=BG_DARK)
+        scan_fid = scan.create_window((0, 0), window=sinner, anchor="nw")
         sinner.bind("<Configure>",
                     lambda _e: scan.configure(scrollregion=scan.bbox("all")))
-        scan.create_window((0, 0), window=sinner, anchor="nw", width=w - 290)
+        scan.bind("<Configure>", lambda e: scan.itemconfig(scan_fid, width=e.width))
         scan.configure(yscrollcommand=svsb.set)
         svsb.pack(side=tk.RIGHT, fill=tk.Y)
         scan.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
+        def _pert_wheel(event):
+            try:
+                scan.yview_scroll(-int(event.delta / 120), "units")
+            except tk.TclError:
+                pass
+        win.bind("<MouseWheel>", _pert_wheel, add="+")
+
         def _del_plan():
             if self._pert_current is None:
+                self.set_status("⏪ Pick a plan or milestone first, then press 🔴 Delete.")
                 return
-            if not messagebox.askyesno("Delete plan", "Delete this plan and its "
-                                       "milestones?"):
+            if not messagebox.askyesno("Delete plan", "Delete this plan and all its "
+                                       "milestones?", default="no", parent=win):
                 return
             self._pert_delete_plan(self._pert_current)
             self._pert_current = None
+            selected_m["id"] = None
+            self.set_status("🗑 Reverse Map plan deleted.")
             _refresh_plans()
 
+        def _delete_selected_or_plan():
+            mid = selected_m.get("id")
+            if mid is not None:
+                if not messagebox.askyesno("Delete milestone",
+                                           "Delete the selected milestone?",
+                                           default="no", parent=win):
+                    return
+                self._pert_step_delete(mid)
+                selected_m["id"] = None
+                self.set_status("🗑 Milestone deleted.")
+                _render()
+                return
+            _del_plan()
+
         def _cur_target():
+            norm = _dates.normalise(tgt_var.get().strip())
+            if not norm:
+                return None
             try:
-                return date.fromisoformat(tgt_var.get().strip())
+                return date.fromisoformat(norm)
             except ValueError:
                 return None
 
@@ -13984,8 +14674,11 @@ class BookReader:
                 return
             target = _cur_target()
             steps = self._pert_steps(pid)
+            valid_ids = {s[0] for s in steps}
+            if selected_m["id"] not in valid_ids:
+                selected_m["id"] = None
             if target is None:
-                banner.configure(text="Enter a valid target date (YYYY-MM-DD).",
+                banner.configure(text="Enter a valid target date (e.g. 2027-06-15 or June 15, 2027).",
                                  bg="#3b0a0a", fg="#fca5a5")
                 self._draw_pert_timeline(timeline, [], date.today())
                 return
@@ -13994,7 +14687,7 @@ class BookReader:
             today = date.today()
             if not steps:
                 banner.configure(text="👉 Add the milestones between today and "
-                                 "your goal.", bg="#1e1b4b", fg="#c7d2fe")
+                                 "your target date.", bg="#1e1b4b", fg="#c7d2fe")
             else:
                 start0 = sched[0]["start"]
                 if all(s[3] for s in steps):
@@ -14015,32 +14708,31 @@ class BookReader:
                         bg="#3b0a0a", fg="#fecaca")
                 else:
                     banner.configure(
-                        text=f"⏰ Target date has passed. Push the date or "
+                        text="⏰ Target date has passed. Push the date or "
                         "compress the plan.", bg="#3b0a0a", fg="#fca5a5")
             # step rows (chronological)
             sid_to_sched = {s[0]: sc for s, sc in zip(steps, sched)}
             for s in steps:
                 sid, name, weeks, done, _so = s
                 sc = sid_to_sched.get(sid)
-                rb = "#16331f" if done else BG_PANEL
-                row = tk.Frame(sinner, bg=rb, padx=8, pady=5); row.pack(fill=tk.X, pady=2)
+                is_sel = (selected_m["id"] == sid)
+                rb = "#1e293b" if is_sel else ("#16331f" if done else BG_PANEL)
+                row = tk.Frame(
+                    sinner, bg=rb, padx=8, pady=5,
+                    highlightthickness=1 if is_sel else 0,
+                    highlightbackground=ACCENT_GOLD)
+                row.pack(fill=tk.X, pady=2)
+
+                def _sel_m(_e=None, i=sid):
+                    selected_m["id"] = (None if selected_m["id"] == i else i)
+                    _render()
+                row.bind("<Button-1>", _sel_m)
                 tk.Button(row, text=("✓" if done else "○"),
                           command=lambda i=sid: (self._pert_step_toggle(i), _render()),
                           font=("Segoe UI", 11, "bold"), bg=rb,
                           fg=("#22c55e" if done else FG_MUTED),
                           activebackground=rb, relief=tk.FLAT, padx=4, cursor="hand2",
                           borderwidth=0).pack(side=tk.LEFT)
-                info = tk.Frame(row, bg=rb); info.pack(side=tk.LEFT, fill=tk.X,
-                                                       expand=True, padx=(6, 0))
-                tk.Label(info, text=name, bg=rb,
-                         fg=(FG_MUTED if done else FG_TEXT),
-                         font=("Segoe UI", 11, "bold"), wraplength=w - 430,
-                         justify=tk.LEFT, anchor=tk.W).pack(anchor="w")
-                if sc:
-                    tk.Label(info, text=f"{sc['start'].strftime('%b %d, %Y')} → "
-                             f"{sc['end'].strftime('%b %d, %Y')}  ·  {sc['weeks']:g} wk",
-                             bg=rb, fg="#93c5fd", font=("Segoe UI", 8)).pack(anchor="w")
-                # (🗑 Delete PERT step removed — Delete/Remove widgets were taken out.)
                 tk.Button(row, text="↓", command=lambda i=sid: (
                               self._pert_step_move(pid, i, 1), _render()),
                           font=("Segoe UI", 9), bg=rb, fg=FG_MUTED,
@@ -14053,9 +14745,25 @@ class BookReader:
                           activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                           relief=tk.FLAT, padx=4, cursor="hand2",
                           borderwidth=0).pack(side=tk.RIGHT)
+                info = tk.Frame(row, bg=rb); info.pack(side=tk.LEFT, fill=tk.X,
+                                                       expand=True, padx=(6, 0))
+                info.bind("<Button-1>", _sel_m)
+                nm_lbl = tk.Label(info, text=name, bg=rb,
+                                  fg=(FG_MUTED if done else FG_TEXT),
+                                  font=("Segoe UI", 11, "bold"), wraplength=340,
+                                  justify=tk.LEFT, anchor=tk.W)
+                nm_lbl.pack(fill=tk.X, anchor="w")
+                nm_lbl.bind("<Button-1>", _sel_m)
+                nm_lbl.bind("<Configure>", lambda e, l=nm_lbl: l.configure(
+                    wraplength=max(120, e.width - 8)))
+                if sc:
+                    tk.Label(info, text=f"{sc['start'].strftime('%b %d, %Y')} → "
+                             f"{sc['end'].strftime('%b %d, %Y')}  ·  {sc['weeks']:g} wk",
+                             bg=rb, fg="#93c5fd", font=("Segoe UI", 8)).pack(anchor="w")
 
         def _load_plan(pid):
             self._pert_current = pid
+            selected_m["id"] = None
             g, t = next(((gg, tt) for ii, gg, tt in self._pert_plans() if ii == pid),
                         ("", ""))
             title_var.set(g); tgt_var.set(t); _render()
@@ -14081,16 +14789,35 @@ class BookReader:
                     ch.destroy()
 
         def _save_target(*_a):
-            if self._pert_current is not None and _cur_target() is not None:
-                self._pert_update_plan(self._pert_current,
-                                       target_date=tgt_var.get().strip())
+            t_dt = _cur_target()
+            if self._pert_current is not None and t_dt is not None:
+                iso = t_dt.isoformat()
+                tgt_var.set(iso)
+                self._pert_update_plan(self._pert_current, target_date=iso)
+                self.set_status(f"⏪ ✓ Target date saved ({iso}).")
             _render()
+
+        def _save_from_toolbar():
+            if nm_var.get().strip():
+                _add_step()
+            _save_target()
+
         tgt_e.bind("<KeyRelease>", lambda _e: _render())
         tgt_e.bind("<FocusOut>", _save_target)
         plist.bind("<<ListboxSelect>>", lambda _e: (
             getattr(self, "_pert_ids", None) and plist.curselection()
             and _load_plan(self._pert_ids[plist.curselection()[0]])))
         timeline.bind("<Configure>", lambda _e: _render())
+
+        self._register_dockable_room(
+            "pert", win,
+            actions={
+                "add": _add_step,
+                "save": _save_from_toolbar,
+                "delete": _delete_selected_or_plan,
+                "label": "Reverse Map",
+            },
+        )
 
         _refresh_plans()
 
@@ -14103,15 +14830,30 @@ class BookReader:
             return []
 
     def _vision_add(self, path, caption=""):
+        """Import a vision-board image safely (Q75): copy into STUDY_DIR/vision_board
+        so cleaning Desktop/Downloads never turns cards into '(image unavailable)'."""
+        stored = (path or "").strip()
         try:
+            if stored and os.path.isfile(stored):
+                vdir = os.path.join(study_db.STUDY_DIR, "vision_board")
+                os.makedirs(vdir, exist_ok=True)
+                ext = os.path.splitext(stored)[1] or ".png"
+                stem = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.splitext(os.path.basename(stored))[0])[:48] or "vision"
+                stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+                dest = os.path.join(vdir, f"{stamp}_{stem}{ext}")
+                if os.path.abspath(stored) != os.path.abspath(dest):
+                    shutil.copy2(stored, dest)
+                    stored = dest
             mx = self._db_query(
                 "SELECT COALESCE(MAX(sort_order),0) FROM vision_images")[0][0]
             self._db_exec(
                 "INSERT INTO vision_images (path,caption,sort_order,created_at) "
                 "VALUES (?,?,?,?)",
-                (path, caption, int(mx) + 1, datetime.now().isoformat()))
-        except Exception:
-            pass
+                (stored, caption, int(mx) + 1, datetime.now().isoformat()))
+            return True
+        except Exception as e:
+            _qlog(f"vision-add: FAILED for {path!r} — {e!r}")
+            return False
 
     def _vision_set_caption(self, vid, caption):
         try:
@@ -14222,15 +14964,8 @@ class BookReader:
         win = tk.Toplevel(self.root)
         self._vision_win = win
         self._vision_thumbs = []
-        win.title("🌤 Blue-Sky Vision Board")
-        try:
-            sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
-        except tk.TclError:
-            sw, sh = 1280, 800
-        w = min(820, max(580, sw - 70)); h = min(700, max(490, sh - 90))
-        x = max(0, (sw - w) // 2); y = max(0, (sh - h) // 2 - 24)
-        win.geometry(f"{w}x{h}+{x}+{y}")
-        win.minsize(580, 490)
+        win.title("🌤 Vision Board")
+        w, h = self._docked_room_geometry(win, pref_w=1040, pref_h=660, min_w=640, min_h=490)
         win.configure(bg=BG_DARK)
         # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
 
@@ -14244,7 +14979,7 @@ class BookReader:
         win.protocol("WM_DELETE_WINDOW", _close)
 
         head = tk.Frame(win, bg=BG_PANEL, padx=14, pady=10); head.pack(fill=tk.X)
-        tk.Label(head, text="🌤 Blue-Sky Vision Board", bg=BG_PANEL, fg=FG_TEXT,
+        tk.Label(head, text="🌤 Vision Board", bg=BG_PANEL, fg=FG_TEXT,
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Button(head, text="✕ Close", command=_close,
                   font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
@@ -14252,33 +14987,66 @@ class BookReader:
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
-        tk.Label(win, text="See the life you want — the exact car, the house, the "
-                 "diploma. Watch it daily, with feeling, to program your mind to "
-                 "notice the path.", bg=BG_DARK, fg=FG_MUTED,
-                 font=("Segoe UI", 9, "italic"), wraplength=w - 40,
-                 justify=tk.LEFT, padx=14).pack(fill=tk.X, pady=(6, 4))
+        vb_sub = tk.Label(
+            win,
+            text="Keep visual reminders of the goals and future you are working toward.",
+            bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9, "italic"),
+            wraplength=w - 40, justify=tk.LEFT, anchor="w", padx=14)
+        vb_sub.pack(fill=tk.X, pady=(6, 4))
+        vb_sub.bind("<Configure>", lambda e: vb_sub.configure(
+            wraplength=max(160, e.width - 28)))
 
-        # toolbar
+        # toolbar (Q75: Music + Play stay here; Traffic Light handles Add/Save/Delete)
         tb = tk.Frame(win, bg=BG_DARK, padx=12, pady=4); tb.pack(fill=tk.X)
+
+        selected_vid = {"id": None}
+        caption_vars: dict = {}
 
         def _add_images():
             paths = filedialog.askopenfilenames(
-                title="Add images of the life you want",
-                filetypes=[("Images", "*.png *.gif *.jpg *.jpeg *.bmp"),
+                parent=win,
+                title="Add images to your Vision Board",
+                filetypes=[("Images", "*.png *.gif *.jpg *.jpeg *.bmp *.webp"),
                            ("All files", "*.*")])
+            if not paths:
+                return
+            added = 0
             for p in paths:
-                self._vision_add(p, "")
-            if paths:
+                if self._vision_add(p, ""):
+                    added += 1
+            if added:
+                self.set_status(f"🌤 ✓ Added {added} image{'s' if added != 1 else ''} to Vision Board.")
                 _render()
-        tk.Button(tb, text="🖼 Add images", command=_add_images,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_SKY, fg=_ink(ACCENT_SKY),
-                  activebackground=ACCENT_SKY, relief=tk.FLAT, padx=12, pady=4,
-                  cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
+            else:
+                self.set_status("⚠ Could not add image(s) — details in qa_debug.log.")
+
+        def _save_all_captions():
+            saved_n = 0
+            for vid, cv in list(caption_vars.items()):
+                self._vision_set_caption(vid, cv.get().strip())
+                saved_n += 1
+            self.set_status(f"🌤 ✓ Saved captions ({saved_n} card{'s' if saved_n != 1 else ''}).")
+
+        def _delete_selected_card():
+            vid = selected_vid.get("id")
+            if vid is None:
+                self.set_status("🌤 Click a Vision Board card first, then press 🔴 Delete.")
+                return
+            if not messagebox.askyesno(
+                    "Delete vision card",
+                    "Remove the selected card from your Vision Board?",
+                    default="no", parent=win):
+                return
+            self._vision_delete(vid)
+            selected_vid["id"] = None
+            self.set_status("🗑 Vision Board card removed.")
+            _render()
 
         music_var = tk.StringVar()
 
         def _pick_music():
             p = filedialog.askopenfilename(
+                parent=win,
                 title="Pick motivational music (.wav plays in-app)",
                 filetypes=[("WAV audio", "*.wav"), ("All files", "*.*")])
             if not p:
@@ -14293,7 +15061,7 @@ class BookReader:
         tk.Button(tb, text="🎵 Music", command=_pick_music,
                   font=("Segoe UI", 10, "bold"), bg=ACCENT_PURPLE, fg=_ink(ACCENT_PURPLE),
                   activebackground=ACCENT_PURPLE, relief=tk.FLAT, padx=12, pady=4,
-                  cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(6, 0))
+                  cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
         tk.Label(tb, textvariable=music_var, bg=BG_DARK, fg=FG_MUTED,
                  font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(6, 0))
 
@@ -14301,6 +15069,10 @@ class BookReader:
                   font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=14, pady=4,
                   cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
+
+        tk.Label(win, text="Toolbar: Add images (green) · Save captions (yellow) · Delete selected (red)",
+                 bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 8, "italic"),
+                 anchor="w", padx=14).pack(fill=tk.X)
 
         def _refresh_music():
             p = self._vision_music_path()
@@ -14310,65 +15082,110 @@ class BookReader:
                 note = "" if p.lower().endswith(".wav") else "  (WAV only for in-app)"
                 music_var.set("♪ " + os.path.basename(p) + note)
 
-        # thumbnails grid
+        # thumbnails list (Q75: responsive full width + mouse wheel + selectable cards)
         outer = tk.Frame(win, bg=BG_DARK); outer.pack(fill=tk.BOTH, expand=True,
                                                       padx=12, pady=8)
         canvas = tk.Canvas(outer, bg=BG_DARK, highlightthickness=0)
         vsb = tk.Scrollbar(outer, command=canvas.yview, width=16)
         inner = tk.Frame(canvas, bg=BG_DARK)
+        inner_id = canvas.create_window((0, 0), window=inner, anchor="nw")
         inner.bind("<Configure>",
                    lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas.create_window((0, 0), window=inner, anchor="nw", width=w - 56)
+        canvas.bind("<Configure>",
+                    lambda e: canvas.itemconfig(inner_id, width=e.width))
         canvas.configure(yscrollcommand=vsb.set)
         vsb.pack(side=tk.RIGHT, fill=tk.Y)
         canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        def _vb_wheel(event):
+            try:
+                canvas.yview_scroll(-int(event.delta / 120), "units")
+            except tk.TclError:
+                pass
+        win.bind("<MouseWheel>", _vb_wheel, add="+")
 
         def _render():
             for ch in inner.winfo_children():
                 ch.destroy()
             self._vision_thumbs = []
+            caption_vars.clear()
             imgs = self._vision_all()
             if not imgs:
-                tk.Label(inner, text="No images yet. Click 🖼 Add images and "
-                         "picture the exact life you're building.", bg=BG_DARK,
-                         fg=FG_MUTED, font=("Segoe UI", 11), wraplength=w - 100,
-                         justify=tk.LEFT).pack(anchor="w", pady=10)
+                tk.Label(inner, text="No images yet. Click 🟢 Add on the toolbar to "
+                         "import pictures of the goals you are working toward.",
+                         bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 11),
+                         wraplength=480, justify=tk.LEFT).pack(anchor="w", pady=10)
                 return
+            valid_ids = {row[0] for row in imgs}
+            if selected_vid["id"] not in valid_ids:
+                selected_vid["id"] = None
             for vid, path, caption in imgs:
-                card = tk.Frame(inner, bg=BG_PANEL, padx=8, pady=6); card.pack(
-                    fill=tk.X, pady=3)
+                is_sel = (selected_vid["id"] == vid)
+                cbg = "#1e293b" if is_sel else BG_PANEL
+                card = tk.Frame(
+                    inner, bg=cbg, padx=8, pady=6,
+                    highlightthickness=2 if is_sel else 0,
+                    highlightbackground=ACCENT_SKY)
+                card.pack(fill=tk.X, pady=3)
+
+                def _sel_v(_e=None, i=vid):
+                    selected_vid["id"] = i
+                    _render()
+                card.bind("<Button-1>", _sel_v)
                 thumb = self._load_thumb(path, 84)
                 if thumb is not None:
                     self._vision_thumbs.append(thumb)
-                    tk.Label(card, image=thumb, bg=BG_PANEL).pack(side=tk.LEFT,
-                                                                  padx=(0, 10))
+                    tl = tk.Label(card, image=thumb, bg=cbg)
+                    tl.pack(side=tk.LEFT, padx=(0, 10))
+                    tl.bind("<Button-1>", _sel_v)
                 else:
-                    tk.Label(card, text="🖼", bg=BG_PANEL, fg=FG_MUTED,
-                             font=("Segoe UI", 26)).pack(side=tk.LEFT, padx=(4, 12))
-                mid = tk.Frame(card, bg=BG_PANEL); mid.pack(side=tk.LEFT, fill=tk.X,
-                                                            expand=True)
-                tk.Label(mid, text=os.path.basename(path), bg=BG_PANEL, fg=FG_MUTED,
-                         font=("Segoe UI", 8)).pack(anchor="w")
-                cap = tk.StringVar(value=caption)
-                ce = tk.Entry(mid, textvariable=cap, bg=BG_INPUT, fg=FG_TEXT,
-                              insertbackground=FG_TEXT, relief=tk.FLAT,
-                              font=("Segoe UI", 11))
-                ce.pack(fill=tk.X, ipady=2)
-                ce.bind("<FocusOut>",
-                        lambda _e, i=vid, v=cap: self._vision_set_caption(i, v.get().strip()))
-                # (🗑 Delete vision card removed — Delete/Remove widgets were taken out.)
+                    tl = tk.Label(card, text="🖼", bg=cbg, fg=FG_MUTED,
+                                  font=("Segoe UI", 26))
+                    tl.pack(side=tk.LEFT, padx=(4, 12))
+                    tl.bind("<Button-1>", _sel_v)
                 tk.Button(card, text="↓", command=lambda i=vid: (
                               self._vision_move(i, 1), _render()),
-                          font=("Segoe UI", 9), bg=BG_PANEL, fg=FG_MUTED,
+                          font=("Segoe UI", 9), bg=cbg, fg=FG_MUTED,
                           activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                           relief=tk.FLAT, padx=4, cursor="hand2",
                           borderwidth=0).pack(side=tk.RIGHT)
                 tk.Button(card, text="↑", command=lambda i=vid: (
                               self._vision_move(i, -1), _render()),
-                          font=("Segoe UI", 9), bg=BG_PANEL, fg=FG_MUTED,
+                          font=("Segoe UI", 9), bg=cbg, fg=FG_MUTED,
                           activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
                           relief=tk.FLAT, padx=4, cursor="hand2",
                           borderwidth=0).pack(side=tk.RIGHT)
+                mid = tk.Frame(card, bg=cbg); mid.pack(side=tk.LEFT, fill=tk.X,
+                                                       expand=True)
+                mid.bind("<Button-1>", _sel_v)
+                fn_lbl = tk.Label(mid, text=os.path.basename(path), bg=cbg, fg=FG_MUTED,
+                                  font=("Segoe UI", 8))
+                fn_lbl.pack(anchor="w")
+                fn_lbl.bind("<Button-1>", _sel_v)
+                cap = tk.StringVar(value=caption)
+                caption_vars[vid] = cap
+                ce = tk.Entry(mid, textvariable=cap, bg=BG_INPUT, fg=FG_TEXT,
+                              insertbackground=FG_TEXT, relief=tk.FLAT,
+                              font=("Segoe UI", 11))
+                ce.pack(fill=tk.X, ipady=2)
+                ce.bind("<FocusIn>",
+                        lambda _e, i=vid, b=ce: (selected_vid.__setitem__("id", i),
+                                                 self._set_mic_target(b)), add="+")
+                self._attach_clipboard_menu(
+                    ce, clear_cmd=lambda b=ce: self._clear_input(b),
+                    clear_label="Clear", track_for_mic=False)
+                ce.bind("<FocusOut>",
+                        lambda _e, i=vid, v=cap: self._vision_set_caption(i, v.get().strip()))
+
+        self._register_dockable_room(
+            "vision", win,
+            actions={
+                "add": _add_images,
+                "save": _save_all_captions,
+                "delete": _delete_selected_card,
+                "label": "Vision Board",
+            },
+        )
 
         _refresh_music()
         _render()
@@ -14404,23 +15221,25 @@ class BookReader:
             sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
         except tk.TclError:
             sw, sh = 1280, 800
-        w = min(1000, sw - 40); h = min(720, sh - 60)
+        # Q75 (Batch 16): NEVER set -topmost on the slideshow window so other
+        # windows and the Windows taskbar stay reachable; pack bottom controls
+        # FIRST so captions and Prev/Pause/Next/Close can never clip off-screen.
+        w = min(920, max(560, sw - 120)); h = min(640, max(440, sh - 120))
         win.geometry(f"{w}x{h}+{max(0,(sw-w)//2)}+{max(0,(sh-h)//2-20)}")
-        # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
-        try:
-            win.attributes("-topmost", True)
-        except tk.TclError:
-            pass
 
         PER = 4   # seconds per image
         state = {"i": 0, "left": 60, "paused": False}
 
-        img_lbl = tk.Label(win, bg="#000000")
-        img_lbl.pack(expand=True)
+        bar = tk.Frame(win, bg="#000000")
+        bar.pack(side=tk.BOTTOM, fill=tk.X, pady=(4, 10))
         cap_lbl = tk.Label(win, text="", bg="#000000", fg="#fde68a",
-                           font=("Segoe UI", 18, "bold"), wraplength=w - 80)
-        cap_lbl.pack(pady=(0, 4))
-        bar = tk.Frame(win, bg="#000000"); bar.pack(fill=tk.X, pady=(0, 8))
+                           font=("Segoe UI", 16, "bold"), wraplength=w - 80,
+                           justify=tk.CENTER)
+        cap_lbl.pack(side=tk.BOTTOM, fill=tk.X, pady=(4, 6), padx=24)
+        cap_lbl.bind("<Configure>", lambda e: cap_lbl.configure(
+            wraplength=max(200, e.width - 32)))
+        img_lbl = tk.Label(win, bg="#000000")
+        img_lbl.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
         time_var = tk.StringVar(value="1:00")
         tk.Label(bar, textvariable=time_var, bg="#000000", fg="#94a3b8",
                  font=("Consolas", 12, "bold")).pack(side=tk.LEFT, padx=12)
@@ -15897,9 +16716,18 @@ class BookReader:
         body = tk.Frame(win, bg=BG_DARK)
         self._matrix_content_frame = body
         body.pack(fill=tk.BOTH, expand=True, padx=10, pady=8)
-        self._draw_room_sign(body, "matrix")
         self._build_tab_eisenhower(body)
         self._refresh_session_end_button(self._load_handoff_state())
+        self._register_dockable_room(
+            "matrix", win,
+            actions={
+                "add": lambda: self._matrix_add_task_line(default_to_do=True),
+                "save": lambda: (self._save_all_eisenhower(),
+                                 self.set_status("🎯 ✓ Priority Table saved.")),
+                "delete": lambda: self._matrix_remove_task_line(default_to_do=True),
+                "label": "Priority Table",
+            },
+        )
 
     def open_planner_room(self) -> None:
         """Open the Weekly Schedule (Planner) in its own Plan window (Q28)."""
@@ -15947,8 +16775,8 @@ class BookReader:
         body = tk.Frame(win, bg=BG_DARK)
         self._planner_content_frame = body
         body.pack(fill=tk.BOTH, expand=True, padx=10, pady=8)
-        self._draw_room_sign(body, "planner")
         self._build_tab_planner(body)
+        self._register_dockable_room("planner", win)
 
     def open_planning_hub(self):
         """Plan your journey — Priority Table, Weekly Schedule, Idea Vault,
@@ -15964,14 +16792,7 @@ class BookReader:
         win = tk.Toplevel(self.root)
         self._planning_win = win
         win.title("📋 Plan")
-        try:
-            sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
-        except tk.TclError:
-            sw, sh = 1280, 800
-        w = min(760, max(520, sw - 90)); h = min(680, max(440, sh - 96))
-        x = max(0, (sw - w) // 2); y = max(0, (sh - h) // 2 - 24)
-        win.geometry(f"{w}x{h}+{x}+{y}")
-        win.minsize(500, 440)
+        w, h = self._docked_room_geometry(win, pref_w=1040, pref_h=660, min_w=640, min_h=460)
         win.configure(bg=BG_DARK)
 
         def _close():
@@ -16015,11 +16836,11 @@ class BookReader:
             ("✍ Daily 10 Goals", self.open_ten_goals, ACCENT_PINK,
              "Daily 10-goal writing"),
             ("🪜 Step Checklists", self.open_systems, ACCENT_EMERALD,
-             "A→B→Z checklists"),
+             "Step-by-step checklists"),
             ("⚖ Weekly Roles", self.open_weekly_roles, ACCENT_GREEN,
              "Balance your key roles this week"),
             ("🔁 Habits", self.open_habits, ACCENT_INDIGO,
-             "Small cues & 2-minute starts"),
+             "Daily habits & 2-minute starts"),
             ("⏪ Reverse Map", self.open_pert, ACCENT_GOLD,
              "Plan backward from the finish"),
             ("🌤 Vision Board", self.open_vision_board, ACCENT_SKY,
@@ -16044,6 +16865,7 @@ class BookReader:
             except tk.TclError:
                 pass
         win.bind("<MouseWheel>", _plan_wheel, add="+")
+        self._register_dockable_room("planning", win)
 
     # ---- Track hub (unified responsive card layout, Q26/Q30) ----------
     def open_track_hub(self):
@@ -16060,14 +16882,7 @@ class BookReader:
         win = tk.Toplevel(self.root)
         self._track_win = win
         win.title("📊 Track")
-        try:
-            sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
-        except tk.TclError:
-            sw, sh = 1280, 800
-        w = min(760, max(520, sw - 90)); h = min(560, max(400, sh - 120))
-        x = max(0, (sw - w) // 2); y = max(0, (sh - h) // 2 - 24)
-        win.geometry(f"{w}x{h}+{x}+{y}")
-        win.minsize(500, 380)
+        w, h = self._docked_room_geometry(win, pref_w=1040, pref_h=560, min_w=640, min_h=420)
         win.configure(bg=BG_DARK)
 
         def _close():
@@ -16096,19 +16911,18 @@ class BookReader:
         sub.pack(fill=tk.X, pady=(8, 4))
         sub.bind("<Configure>", lambda e: sub.configure(wraplength=max(120, e.width - 28)))
 
+        # Q77 (Batch 16): 4 focused, Store-safe Time-Management & Self-Monitoring
+        # pillars (open_lead_lag & open_password_strength stay callable in code
+        # for backward compatibility while keeping Track uncluttered).
         tools = [
             ("⏱ Time Log", self.open_time_log, ACCENT_CYAN,
-             "See where your hours really went"),
+             "See where your hours went (sorted horizontal bars)"),
             ("🪞 Evening Check-In", self.open_after_action_review, ACCENT_INDIGO,
-             "What went right · What to adjust"),
-            ("🚫 Not-To-Do", self.open_not_to_do, ACCENT_RED,
-             "Stop-doing list & site blocker"),
-            ("🎯 Daily Actions & Results", self.open_lead_lag, ACCENT_GOLD,
-             "Daily steps vs. outcomes"),
-            ("📅 Streaks", self.open_streak_tracker, ACCENT_GREEN,
-             "Never-miss-twice tracker"),
-            ("🔒 Password Strength", self.open_password_strength, ACCENT_SLATE,
-             "Local password strength check (private)"),
+             "What went right · What to adjust tomorrow"),
+            ("📅 Daily Streaks", self.open_streak_tracker, ACCENT_GREEN,
+             "Habit consistency & recovery calendar"),
+            ("🚫 Focus Boundaries", self.open_not_to_do, ACCENT_RED,
+             "Stop-doing list & optional distraction boundaries"),
         ]
 
         form_host = tk.Frame(win, bg=BG_DARK)
@@ -16127,6 +16941,7 @@ class BookReader:
             except tk.TclError:
                 pass
         win.bind("<MouseWheel>", _track_wheel, add="+")
+        self._register_dockable_room("track", win)
 
     def _ideas_opened(self) -> bool:
         try:
@@ -16398,9 +17213,17 @@ class BookReader:
         inline = dismiss is None
         state = self._load_handoff_state()
 
-        header = tk.Frame(parent, bg=BG_PANEL, padx=14, pady=12)
+        # Q63 (Batch 16): pin Main Dashboard header + 8-tab Room Bar above the
+        # scroll canvas when inline so tabs stay visible while scrolling.
+        chrome_parent = (
+            self._dash_pinned_top
+            if inline and getattr(self, "_dash_pinned_top", None) is not None
+            else parent
+        )
+        header = tk.Frame(chrome_parent, bg=BG_PANEL, padx=14, pady=10)
         header.pack(fill=tk.X)
-        tk.Label(header, text="🎯  Check-In", bg=BG_PANEL, fg=FG_TEXT,
+        header_title_var = tk.StringVar(value="🎯  Check-In")
+        tk.Label(header, textvariable=header_title_var, bg=BG_PANEL, fg=FG_TEXT,
                  font=("Segoe UI", 14, "bold")).pack(side=tk.LEFT)
         tk.Label(header, text=date.today().strftime("%A · %B %d, %Y"),
                  bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 10)
@@ -16445,8 +17268,8 @@ class BookReader:
         ss_sky.bind("<Configure>", _draw_ss_sky)
 
         # ---- Session Start navigation and pages -----------------------
-        tabbar = tk.Frame(parent, bg=BG_PANEL, padx=10)
-        tabbar.pack(fill=tk.X, pady=(0, 8))
+        tabbar = tk.Frame(chrome_parent, bg=BG_PANEL, padx=10)
+        tabbar.pack(fill=tk.X, pady=(0, 4))
         content = tk.Frame(parent, bg=BG_DARK)
         content.pack(fill=tk.BOTH, expand=True)
         ss_frames = {key: tk.Frame(content, bg=BG_DARK)
@@ -16460,11 +17283,20 @@ class BookReader:
         # the Start room refreshes its loaded-plan briefing every time
         # it is shown (the flow ends by showing what it carried in).
         ss_hooks: dict = {"briefing": None}
+        _room_titles = {
+            "start": "🎯  Check-In",
+            "wheel": "🏰  City Gates",
+            "goals": "🎯  Goals",
+        }
 
         def _show_ss(key):
             for f in ss_frames.values():
                 f.pack_forget()
             ss_frames[key].pack(fill=tk.BOTH, expand=True)
+            header_title_var.set(_room_titles.get(key, "🎯  Check-In"))
+            if inline:
+                self._main_active_page = key
+                self._ftb_schedule_auto_dock("main", self.root, immediate=True)
             for page, button in page_buttons.items():
                 button.configure(font=selected_page_font if page == key else page_font,
                                  relief=tk.SUNKEN if page == key else tk.FLAT)
@@ -16602,31 +17434,35 @@ class BookReader:
             self._build_scoreboard(body)
 
         # Today's task is the one sentence. The old counts are leftover.
+        # Q57 (Batch 16): inline Check-In already displays 🎯 Focus in the
+        # toolbar AND One primary task right below — keep _brief_var /
+        # opening_task synced for the briefing contract without showing a
+        # triple-repeated read-only Today's task box.
         _brief_var = tk.StringVar()
         _left_var = tk.StringVar()
         _task_source = {"text": ""}
-        tk.Label(body, text="Today's task", bg=BG_DARK, fg=FG_MUTED,
-                 font=("Segoe UI", 10, "bold")).pack(anchor="w")
-        # Q16 (2026-12-18): reflow wraplength on resize so Today's task and
-        # the leftover summary never pinch into a narrow left column.
-        _brief_lbl = tk.Label(
-            body, textvariable=_brief_var, bg=BG_PANEL, fg=FG_TEXT,
-            font=("Segoe UI", 12), justify=tk.LEFT, anchor="w",
-            padx=12, pady=8, wraplength=620)
-        _brief_lbl.pack(fill=tk.X, pady=(0, 4))
-        _brief_lbl.bind("<Configure>", lambda e: _brief_lbl.configure(
-            wraplength=max(1, e.width - 28)))
-        _left_lbl = tk.Label(
-            body, textvariable=_left_var, bg=BG_DARK, fg=FG_MUTED,
-            font=("Segoe UI", 10), justify=tk.LEFT, anchor="w",
-            wraplength=620)
-        _left_lbl.pack(fill=tk.X, pady=(0, 4))
-        _left_lbl.bind("<Configure>", lambda e: _left_lbl.configure(
-            wraplength=max(1, e.width - 8)))
+        if not inline:
+            tk.Label(body, text="Today's task", bg=BG_DARK, fg=FG_MUTED,
+                     font=("Segoe UI", 10, "bold")).pack(anchor="w")
+            _brief_lbl = tk.Label(
+                body, textvariable=_brief_var, bg=BG_PANEL, fg=FG_TEXT,
+                font=("Segoe UI", 12), justify=tk.LEFT, anchor="w",
+                padx=12, pady=8, wraplength=620)
+            _brief_lbl.pack(fill=tk.X, pady=(0, 4))
+            _brief_lbl.bind("<Configure>", lambda e: _brief_lbl.configure(
+                wraplength=max(1, e.width - 28)))
 
         _archive_row = tk.Frame(body, bg=BG_DARK)
-        _archive_row.pack(fill=tk.X, pady=(0, 8))
+        _archive_row.pack(fill=tk.X, pady=(0, 6))
         _archive_btn_ref = {"btn": None, "view_btn": None}
+        # Pack left summary after right-side archive buttons in _refresh_briefing
+        # so narrow screens never starve View archive (Shop Defect Law 6).
+        _left_lbl = tk.Label(
+            _archive_row, textvariable=_left_var, bg=BG_DARK, fg=FG_MUTED,
+            font=("Segoe UI", 10), justify=tk.LEFT, anchor="w",
+            wraplength=520)
+        _left_lbl.bind("<Configure>", lambda e: _left_lbl.configure(
+            wraplength=max(120, e.width - 8)))
 
         def _refresh_briefing():
             today = date.today().strftime("%Y-%m-%d")
@@ -16753,7 +17589,8 @@ class BookReader:
             font=("Segoe UI", 10), bg=BG_PANEL, fg=FG_TEXT,
             activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
             relief=tk.FLAT, padx=10, pady=6, cursor="hand2", borderwidth=0)
-        _view_arch_btn.pack(side=tk.LEFT)
+        _view_arch_btn.pack(side=tk.RIGHT)
+        _left_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8))
         _archive_btn_ref["btn"] = _arch_btn
         _archive_btn_ref["view_btn"] = _view_arch_btn
         self._archive_leftover_btn = _arch_btn
@@ -16779,12 +17616,14 @@ class BookReader:
         # handoff runs long. -----------------------------------------------
         tk.Label(body, text="Last session", bg=BG_DARK, fg=FG_MUTED,
                  font=("Segoe UI", 9, "bold")).pack(anchor=tk.W, pady=(0, 4))
-        summary_frame = tk.Frame(body, bg=BG_INPUT)
-        summary_frame.pack(fill=tk.X, pady=(0, 14))
+        summary_frame = tk.Frame(
+            body, bg=BG_INPUT,
+            highlightthickness=1, highlightbackground="#334155")
+        summary_frame.pack(fill=tk.X, pady=(0, 10))
         summary_box = tk.Text(
-            summary_frame, height=10 if inline else 3,
+            summary_frame, height=4 if inline else 3,
             bg=BG_INPUT, fg=FG_TEXT, font=("Segoe UI", 10),
-            relief=tk.FLAT, bd=0, wrap=tk.WORD, padx=10, pady=8,
+            relief=tk.FLAT, bd=0, wrap=tk.WORD, padx=10, pady=6,
             insertbackground=FG_TEXT)
         summary_scroll = tk.Scrollbar(summary_frame, command=summary_box.yview)
         summary_box.configure(yscrollcommand=summary_scroll.set)
@@ -16825,10 +17664,10 @@ class BookReader:
             fields, textvariable=primary_task_var,
             bg=BG_INPUT, fg=FG_TEXT, insertbackground=FG_TEXT,
             font=("Segoe UI", 11), relief=tk.FLAT, bd=0,
-            highlightthickness=4, highlightbackground=BG_INPUT,
+            highlightthickness=2, highlightbackground="#334155",
             highlightcolor=ACCENT_CYAN,
         )
-        task_entry.pack(fill=tk.X, ipady=4, pady=(4, 14))
+        task_entry.pack(fill=tk.X, ipady=4, pady=(4, 10))
         task_entry.bind("<FocusIn>",
                         lambda _e: self._set_mic_target(task_entry), add="+")
         self._attach_clipboard_menu(
@@ -16848,13 +17687,15 @@ class BookReader:
                  ).pack(anchor=tk.W)
         # Q19 (2026-12-18): give Session notes a real scrollbar + comfortable
         # inner padding so notes past 5 lines never clip out of reach.
-        notes_frame = tk.Frame(fields, bg=BG_INPUT)
-        notes_frame.pack(fill=tk.BOTH, expand=True, pady=(4, 14))
+        notes_frame = tk.Frame(
+            fields, bg=BG_INPUT,
+            highlightthickness=1, highlightbackground="#334155")
+        notes_frame.pack(fill=tk.BOTH, expand=True, pady=(4, 10))
         notes_text = tk.Text(
-            notes_frame, height=5,
+            notes_frame, height=4,
             bg=BG_INPUT, fg=FG_TEXT, insertbackground=FG_TEXT,
             font=("Segoe UI", 10), relief=tk.FLAT, bd=0, wrap=tk.WORD,
-            padx=10, pady=8,
+            padx=10, pady=6,
         )
         notes_scroll = tk.Scrollbar(notes_frame, command=notes_text.yview)
         notes_text.configure(yscrollcommand=notes_scroll.set)
@@ -17524,6 +18365,7 @@ class BookReader:
         win = tk.Toplevel(self.root)
         self._library_win = win
         win.title("📚 Library")
+        self._register_dockable_room("library", win, auto_dock=False)
         # Size the window to FIT the screen and center it, so nothing (the
         # Pages list, the action buttons) ever runs off the bottom edge.
         try:
@@ -20789,6 +21631,7 @@ class BookReader:
         win = tk.Toplevel(self.root)
         self._prompt_lib_win = win
         win.title("🗒 Prompt Library")
+        self._register_dockable_room("prompt_library", win, auto_dock=False)
         self._fit_dialog(win, 960, 620)
         win.configure(bg=BG_DARK)
 
@@ -22363,6 +23206,7 @@ class BookReader:
         win = tk.Toplevel(self.root)
         self._study_win = win
         win.title("📓 Study workspace")
+        self._register_dockable_room("study", win, auto_dock=False)
         # Fit the window to the screen and centre it, so the bottom button
         # rows (Delete / Clear / Save, etc.) never fall off the bottom edge.
         try:
@@ -24064,9 +24908,11 @@ class BookReader:
             return False
 
     def _topics_context_active(self) -> bool:
+        if getattr(self, "_ftb_dock_target", None) not in (None, "study"):
+            return False
         topics = getattr(self, "_topics_listbox", None)
         entries = getattr(self, "_topic_entries_listbox", None)
-        if (self._study_workspace_visible()
+        if (self._study_workspace_visible() and self._study_owns_toolbar()
                 and getattr(self, "_study_active_tab", None) == "topics"):
             return True
         if hasattr(self, "_ftb_action_targets"):
@@ -24110,8 +24956,10 @@ class BookReader:
         return True
 
     def _glossary_context_active(self) -> bool:
+        if getattr(self, "_ftb_dock_target", None) not in (None, "study"):
+            return False
         lb = getattr(self, "_glossary_listbox", None)
-        if (self._study_workspace_visible()
+        if (self._study_workspace_visible() and self._study_owns_toolbar()
                 and getattr(self, "_study_active_tab", None) == "glossary"):
             return True
         if hasattr(self, "_ftb_action_targets"):
@@ -24135,8 +24983,10 @@ class BookReader:
         return True
 
     def _commentary_context_active(self) -> bool:
+        if getattr(self, "_ftb_dock_target", None) not in (None, "study"):
+            return False
         lb = getattr(self, "_commentary_listbox", None)
-        if (self._study_workspace_visible()
+        if (self._study_workspace_visible() and self._study_owns_toolbar()
                 and getattr(self, "_study_active_tab", None) == "commentary"):
             return True
         if hasattr(self, "_ftb_action_targets"):
@@ -25044,6 +25894,7 @@ class BookReader:
         win = tk.Toplevel(self.root)
         self._srs_review_win = win
         win.title("🧠 Memory Review — companion spaced recall")
+        self._register_dockable_room("srs_review", win, auto_dock=False)
         sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
         w, h = min(1160, sw - 60), min(680, sh - 100)
         win.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}"
@@ -25886,9 +26737,11 @@ class BookReader:
         return max(self._JOURNAL_PREVIEW_FALLBACK, budget)
 
     def _journal_context_active(self) -> bool:
+        if getattr(self, "_ftb_dock_target", None) not in (None, "study"):
+            return False
         body = getattr(self, "_journal_body", None)
         listbox = getattr(self, "_journal_listbox", None)
-        if (self._study_workspace_visible()
+        if (self._study_workspace_visible() and self._study_owns_toolbar()
                 and getattr(self, "_study_active_tab", None) == "journal"):
             return True
         if hasattr(self, "_ftb_action_targets"):
@@ -27718,10 +28571,12 @@ class BookReader:
         self._study_notes_save_after_id = None
 
     def _study_notes_context_active(self) -> bool:
+        if getattr(self, "_ftb_dock_target", None) not in (None, "study"):
+            return False
         editor = getattr(self, "_study_notes_widget", None)
         title = getattr(self, "_study_notes_title_entry", None)
         listbox = getattr(self, "_study_notes_listbox", None)
-        if (self._study_workspace_visible()
+        if (self._study_workspace_visible() and self._study_owns_toolbar()
                 and getattr(self, "_study_active_tab", None) == "study_notes"):
             return True
         if hasattr(self, "_ftb_action_targets"):
@@ -28391,7 +29246,7 @@ class BookReader:
         the green button did nothing in this room while it worked in every
         other one.
         """
-        if not self._study_workspace_visible():
+        if not (self._study_workspace_visible() and self._study_owns_toolbar()):
             return False
         if getattr(self, "_study_active_tab", None) != "grid":
             return False
@@ -28444,7 +29299,7 @@ class BookReader:
         first -- so the click is CLAIMED and answered rather than falling
         through to a generic message about clicking into a field.
         """
-        if not self._study_workspace_visible():
+        if not (self._study_workspace_visible() and self._study_owns_toolbar()):
             return False
         if getattr(self, "_study_active_tab", None) != "grid":
             return False
@@ -28596,7 +29451,7 @@ class BookReader:
 
         head = tk.Frame(parent, bg=BG_PANEL, padx=12)
         head.pack(fill=tk.X, pady=(8, 2))
-        tk.Label(head, text="🗓 Planner", bg=BG_PANEL, fg=FG_TEXT,
+        tk.Label(head, text="🗓 Weekly Schedule", bg=BG_PANEL, fg=FG_TEXT,
                  font=("Segoe UI", 13, "bold")).pack(side=tk.LEFT)
         tk.Label(head, text="Plan your week — type a task, add minutes like "
                  "\"Email (15m)\".", bg=BG_PANEL, fg=FG_MUTED,
@@ -28672,25 +29527,45 @@ class BookReader:
             inp.bind("<Shift-Return>", lambda _e: None)
             inp.bind("<FocusIn>",
                      lambda _e, w=inp: self._set_mic_target(w), add="+")
+            self._attach_clipboard_menu(
+                inp, clear_cmd=lambda w=inp: self._clear_input(w),
+                clear_label="Clear", track_for_mic=False)
             self._planner_entries[dstr] = inp
 
             btnrow = tk.Frame(col, bg=BG_DARK)
             btnrow.pack(side=tk.TOP, fill=tk.X, padx=3, pady=(0, 3))
-            # (➕ Add button removed from each day column. The Enter
-            #  key still triggers add via the input keybinding.)
-            # (🗑 Planner-day delete removed — Delete/Remove widgets were taken out.)
 
-            # Notes display: word-wrapped read-only Text so long notes show in
-            # full. Click a note to select it, double-click to toggle done.
-            disp = tk.Text(col, wrap=tk.WORD, bg=BG_INPUT, fg=FG_TEXT,
+            # Q65 (Batch 16): Auto-appearing vertical scrollbar + mouse wheel
+            # on every day column so overflowing days never hide tasks.
+            disp_wrap = tk.Frame(col, bg=BG_INPUT)
+            disp_wrap.pack(fill=tk.BOTH, expand=True, padx=3, pady=3)
+            disp = tk.Text(disp_wrap, wrap=tk.WORD, bg=BG_INPUT, fg=FG_TEXT,
                            relief=tk.FLAT, font=("Segoe UI", 9), padx=5, pady=4,
                            cursor="arrow", state=tk.DISABLED, highlightthickness=0,
                            spacing3=4)
-            disp.pack(fill=tk.BOTH, expand=True, padx=3, pady=3)
+            disp_sb = tk.Scrollbar(
+                disp_wrap, orient=tk.VERTICAL, command=disp.yview, width=10,
+                troughcolor=BG_INPUT, bg=ACCENT_SLATE, relief=tk.FLAT,
+                borderwidth=0, activebackground=ACCENT_CYAN, highlightthickness=0)
+
+            def _sync_day_sb(first, last, _sb=disp_sb):
+                try:
+                    if float(first) <= 0.0 and float(last) >= 1.0:
+                        _sb.pack_forget()
+                    else:
+                        if not _sb.winfo_manager():
+                            _sb.pack(side=tk.RIGHT, fill=tk.Y)
+                    _sb.set(first, last)
+                except tk.TclError:
+                    pass
+            disp.configure(yscrollcommand=_sync_day_sb)
+            disp.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
             disp.bind("<Button-1>",
                       lambda e, ds=dstr: self._planner_click(ds, e, False))
             disp.bind("<Double-Button-1>",
                       lambda e, ds=dstr: self._planner_click(ds, e, True))
+            disp.bind("<MouseWheel>",
+                      lambda e, w=disp: (w.yview_scroll(-int(e.delta / 120), "units"), "break")[1])
             self._planner_listboxes[dstr] = disp
 
         self._refresh_tab_planner()
@@ -29605,7 +30480,13 @@ class BookReader:
                 scale_val_vars[k].set(f"{int(val)} / 10")
             picks = _wheel.weakest(scored)
             level = _wheel.is_level(scored)
-            focus_var.set(_wheel.rating_summary_prefix(picks, level) + " ")
+            # Q58 (Batch 16): when all lowest picks tie at the same score,
+            # read "(at N/10):" cleanly instead of "(N and up):".
+            if (not level and len(picks) > 1
+                    and len({s for _k, _l, s in picks}) == 1):
+                focus_var.set(f"Lowest-rated areas (at {picks[0][2]}/10): ")
+            else:
+                focus_var.set(_wheel.rating_summary_prefix(picks, level) + " ")
             for child in focus_row.winfo_children()[1:]:
                 child.destroy()
             for i, (key, label, _score) in enumerate(picks):
@@ -29691,16 +30572,22 @@ class BookReader:
                   cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
         info = tk.StringVar(value=(f"Last snapshot: {last_date}" if last_date
                                    else "No snapshot saved yet."))
-        tk.Label(save_row, textvariable=info, bg=BG_PANEL, fg=FG_MUTED,
-                 wraplength=220, justify=tk.LEFT,
-                 font=("Segoe UI", 9)).pack(side=tk.LEFT, padx=(12, 0))
+        info_lbl = tk.Label(save_row, textvariable=info, bg=BG_PANEL, fg=FG_MUTED,
+                            wraplength=420, justify=tk.LEFT, anchor="w",
+                            font=("Segoe UI", 9))
+        info_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(12, 0))
+        info_lbl.bind("<Configure>", lambda e: info_lbl.configure(
+            wraplength=max(120, e.width - 8)))
 
         prog_var = tk.StringVar(value="")
-        tk.Label(body, textvariable=prog_var, bg=BG_DARK, fg=ACCENT_GREEN,
-                 wraplength=520, justify=tk.LEFT,
-                 font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(6, 0))
+        prog_lbl = tk.Label(body, textvariable=prog_var, bg=BG_DARK, fg=ACCENT_GREEN,
+                            wraplength=680, justify=tk.LEFT, anchor="w",
+                            font=("Segoe UI", 10, "bold"))
+        prog_lbl.pack(fill=tk.X, anchor="w", pady=(6, 0))
+        prog_lbl.bind("<Configure>", lambda e: prog_lbl.configure(
+            wraplength=max(180, e.width - 8)))
 
-        tk.Label(body, text="Roundness over time (your snapshots)", bg=BG_DARK,
+        tk.Label(body, text="City Gates over time (your snapshots)", bg=BG_DARK,
                  fg=FG_MUTED, font=("Segoe UI", 9, "bold")).pack(anchor="w",
                                                                  pady=(8, 1))
         graph_canvas = tk.Canvas(body, bg=BG_INPUT, height=110,
@@ -29721,20 +30608,26 @@ class BookReader:
             if H < 20:
                 H = 110
             pad = 20
-            x0, y0, x1, y1 = pad, 10, W - pad, H - 16
+            x0, y0, x1, y1 = pad, 12, W - pad, H - 18
 
             def _yv(v):
                 v = max(1, min(10, v))
                 return y1 - (v - 1) / 9.0 * (y1 - y0)
+            # Q58 (Batch 16): separate base (left edge) and target (right edge)
+            # labels so they never collide when baseline is close to target.
+            yt = _yv(t)
             if data:
                 base = data[0][1]
-                c.create_line(x0, _yv(base), x1, _yv(base), fill="#64748b",
-                              dash=(4, 3))
-                c.create_text(x1, _yv(base), text=f"base {base:.1f}",
-                              fill="#94a3b8", anchor="se", font=("Segoe UI", 7))
-            c.create_line(x0, _yv(t), x1, _yv(t), fill=ACCENT_GREEN, dash=(4, 3))
-            c.create_text(x1, _yv(t), text=f"target {t}", fill=ACCENT_GREEN,
-                          anchor="ne", font=("Segoe UI", 7))
+                yb = _yv(base)
+                c.create_line(x0, yb, x1, yb, fill="#64748b", dash=(4, 3))
+                base_anchor = "nw" if yb < y0 + 14 else "sw"
+                c.create_text(x0, yb, text=f"base {base:.1f}",
+                              fill="#94a3b8", anchor=base_anchor,
+                              font=("Segoe UI", 8))
+            c.create_line(x0, yt, x1, yt, fill=ACCENT_GREEN, dash=(4, 3))
+            tgt_anchor = "ne" if yt < y0 + 14 else "se"
+            c.create_text(x1, yt, text=f"target {t}", fill=ACCENT_GREEN,
+                          anchor=tgt_anchor, font=("Segoe UI", 8, "bold"))
             if not data:
                 c.create_text(W // 2, H // 2,
                               text="No snapshots yet — save one to start the graph.",
@@ -29802,6 +30695,7 @@ class BookReader:
             info.set(f"Saved snapshot for {today}.")
             self.set_status("City Gates snapshot saved.")
             _refresh_progress()
+        self._wheel_hooks = {"save": _save}
 
     def _build_goals_panel(self, parent: tk.Frame) -> Callable[[], None]:
         """Ziglar's goal-setting worksheet, with a tie-in that drops a goal's
@@ -29830,13 +30724,19 @@ class BookReader:
         tk.Label(left, textvariable=goals_score_var, bg=BG_DARK, fg=FG_TEXT,
                  font=("Segoe UI", 9, "bold"), justify="left", anchor="w",
                  wraplength=200).pack(anchor="w", pady=(2, 2))
-        # The list says which gate it is showing. Without this the list looks
-        # identical behind every gate, which is how the missing filter went
-        # unnoticed (owner report 2026-11-28).
+        # The list says which gate it is showing + clickable All areas reset (Q61).
+        showing_row = tk.Frame(left, bg=BG_DARK)
+        showing_row.pack(fill=tk.X, pady=(0, 4))
         goals_showing_var = tk.StringVar(value="Showing: every area")
-        tk.Label(left, textvariable=goals_showing_var, bg=BG_DARK, fg=FG_MUTED,
-                 font=("Segoe UI", 9), justify="left", anchor="w",
-                 wraplength=200).pack(anchor="w", pady=(0, 4))
+        tk.Label(showing_row, textvariable=goals_showing_var, bg=BG_DARK,
+                 fg=FG_MUTED, font=("Segoe UI", 9), justify="left",
+                 anchor="w").pack(side=tk.LEFT, fill=tk.X, expand=True)
+        all_areas_btn = tk.Button(
+            showing_row, text="All areas",
+            command=lambda: _show_all_areas(),
+            font=("Segoe UI", 8, "bold"), bg=BG_PANEL, fg=ACCENT_CYAN,
+            activebackground=ACCENT_SLATE, activeforeground=_ink(ACCENT_SLATE),
+            relief=tk.FLAT, padx=6, pady=1, cursor="hand2", borderwidth=0)
         lbwrap = tk.Frame(left, bg=BG_DARK)
         lbwrap.pack(fill=tk.Y, expand=True, pady=(4, 6))
         # exportselection=False (Law 6 item 1): Tk's default ties a listbox
@@ -30235,7 +31135,7 @@ class BookReader:
         # then 🎤 Voice to dictate into it or 🔊 Read to hear it back (proofread).
         _goal_text_fields = [why_t, obstacles_t, skills_t, people_t, action_t]
         gfocus = {"w": why_t}
-        for _w in [title_e] + _goal_text_fields:
+        for _w in [title_e, target_e] + _goal_text_fields:
             _w.bind("<FocusIn>",
                     lambda _e, w=_w: (gfocus.__setitem__("w", w),
                                       self._set_mic_target(w)), add="+")
@@ -30303,6 +31203,12 @@ class BookReader:
                          insertbackground=FG_TEXT,
                          relief=tk.FLAT, font=("Segoe UI", 10), width=12)
         day_e.pack(side=tk.LEFT, padx=(6, 6))
+        day_e.bind("<FocusIn>",
+                   lambda _e, w=day_e: (gfocus.__setitem__("w", w),
+                                        self._set_mic_target(w)), add="+")
+        self._attach_clipboard_menu(
+            day_e, clear_cmd=lambda w=day_e: self._clear_input(w),
+            clear_label="Clear", track_for_mic=False)
         day_e._user_typed = False
         # Provenance. A machine write must not be mistaken for a choice;
         # Grok's correction: if the trace were bound BEFORE the initial
@@ -30586,7 +31492,8 @@ class BookReader:
             for idx, (gid, gtitle, prog, status, target, created, _a) in enumerate(rows):
                 records.append(gid)
                 badge, level, _behind = per[idx]
-                lb.insert(tk.END, f"{badge} · {gtitle or '(untitled)'} ({prog}%)")
+                row_lbl = _room_dock.format_goal_row_label(_a, gtitle or "(untitled)")
+                lb.insert(tk.END, f"{row_lbl} ({prog}%)")
                 try:
                     lb.itemconfig(idx, foreground=_GOAL_LEVEL_COLOR.get(level, FG_MUTED))
                 except tk.TclError:
@@ -30610,22 +31517,22 @@ class BookReader:
             goals_showing_var.set(
                 "Showing: " + (self._zz_area_label(area) if area
                                else "every area"))
-            # GATE-29 (found by reading lyceum/goals.py, then reproduced in
-            # the field at GATE-32): this line read "2 on track" while one of
-            # those two goals displayed "SET A DATE" right beneath it. The
-            # summariser swept no_date and parked into the on-track bucket.
-            # Both now have their own figure, and both are SHOWN -- a goal
-            # that needs a date is the one the owner most needs to see, so
-            # hiding the count would re-create the defect in the display
-            # layer. Zero-valued extras stay off the line to keep it short.
-            _score = [f"🔴 {counts.behind} behind",
-                      f"🟢 {counts.on_track} on track",
-                      f"✅ {counts.done} done"]
+            try:
+                if area:
+                    if not all_areas_btn.winfo_manager():
+                        all_areas_btn.pack(side=tk.RIGHT, padx=(4, 0))
+                else:
+                    all_areas_btn.pack_forget()
+            except tk.TclError:
+                pass
+            _score = [f"● {counts.behind} behind",
+                      f"● {counts.on_track} on track",
+                      f"✓ {counts.done} done"]
             if counts.no_date:
-                _score.append(f"📅 {counts.no_date} need a date")
+                _score.append(f"📅 {counts.no_date} need date")
             if counts.parked:
                 _score.append(f"⏸ {counts.parked} parked")
-            goals_score_var.set("    ".join(_score))
+            goals_score_var.set("  ·  ".join(_score))
             if select_id in records:
                 i = records.index(select_id)
                 lb.selection_clear(0, tk.END)
@@ -31346,20 +32253,24 @@ class BookReader:
             _clear_form()
             _refresh_list()
 
-        tk.Button(lbtn, text="＋ New", command=_clear_form,
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
-                  activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=8, pady=3,
-                  cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
-        # 💾/🗑 restored: the sweep orphaned _save_goal and _delete_goal —
-        # the worksheet could be filled in but never saved.
-        tk.Button(lbtn, text="💾 Save", command=_save_goal,
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
-                  activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=8, pady=3,
-                  cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(6, 0))
-        tk.Button(lbtn, text="🗑 Delete", command=_delete_goal,
-                  font=("Segoe UI", 9), bg=ACCENT_RED, fg=_ink(ACCENT_RED),
-                  activebackground=ACCENT_RED, relief=tk.FLAT, padx=8, pady=3,
-                  cursor="hand2", borderwidth=0).pack(side=tk.LEFT, padx=(6, 0))
+        def _show_all_areas():
+            state["view_area"] = None
+            _refresh_list(select_id=state["id"])
+
+        # Q61/Q62 (Batch 16): Pure Traffic Light home base — remove redundant
+        # bottom-left +New / Save / Delete buttons and register explicit hooks
+        # so Toolbar 🟢 Add, 🟡 Save, and 🔴 Delete drive Goals directly.
+        self._goals_hooks = {
+            "add": _clear_form,
+            "save": _save_goal,
+            "delete": _delete_goal,
+        }
+        tk.Label(
+            lbtn,
+            text="Toolbar: Add (green) · Save (yellow) · Delete (red)",
+            bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 8, "italic"),
+            anchor="w",
+        ).pack(fill=tk.X)
 
         _refresh_list()
         _clear_form()
@@ -31392,16 +32303,8 @@ class BookReader:
 
         win = tk.Toplevel(self.root)
         self._idea_win = win
-        win.title("🧠 Idea Warehouse — Master List")
-        try:
-            sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
-        except tk.TclError:
-            sw, sh = 1280, 800
-        w = min(760, max(520, sw - 80))
-        h = min(720, max(460, sh - 110))
-        x = max(0, (sw - w) // 2); y = max(0, (sh - h) // 2 - 24)
-        win.geometry(f"{w}x{h}+{x}+{y}")
-        win.minsize(520, 440)
+        win.title("🧠 Idea Vault")
+        w, h = self._docked_room_geometry(win, pref_w=1040, pref_h=660, min_w=640, min_h=460)
         win.configure(bg=BG_DARK)
         # NOTE: do NOT call # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows here. On Windows a
         # transient toplevel loses its minimize/maximize buttons (only the
@@ -31423,32 +32326,31 @@ class BookReader:
         # ---- header + ABCDE legend ----
         head = tk.Frame(win, bg=BG_PANEL, padx=14, pady=10)
         head.pack(fill=tk.X)
-        tk.Label(head, text="🧠 Idea Warehouse", bg=BG_PANEL, fg=FG_TEXT,
+        tk.Label(head, text="🧠 Idea Vault", bg=BG_PANEL, fg=FG_TEXT,
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         tk.Label(head, text="Capture everything — never trust a task to memory.",
                  bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 10)
                  ).pack(side=tk.LEFT, padx=(12, 0))
-        _primary = ((self._load_handoff_state() or {}).get("session_primary_task")
-                    or "").strip()
-        if _primary:
-            tk.Label(win, text=f"This sitting: {_primary}", bg=BG_DARK,
-                     fg=FG_TEXT, font=("Segoe UI", 10), wraplength=680,
-                     justify=tk.LEFT, anchor=tk.W, padx=14).pack(
-                         fill=tk.X, pady=(6, 0))
 
         # ---- rapid capture row ----
         cap = tk.Frame(win, bg=BG_DARK, padx=12, pady=8)
         cap.pack(fill=tk.X)
         entry = tk.Text(cap, height=2, wrap=tk.WORD, bg=BG_INPUT, fg=FG_TEXT,
                         insertbackground=FG_TEXT, relief=tk.FLAT,
-                        font=("Segoe UI", 11), padx=6, pady=4, undo=True)
+                        font=("Segoe UI", 11), padx=6, pady=4, undo=True,
+                        highlightthickness=1, highlightbackground="#334155")
         entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
         entry.bind("<FocusIn>", lambda _e: self._set_mic_target(entry), add="+")
+        self._attach_clipboard_menu(
+            entry, clear_cmd=lambda: self._clear_input(entry),
+            clear_label="Clear", track_for_mic=False)
+
+        selected_idea = {"id": None}
 
         def _add(*_):
             txt = entry.get("1.0", tk.END).strip()
             if not txt:
-                self.set_status("Type or 🎤 dictate an idea first.")
+                self.set_status("Type or dictate an idea first, then press 🟢 Add or Enter.")
                 return
             now = datetime.now().isoformat()
             try:
@@ -31457,21 +32359,13 @@ class BookReader:
                     "scheduled_day,status,created_at,updated_at) "
                     "VALUES (?,'',0,'','open',?,?)", (txt, now, now))
             except Exception as e:
-                messagebox.showerror("Could not add", str(e))
+                messagebox.showerror("Could not add", str(e), parent=win)
                 return
             entry.delete("1.0", tk.END)
+            self.set_status("🧠 ✓ Idea added to Idea Vault.")
             _render()
         entry.bind("<Return>", lambda _e: (_add(), "break")[1])
         entry.bind("<Shift-Return>", lambda _e: None)
-
-        capbtn = tk.Frame(cap, bg=BG_DARK)
-        capbtn.pack(side=tk.LEFT, padx=(8, 0))
-        tk.Button(capbtn, text="➕ Add", command=_add,
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
-                  activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=10, pady=4,
-                  cursor="hand2", borderwidth=0).pack(fill=tk.X)
-
-        # (🎤 Dictate button removed — microphone feature was taken out.)
 
         # ---- controls: schedule-day + legend + 'A first' banner ----
         ctl = tk.Frame(win, bg=BG_DARK, padx=12)
@@ -31479,9 +32373,12 @@ class BookReader:
         tk.Label(ctl, text="Schedule day:", bg=BG_DARK, fg=FG_TEXT,
                  font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT)
         day_var = tk.StringVar(value=date.today().strftime("%Y-%m-%d"))
-        tk.Entry(ctl, textvariable=day_var, width=12, bg=BG_INPUT, fg=FG_TEXT,
-                 insertbackground=FG_TEXT, relief=tk.FLAT, font=("Segoe UI", 9)
-                 ).pack(side=tk.LEFT, padx=(6, 8))
+        day_ent = tk.Entry(ctl, textvariable=day_var, width=12, bg=BG_INPUT, fg=FG_TEXT,
+                           insertbackground=FG_TEXT, relief=tk.FLAT, font=("Segoe UI", 9))
+        day_ent.pack(side=tk.LEFT, padx=(6, 8))
+        self._attach_clipboard_menu(
+            day_ent, clear_cmd=lambda: self._clear_input(day_ent),
+            clear_label="Clear", track_for_mic=False)
 
         def _plan_tomorrow():
             new_iso, message = advance_schedule_day(day_var.get(), date.today())
@@ -31563,7 +32460,21 @@ class BookReader:
 
         def _delete(tid):
             self._db_exec("DELETE FROM master_tasks WHERE id=?", (tid,))
+            if selected_idea["id"] == tid:
+                selected_idea["id"] = None
             _render()
+
+        def _delete_selected():
+            tid = selected_idea["id"]
+            if tid is None:
+                self.set_status("🧠 Click an idea card first, then press 🔴 Delete.")
+                return
+            if not messagebox.askyesno(
+                    "Delete idea", "Delete the selected idea?",
+                    default="no", parent=win):
+                return
+            _delete(tid)
+            self.set_status("🗑 Idea deleted.")
 
         def _schedule(tid, txt):
             dstr = day_var.get().strip() or date.today().strftime("%Y-%m-%d")
@@ -31603,10 +32514,18 @@ class BookReader:
 
         def _row(tid, txt, pri, bt, sd, st, big_open):
             pcolor = pcolors.get(pri, BG_INPUT)
-            rf = tk.Frame(listf, bg=BG_PANEL, padx=6, pady=5,
-                          highlightthickness=2 if bt else 0,
-                          highlightbackground=ACCENT_AMBER)
+            is_sel = (selected_idea["id"] == tid)
+            rf = tk.Frame(
+                listf, bg=("#1e293b" if is_sel else BG_PANEL), padx=6, pady=5,
+                highlightthickness=2 if (bt or is_sel) else 0,
+                highlightbackground=(ACCENT_CYAN if is_sel else ACCENT_AMBER))
             rf.pack(fill=tk.X, pady=3)
+            bg_row = "#1e293b" if is_sel else BG_PANEL
+
+            def _select_this(_e=None, t=tid):
+                selected_idea["id"] = t
+                _render()
+            rf.bind("<Button-1>", _select_this)
             pv = tk.StringVar(value=pri or "—")
             pm = tk.OptionMenu(rf, pv, "A", "B", "C", "D", "E", "—",
                                command=lambda val, t=tid: _set_priority(t, val))
@@ -31614,18 +32533,17 @@ class BookReader:
             pm.configure(width=2, font=("Segoe UI", 10, "bold"), bg=pcolor,
                          fg=_ink(pcolor), highlightbackground=pcolor)
             pm.pack(side=tk.LEFT, padx=(0, 6))
-            tk.Label(rf, text=_ideas.priority_word(pri), bg=BG_PANEL,
+            tk.Label(rf, text=_ideas.priority_word(pri), bg=bg_row,
                      fg=FG_TEXT, font=("Segoe UI", 9, "bold")).pack(
                          side=tk.LEFT, padx=(0, 6))
             tk.Button(rf, text="⭐" if bt else "☆",
                       command=lambda t=tid, c=bt, bo=big_open: _toggle_big(t, c, bo),
-                      font=("Segoe UI", 11), bg=BG_PANEL,
-                      fg=ACCENT_AMBER if bt else FG_MUTED, activebackground=BG_PANEL,
+                      font=("Segoe UI", 11), bg=bg_row,
+                      fg=ACCENT_AMBER if bt else FG_MUTED, activebackground=bg_row,
                       relief=tk.FLAT, bd=0, cursor="hand2").pack(side=tk.LEFT, padx=(0, 6))
-            # (🗑 Big-Three task delete removed — Delete/Remove widgets were taken out.)
             tk.Button(rf, text=_ideas.done_button(), command=lambda t=tid: _done(t),
-                      font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=ACCENT_GREEN,
-                      activebackground=BG_PANEL, relief=tk.FLAT, bd=0,
+                      font=("Segoe UI", 10, "bold"), bg=bg_row, fg=ACCENT_GREEN,
+                      activebackground=bg_row, relief=tk.FLAT, bd=0,
                       cursor="hand2").pack(side=tk.RIGHT, padx=(4, 0))
             sched_txt = _ideas.schedule_button(st, sd)
             tk.Button(rf, text=sched_txt,
@@ -31634,11 +32552,24 @@ class BookReader:
                       activebackground=ACCENT_CYAN, relief=tk.FLAT, padx=6, pady=2,
                       cursor="hand2", bd=0).pack(side=tk.RIGHT, padx=(4, 0))
             # Rule of Three: when a Big Three exists, dim the rest so the eye
-            # goes to what matters.
+            # goes to what matters. Responsive wraplength on resize (Q66).
             fg = FG_TEXT if (bt or big_open == 0) else FG_MUTED
-            tk.Label(rf, text=txt, bg=BG_PANEL, fg=fg, justify=tk.LEFT,
-                     anchor="w", wraplength=360, font=("Segoe UI", 10)
-                     ).pack(side=tk.LEFT, fill=tk.X, expand=True)
+            txt_lbl = tk.Label(rf, text=txt, bg=bg_row, fg=fg, justify=tk.LEFT,
+                               anchor="w", wraplength=360, font=("Segoe UI", 10))
+            txt_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
+            txt_lbl.bind("<Button-1>", _select_this)
+            txt_lbl.bind("<Configure>", lambda e, l=txt_lbl: l.configure(
+                wraplength=max(120, e.width - 6)))
+
+        self._register_dockable_room(
+            "ideas", win,
+            actions={
+                "add": _add,
+                "save": _add,
+                "delete": _delete_selected,
+                "label": "Idea Vault",
+            },
+        )
 
         def _render():
             for w_ in listf.winfo_children():
@@ -32050,7 +32981,7 @@ class BookReader:
                 return
         except tk.TclError:
             return
-        self.set_status("Lead measure marked done.")
+        self.set_status("Daily action marked done.")
 
         def _pulse(n):
             try:
@@ -32079,7 +33010,7 @@ class BookReader:
 
         win = tk.Toplevel(self.root)
         self._scoreboard_editor_win = win
-        win.title("🏆 Scoreboard — lead measures")
+        win.title("🏆 Scoreboard — Daily actions")
         # D-09 (2026-12-10, GATE-25 M4). This read moved ABOVE the
         # geometry because the window must be SIZED from the row count.
         # It used to sit below, as `except Exception: measures = []`, and
@@ -32156,7 +33087,7 @@ class BookReader:
                 pass
         win.protocol("WM_DELETE_WINDOW", _close)
 
-        tk.Label(win, text="🏆 Daily lead measures", bg=BG_DARK, fg=FG_TEXT,
+        tk.Label(win, text="🏆 Daily actions", bg=BG_DARK, fg=FG_TEXT,
                  font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=14, pady=(12, 0))
         # Q13 (2026-12-18): reflow wraplength with window width instead of
         # locking the subtitle to a pinched 440 px left column.
@@ -32164,7 +33095,7 @@ class BookReader:
             win,
             text="Track 2–3 daily activities you CONTROL (e.g. "
                  "“studied 20 min”) — not results like “lost 5 lbs.” Leave a "
-                 "box empty to retire that measure.",
+                 "box empty to retire that action.",
             bg=BG_DARK, fg=FG_MUTED, anchor="w",
             wraplength=440, justify=tk.LEFT, font=("Segoe UI", 9))
         _lead_sub.pack(fill=tk.X, padx=14, pady=(2, 6))
@@ -32175,9 +33106,9 @@ class BookReader:
             _extra_lbl = tk.Label(
                 win,
                 text=(
-                    f"Doctrine is 2–3 leads; you have {len(measures)} active. "
+                    f"Best practice is 2–3 daily actions; you have {len(measures)} active. "
                     f"All {len(measures)} are editable here — empty a box to "
-                    "retire that measure."),
+                    "retire one."),
                 bg=BG_DARK, fg=ACCENT_AMBER, anchor="w", wraplength=440,
                 justify=tk.LEFT, font=("Segoe UI", 9))
             _extra_lbl.pack(fill=tk.X, padx=14, pady=(0, 4))
@@ -32550,7 +33481,7 @@ class BookReader:
 
         win = tk.Toplevel(self.root)
         self._not_to_do_win = win
-        win.title("🚫 Not-To-Do — distraction blocker")
+        win.title("🚫 Focus Boundaries")
         try:
             sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
         except tk.TclError:
@@ -32573,11 +33504,11 @@ class BookReader:
 
         head = tk.Frame(win, bg=BG_PANEL, padx=14, pady=10)
         head.pack(fill=tk.X)
-        tk.Label(head, text="🚫 Not-To-Do", bg=BG_PANEL, fg=FG_TEXT,
+        tk.Label(head, text="🚫 Focus Boundaries", bg=BG_PANEL, fg=FG_TEXT,
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
-        tk.Label(head, text="Stop doing the low-value things — and make "
-                 "distractions invisible.", bg=BG_PANEL, fg=FG_MUTED,
-                 font=("Segoe UI", 10)).pack(side=tk.LEFT, padx=(12, 0))
+        tk.Label(head, text="Stop doing low-value habits — keep distractions out of sight.",
+                 bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 10)).pack(side=tk.LEFT, padx=(12, 0))
+        self._register_dockable_room("not_to_do", win)
 
         # ---- block control bar ----
         ctrl = tk.Frame(win, bg=BG_DARK, padx=12, pady=8)
@@ -32626,10 +33557,15 @@ class BookReader:
         self._block_btn.pack(side=tk.RIGHT)
         self._sync_block_controls()
 
-        tk.Label(win, text="Sites are blocked system-wide via the Windows hosts "
-                 "file (needs administrator). Closing this app lifts any block.",
-                 bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 8), padx=12,
-                 anchor="w", justify=tk.LEFT).pack(fill=tk.X)
+        note_fb = tk.Label(
+            win,
+            text="Your stop-doing list works for every standard user (no admin needed). "
+                 "Optional system-wide site blocking edits Windows hosts only if launched as administrator.",
+            bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 8), padx=12,
+            anchor="w", justify=tk.LEFT, wraplength=w - 40)
+        note_fb.pack(fill=tk.X)
+        note_fb.bind("<Configure>", lambda e: note_fb.configure(
+            wraplength=max(160, e.width - 24)))
 
         # ---- two sections side by side ----
         body = tk.Frame(win, bg=BG_DARK, padx=10, pady=8)
@@ -32640,14 +33576,17 @@ class BookReader:
             col.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=6)
             tk.Label(col, text=title, bg=BG_DARK, fg=FG_TEXT,
                      font=("Segoe UI", 11, "bold")).pack(anchor="w")
-            tk.Label(col, text=hint, bg=BG_DARK, fg=FG_MUTED, wraplength=320,
-                     justify=tk.LEFT, font=("Segoe UI", 8)).pack(anchor="w", pady=(0, 4))
+            hint_l = tk.Label(col, text=hint, bg=BG_DARK, fg=FG_MUTED, wraplength=320,
+                              justify=tk.LEFT, anchor="w", font=("Segoe UI", 8))
+            hint_l.pack(fill=tk.X, pady=(0, 4))
+            hint_l.bind("<Configure>", lambda e, l=hint_l: l.configure(
+                wraplength=max(120, e.width - 8)))
             lbwrap = tk.Frame(col, bg=BG_DARK)
             lbwrap.pack(fill=tk.BOTH, expand=True)
             lb = tk.Listbox(lbwrap, bg=BG_INPUT, fg=FG_TEXT,
                             selectbackground=ACCENT_SLATE, relief=tk.FLAT,
                             font=("Segoe UI", 10), activestyle="none",
-                            highlightthickness=0)
+                            highlightthickness=0, exportselection=False)
             lsb = tk.Scrollbar(lbwrap, orient="vertical", command=lb.yview,
                                width=13)
             lb.configure(yscrollcommand=lsb.set)
@@ -32674,6 +33613,10 @@ class BookReader:
                            insertbackground=FG_TEXT, relief=tk.FLAT,
                            font=("Segoe UI", 10))
             ent.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=3)
+            ent.bind("<FocusIn>", lambda _e, b=ent: self._set_mic_target(b), add="+")
+            self._attach_clipboard_menu(
+                ent, clear_cmd=lambda b=ent: self._clear_input(b),
+                clear_label="Clear", track_for_mic=False)
 
             def _add(*_):
                 t = var.get().strip()
@@ -32898,8 +33841,11 @@ class BookReader:
 
     # ---- Single-Handling Focus Mode + 60/90-min time blocks + DND ------
     def _focus_pick_task(self, exclude=None):
-        """The single most important OPEN task: Big-Three first, then ABCDE
-        priority, then oldest. `exclude` is a set of ids to skip this round."""
+        """The single most important OPEN task (Q67 3-tier smart fallback):
+        1. Idea Vault (Big-Three first, then ABCDE priority, then oldest)
+        2. Priority Table -> Do Now open lines
+        3. Check-In active sitting primary task
+        Returns ``(id_or_None, text, priority, big_three)`` or ``None``."""
         try:
             rows = self._db_query(
                 "SELECT id,text,priority,big_three FROM master_tasks "
@@ -32908,11 +33854,32 @@ class BookReader:
             rows = []
         ex = exclude or set()
         rows = [r for r in rows if r[0] not in ex]
-        if not rows:
-            return None
-        prank = {p: i for i, (p, _) in enumerate(self._ABCDE)}
-        rows.sort(key=lambda r: (0 if r[3] else 1, prank.get(r[2], 9), r[0]))
-        return rows[0]
+        if rows:
+            prank = {p: i for i, (p, _) in enumerate(self._ABCDE)}
+            rows.sort(key=lambda r: (0 if r[3] else 1, prank.get(r[2], 9), r[0]))
+            return rows[0]
+        # Fallback 2 & 3 via pure core lyceum.room_dock.pick_focus_task
+        do_lines = []
+        try:
+            erows = self._db_query(
+                "SELECT body FROM eisenhower WHERE quadrant='do'")
+            if erows and erows[0][0]:
+                do_lines = [
+                    ln.lstrip("•- ").strip()
+                    for ln in erows[0][0].splitlines()
+                    if ln.strip() and not ln.strip().startswith(("✓", "☑"))
+                ]
+        except Exception:
+            do_lines = []
+        primary = ""
+        try:
+            primary = loaded_primary_task(self._load_handoff_state() or {})
+        except Exception:
+            primary = ""
+        task_txt, src = _room_dock.pick_focus_task([], do_lines, primary)
+        if task_txt and src not in ex:
+            return (f"fallback:{src}", task_txt, src, 0)
+        return None
 
     def open_focus_mode(self) -> None:
         """Ziglar/Tracy single-handling: show ONLY your #1 task, full screen,
@@ -32961,9 +33928,12 @@ class BookReader:
         tk.Label(center_f, textvariable=meta_var, bg=FBG, fg=FG_MUTED,
                  font=("Segoe UI", 12)).pack(pady=(14, 4))
         task_var = tk.StringVar(value="")
-        tk.Label(center_f, textvariable=task_var, bg=FBG, fg=FG_TEXT,
-                 font=("Segoe UI", 26, "bold"), wraplength=w - 140,
-                 justify=tk.CENTER).pack(pady=(8, 8), expand=True)
+        task_lbl = tk.Label(center_f, textvariable=task_var, bg=FBG, fg=FG_TEXT,
+                            font=("Segoe UI", 26, "bold"), wraplength=w - 140,
+                            justify=tk.CENTER)
+        task_lbl.pack(pady=(8, 8), expand=True, fill=tk.X)
+        center_f.bind("<Configure>", lambda e: task_lbl.configure(
+            wraplength=max(240, e.width - 40)))
         mantra = tk.Label(center_f, text="Do it now!", bg=FBG, fg=ACCENT_AMBER,
                           font=("Segoe UI", 18, "italic"))
         mantra.pack(pady=(0, 6))
@@ -33028,10 +33998,6 @@ class BookReader:
             self._focus_block_minutes = mins
             self._dnd_active = True
             dnd_var.set("🔕 Do Not Disturb — single-handle this ONE task to 100%.")
-            try:
-                win.attributes("-topmost", True)
-            except tk.TclError:
-                pass
             self.set_status(f"⏲ {mins}-minute focus block started — DND on.")
             started["v"] = True
             running["v"] = True
@@ -33043,30 +34009,35 @@ class BookReader:
             if not t:
                 meta_var.set("")
                 task_var.set("🎉 Nothing urgent right now.\n"
-                             "Capture or prioritize ideas in 🧠 Ideas first.")
+                             "Capture an idea in 🧠 Idea Vault or set your Check-In task.")
                 mantra.pack_forget()
                 state["id"] = None
                 return
             tid, txt, pri, bt = t
             state["id"] = tid
-            try:
-                open_n = self._db_query(
-                    "SELECT COUNT(*) FROM master_tasks WHERE status='open'")[0][0]
-            except Exception:
-                open_n = 1
-            tag = f"Priority {pri}" if pri else "Unprioritized"
-            star = "  ·  ⭐ Big Three" if bt else ""
-            meta_var.set(f"Your #1 of {open_n} open  ·  {tag}{star}")
+            if isinstance(tid, str) and tid.startswith("fallback:"):
+                meta_var.set(f"Carried from {pri}")
+            else:
+                try:
+                    open_n = self._db_query(
+                        "SELECT COUNT(*) FROM master_tasks WHERE status='open'")[0][0]
+                except Exception:
+                    open_n = 1
+                tag = f"Priority {pri}" if pri else "Unprioritized"
+                star = "  ·  ⭐ Big Three" if bt else ""
+                meta_var.set(f"Your #1 of {open_n} open  ·  {tag}{star}")
             task_var.set(txt)
 
         def _done():
             started["v"] = False
-            if state["id"] is not None:
+            if isinstance(state["id"], int):
                 self._db_exec(
                     "UPDATE master_tasks SET status='done', updated_at=? "
                     "WHERE id=?", (datetime.now().isoformat(), state["id"]))
                 skip_set.discard(state["id"])
                 self._idea_refresh_if_open()
+            elif isinstance(state["id"], str):
+                skip_set.add(state["id"].split("fallback:", 1)[-1])
             _end_block(silent=True)
             timer_var.set("")
             _load()
@@ -33086,8 +34057,9 @@ class BookReader:
             except tk.TclError:
                 pass
         win.protocol("WM_DELETE_WINDOW", _close)
+        win.bind("<Escape>", lambda _e: _close())
 
-        # ---- bottom button bar ----
+        # ---- bottom button bar (Q67 Choice A: calm sprint room, no Exit dupe) ----
         bar = tk.Frame(win, bg=FBG, pady=12)
         bar.pack(fill=tk.X)
         inner = tk.Frame(bar, bg=FBG)
@@ -33114,7 +34086,6 @@ class BookReader:
             "end_block": _fbtn("⏹ End block", lambda: _end_block(silent=False),
                                ACCENT_SLATE),
             "done": _fbtn("✓ Done", _done, ACCENT_GREEN),
-            "exit": _fbtn("✕ Exit", _close, ACCENT_RED),
         }
 
         def _show_focus_bar():
@@ -33277,32 +34248,51 @@ class BookReader:
 
         win = tk.Toplevel(self.root)
         self._roles_win = win
-        win.title("🧭 Weekly Roles — Quadrant II")
-        try:
-            sw = win.winfo_screenwidth(); sh = win.winfo_screenheight()
-        except tk.TclError:
-            sw, sh = 1280, 800
-        w = min(620, max(480, sw - 80))
-        h = min(680, max(440, sh - 110))
-        x = max(0, (sw - w) // 2); y = max(0, (sh - h) // 2 - 24)
-        win.geometry(f"{w}x{h}+{x}+{y}")
-        win.minsize(460, 420)
+        win.title("⚖️ Weekly Roles")
+        w, h = self._docked_room_geometry(win, pref_w=1040, pref_h=660, min_w=640, min_h=440)
         win.configure(bg=BG_DARK)
         # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
 
         rows_state: list = []
+        selected_role = {"st": None}
         week_var = tk.StringVar(value="")
 
         head = tk.Frame(win, bg=BG_PANEL, padx=14, pady=10)
         head.pack(fill=tk.X)
-        tk.Label(head, text="🧭 Weekly Roles", bg=BG_PANEL, fg=FG_TEXT,
+        tk.Label(head, text="⚖️ Weekly Roles", bg=BG_PANEL, fg=FG_TEXT,
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
+        # Q72: move Prev / This Week / Next up to header (matches Weekly Schedule)
+        tk.Button(head, text="Next ▶", command=lambda: _go(1),
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
+                  activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=8, pady=4,
+                  cursor="hand2", borderwidth=0).pack(side=tk.RIGHT, padx=(4, 0))
+        tk.Button(head, text="This Week", command=lambda: _go(None),
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
+                  activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=8, pady=4,
+                  cursor="hand2", borderwidth=0).pack(side=tk.RIGHT, padx=4)
+        tk.Button(head, text="◀ Prev", command=lambda: _go(-1),
+                  font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
+                  activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=8, pady=4,
+                  cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
         tk.Label(head, textvariable=week_var, bg=BG_PANEL, fg=ACCENT_CYAN,
-                 font=("Segoe UI", 11, "bold")).pack(side=tk.RIGHT)
-        tk.Label(win, text="Plan by who you are this week — give each role 1–2 "
-                 "important-but-not-urgent goals (Quadrant II).", bg=BG_DARK,
-                 fg=FG_MUTED, font=("Segoe UI", 9), padx=14, anchor="w",
-                 justify=tk.LEFT).pack(fill=tk.X)
+                 font=("Segoe UI", 10, "bold")).pack(side=tk.RIGHT, padx=(8, 10))
+
+        role_sub = tk.Label(
+            win,
+            text="Plan by the key hats you wear this week — give each role 1–2 "
+                 "important, not-urgent priorities. Click ☐ to mark one done.",
+            bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9), padx=14, anchor="w",
+            justify=tk.LEFT, wraplength=w - 40)
+        role_sub.pack(fill=tk.X, pady=(6, 2))
+        role_sub.bind("<Configure>", lambda e: role_sub.configure(
+            wraplength=max(160, e.width - 28)))
+
+        # Bottom cue reserved first (Q72: pure Traffic Light Add/Save/Delete)
+        foot = tk.Frame(win, bg=BG_PANEL, padx=12, pady=6)
+        foot.pack(side=tk.BOTTOM, fill=tk.X)
+        tk.Label(foot, text="Toolbar: Add role (green) · Save week (yellow) · Delete selected (red)",
+                 bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 9, "italic"),
+                 anchor="w").pack(side=tk.LEFT)
 
         # Scrollable list of role cards.
         outer = tk.Frame(win, bg=BG_DARK, padx=12, pady=6)
@@ -33319,10 +34309,32 @@ class BookReader:
         canvas.bind("<Configure>", lambda e: canvas.itemconfig(fid, width=e.width))
 
         def _wheel(e):
-            canvas.yview_scroll(int(-1 * (e.delta / 120)), "units")
-        canvas.bind("<Enter>", lambda _e: canvas.bind_all("<MouseWheel>", _wheel))
-        canvas.bind("<Leave>", lambda _e: canvas.bind_all(
-            "<MouseWheel>", getattr(self, "_dash_mousewheel", lambda _ev: None)))
+            try:
+                canvas.yview_scroll(int(-1 * (e.delta / 120)), "units")
+            except tk.TclError:
+                pass
+        win.bind("<MouseWheel>", _wheel, add="+")
+
+        def _highlight_selected():
+            cur = selected_role.get("st")
+            for item in rows_state:
+                try:
+                    item["frame"].configure(
+                        highlightthickness=(2 if item is cur else 0),
+                        highlightbackground=ACCENT_GREEN)
+                except tk.TclError:
+                    pass
+
+        def _toggle_goal_check(var: tk.StringVar, btn: tk.Button):
+            txt = var.get().strip()
+            if not txt:
+                return
+            if txt.startswith("✓ "):
+                var.set(txt[2:].strip())
+                btn.configure(text="☐", fg=FG_MUTED)
+            else:
+                var.set("✓ " + txt)
+                btn.configure(text="☑", fg=ACCENT_GREEN)
 
         def _add_row(role="", g1="", g2=""):
             rf = tk.Frame(listf, bg=BG_PANEL, padx=10, pady=8)
@@ -33332,49 +34344,107 @@ class BookReader:
             g2v = tk.StringVar(value=g2)
             top = tk.Frame(rf, bg=BG_PANEL)
             top.pack(fill=tk.X)
-            tk.Label(top, text="🧭 Role", bg=BG_PANEL, fg=FG_TEXT,
+            tk.Label(top, text="⚖️ Role", bg=BG_PANEL, fg=FG_TEXT,
                      font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
             st = {"role": rv, "g1": g1v, "g2": g2v, "frame": rf}
 
-            def _del():
-                try:
-                    rows_state.remove(st)
-                except ValueError:
-                    pass
-                rf.destroy()
-            # (🗑 Weekly-roles delete removed — Delete/Remove widgets were taken out.)
-            tk.Entry(top, textvariable=rv, bg=BG_INPUT, fg=FG_TEXT,
-                     insertbackground=FG_TEXT, relief=tk.FLAT,
-                     font=("Segoe UI", 11)).pack(side=tk.LEFT, fill=tk.X,
-                                                 expand=True, padx=(6, 8), ipady=3)
-            tk.Label(rf, text="This week's 1–2 goals for this role:", bg=BG_PANEL,
-                     fg=FG_MUTED, font=("Segoe UI", 8)).pack(anchor="w", pady=(6, 1))
-            tk.Entry(rf, textvariable=g1v, bg=BG_INPUT, fg=FG_TEXT,
-                     insertbackground=FG_TEXT, relief=tk.FLAT,
-                     font=("Segoe UI", 10)).pack(fill=tk.X, ipady=2, pady=(0, 3))
-            tk.Entry(rf, textvariable=g2v, bg=BG_INPUT, fg=FG_TEXT,
-                     insertbackground=FG_TEXT, relief=tk.FLAT,
-                     font=("Segoe UI", 10)).pack(fill=tk.X, ipady=2)
+            def _select_this(_e=None):
+                selected_role["st"] = st
+                _highlight_selected()
+            rf.bind("<Button-1>", _select_this)
+
+            re_ent = tk.Entry(top, textvariable=rv, bg=BG_INPUT, fg=FG_TEXT,
+                              insertbackground=FG_TEXT, relief=tk.FLAT,
+                              font=("Segoe UI", 11))
+            re_ent.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(6, 0), ipady=3)
+            tk.Label(rf, text="This week's 1–2 important priorities for this role:",
+                     bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 8)).pack(anchor="w", pady=(6, 1))
+
+            g1_row = tk.Frame(rf, bg=BG_PANEL); g1_row.pack(fill=tk.X, pady=(0, 3))
+            g1_btn = tk.Button(
+                g1_row, text=("☑" if g1.strip().startswith("✓ ") else "☐"),
+                font=("Segoe UI", 10, "bold"), bg=BG_PANEL,
+                fg=(ACCENT_GREEN if g1.strip().startswith("✓ ") else FG_MUTED),
+                activebackground=BG_PANEL, relief=tk.FLAT, padx=3, pady=0,
+                cursor="hand2", borderwidth=0)
+            g1_btn.configure(command=lambda v=g1v, b=g1_btn: _toggle_goal_check(v, b))
+            g1_btn.pack(side=tk.LEFT, padx=(0, 4))
+            g1_ent = tk.Entry(g1_row, textvariable=g1v, bg=BG_INPUT, fg=FG_TEXT,
+                              insertbackground=FG_TEXT, relief=tk.FLAT,
+                              font=("Segoe UI", 10))
+            g1_ent.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=2)
+
+            g2_row = tk.Frame(rf, bg=BG_PANEL); g2_row.pack(fill=tk.X)
+            g2_btn = tk.Button(
+                g2_row, text=("☑" if g2.strip().startswith("✓ ") else "☐"),
+                font=("Segoe UI", 10, "bold"), bg=BG_PANEL,
+                fg=(ACCENT_GREEN if g2.strip().startswith("✓ ") else FG_MUTED),
+                activebackground=BG_PANEL, relief=tk.FLAT, padx=3, pady=0,
+                cursor="hand2", borderwidth=0)
+            g2_btn.configure(command=lambda v=g2v, b=g2_btn: _toggle_goal_check(v, b))
+            g2_btn.pack(side=tk.LEFT, padx=(0, 4))
+            g2_ent = tk.Entry(g2_row, textvariable=g2v, bg=BG_INPUT, fg=FG_TEXT,
+                              insertbackground=FG_TEXT, relief=tk.FLAT,
+                              font=("Segoe UI", 10))
+            g2_ent.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=2)
+
+            for _we in (re_ent, g1_ent, g2_ent):
+                _we.bind("<FocusIn>",
+                         lambda _e, b=_we: (_select_this(), self._set_mic_target(b)),
+                         add="+")
+                self._attach_clipboard_menu(
+                    _we, clear_cmd=lambda b=_we: self._clear_input(b),
+                    clear_label="Clear", track_for_mic=False)
             rows_state.append(st)
+            selected_role["st"] = st
+            _highlight_selected()
+            return re_ent
+
+        def _delete_selected_role():
+            st = selected_role.get("st")
+            if st is None or st not in rows_state:
+                self.set_status("⚖️ Click inside a role card first, then press 🔴 Delete.")
+                return
+            rname = st["role"].get().strip() or "(unnamed role)"
+            if not messagebox.askyesno(
+                    "Delete role",
+                    f"Remove “{rname}” from this week?",
+                    default="no", parent=win):
+                return
+            try:
+                rows_state.remove(st)
+            except ValueError:
+                pass
+            try:
+                st["frame"].destroy()
+            except tk.TclError:
+                pass
+            selected_role["st"] = rows_state[-1] if rows_state else None
+            _highlight_selected()
+            _save()
+            self.set_status(f"🗑 Removed role “{rname}”.")
 
         def _save():
+            """Atomic ACID write (Q72): DELETE + INSERT run inside one SQLite
+            transaction so a mid-save error never wipes the week's roles."""
             mon = self._roles_monday.strftime("%Y-%m-%d")
             now = datetime.now().isoformat()
             try:
-                self._db_exec("DELETE FROM weekly_roles WHERE week_monday=?", (mon,))
-                for i, st in enumerate(rows_state):
-                    role = st["role"].get().strip()
-                    if not role:
-                        continue
-                    self._db_exec(
-                        "INSERT INTO weekly_roles (week_monday,role,goal1,goal2,"
-                        "sort_order,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
-                        (mon, role, st["g1"].get().strip(),
-                         st["g2"].get().strip(), i, now, now))
+                with _db_transaction() as con:
+                    con.execute("DELETE FROM weekly_roles WHERE week_monday=?", (mon,))
+                    for i, st in enumerate(rows_state):
+                        role = st["role"].get().strip()
+                        if not role:
+                            continue
+                        con.execute(
+                            "INSERT INTO weekly_roles (week_monday,role,goal1,goal2,"
+                            "sort_order,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
+                            (mon, role, st["g1"].get().strip(),
+                             st["g2"].get().strip(), i, now, now))
             except Exception as e:
-                messagebox.showerror("Could not save roles", str(e))
+                messagebox.showerror("Could not save roles", str(e), parent=win)
                 return False
-            self.set_status(f"🧭 Weekly roles saved for week of {mon}.")
+            self.set_status(f"⚖️ ✓ Weekly roles saved for week of {mon}.")
             return True
 
         def _load():
@@ -33384,6 +34454,7 @@ class BookReader:
                 except tk.TclError:
                     pass
             rows_state.clear()
+            selected_role["st"] = None
             mon = self._roles_monday.strftime("%Y-%m-%d")
             sunday = self._roles_monday + timedelta(days=6)
             week_var.set(f"Week of {self._roles_monday.strftime('%b %d')} – "
@@ -33418,25 +34489,15 @@ class BookReader:
                 pass
         win.protocol("WM_DELETE_WINDOW", _close)
 
-        foot = tk.Frame(win, bg=BG_PANEL, padx=12, pady=10)
-        foot.pack(fill=tk.X)
-        tk.Button(foot, text="➕ Add role", command=lambda: _add_row(),
-                  font=("Segoe UI", 10, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
-                  activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=10, pady=4,
-                  cursor="hand2", borderwidth=0).pack(side=tk.LEFT)
-        # (💾 Save removed — Save widgets were taken out of the project.)
-        tk.Button(foot, text="Next ▶", command=lambda: _go(1),
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
-                  activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=8, pady=4,
-                  cursor="hand2", borderwidth=0).pack(side=tk.RIGHT, padx=(6, 8))
-        tk.Button(foot, text="Today", command=lambda: _go(None),
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
-                  activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=8, pady=4,
-                  cursor="hand2", borderwidth=0).pack(side=tk.RIGHT)
-        tk.Button(foot, text="◀ Prev", command=lambda: _go(-1),
-                  font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE, fg=_ink(ACCENT_SLATE),
-                  activebackground=ACCENT_SLATE, relief=tk.FLAT, padx=8, pady=4,
-                  cursor="hand2", borderwidth=0).pack(side=tk.RIGHT, padx=(0, 6))
+        self._register_dockable_room(
+            "roles", win,
+            actions={
+                "add": lambda: _add_row().focus_set(),
+                "save": _save,
+                "delete": _delete_selected_role,
+                "label": "Weekly Roles",
+            },
+        )
 
         _load()
 
@@ -33536,19 +34597,16 @@ class BookReader:
         self._matrix_pomodoro_id = None
         self._matrix_ticker_var = tk.StringVar(value="")
 
-        # --- Task commands: Add · Remove · Done · live counters ---
-        _tbtn(tools, "+ Add line", lambda: self._matrix_add_task_line(default_to_do=True),
-              ACCENT_GREEN).pack(side=tk.LEFT, padx=(0, GAP))
-        _tbtn(tools, "− Remove line", lambda: self._matrix_remove_task_line(default_to_do=True),
-              ACCENT_RED).pack(side=tk.LEFT, padx=(0, GAP))
+        # --- Task commands (Q64 Option A): Traffic Light handles Add/Save/Delete;
+        # keep Done line + live completion ticker + Focus timer cleanly on screen. ---
         _tbtn(tools, "✓ Done line", self._matrix_toggle_done_line,
               ACCENT_CYAN).pack(side=tk.LEFT, padx=(0, GAP))
         tk.Label(tools, textvariable=self._matrix_ticker_var, bg=BG_PANEL,
                  fg=FG_TEXT, font=("Segoe UI", 10, "bold")
                  ).pack(side=tk.LEFT, padx=(0, GAP))
-        # --- Winner's Time Log (where the day's hours actually went) ---
-        _tbtn(tools, "⏱ Time Log", self.open_time_log,
-              ACCENT_CYAN).pack(side=tk.LEFT, padx=(GROUP, GAP))
+        tk.Label(tools, text="Toolbar: Add line (green) · Save (yellow) · Delete line (red)",
+                 bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 9, "italic")
+                 ).pack(side=tk.RIGHT)
 
         # --- Right cluster: 💾 Save ---
         # (Matrix 🎤 Voice removed earlier; Matrix 🔊 Read + color picker
@@ -34354,7 +35412,7 @@ class BookReader:
         title_e.pack(fill=tk.X, padx=14, ipady=5)
         title_e.focus_set()
 
-        tk.Label(dlg, text="Duration (Pomodoro length):",
+        tk.Label(dlg, text="Focus block length (minutes):",
                  bg=BG_DARK, fg=FG_MUTED,
                  font=("Segoe UI", 10),
                  padx=14).pack(anchor=tk.W, pady=(12, 2))

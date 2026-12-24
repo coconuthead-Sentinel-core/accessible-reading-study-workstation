@@ -103,6 +103,18 @@ class DraftSurvivesDeleteTest(unittest.TestCase):
     def _delete_button(self, frame):
         hits = [b for b in self._walk(frame, "Button")
                 if "Delete" in b.cget("text")]
+        if not hits:
+            # Batch 16 (Q61/Q62): Goals routes Delete through the Floating
+            # Toolbar Traffic Light (_goals_hooks["delete"]) rather than a
+            # duplicate inline button.
+            hooks = getattr(self.app, "_goals_hooks", None) or {}
+            if "delete" in hooks:
+                class _TrafficLightDeleteProxy:
+                    def __init__(self, fn):
+                        self._fn = fn
+                    def invoke(self):
+                        return self._fn()
+                return _TrafficLightDeleteProxy(hooks["delete"])
         self.assertEqual(len(hits), 1,
                          "expected exactly one Delete button, found %d"
                          % len(hits))

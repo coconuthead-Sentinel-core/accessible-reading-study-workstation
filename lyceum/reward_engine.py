@@ -78,25 +78,27 @@ def _iso(dt: datetime) -> str:
 
 
 # ── Default pool (seeded once, only into an empty pool) ─────────────
-# Every quote below is either a book title / signature phrase of an
-# author on the owner's library shelf or a common proverb — nothing
-# invented, every entry names where it lives. The owner curates from
-# here: add_pool_entry() to grow it, retire_pool_entry() to shelve.
+# Every line below is either public-domain classical wisdom (Marcus
+# Aurelius, Seneca, Aristotle, traditional proverbs) or an original
+# Sentinel Forge affirmation — zero living-author trademarks, nothing
+# invented, every entry names its source. The owner curates from here:
+# add_pool_entry() to grow it, retire_pool_entry() to shelve.
 
 _DEFAULT_POOL = (
     ("STANDARD", "Green dot — block banked.", "Sentinel Forge (app)"),
     ("STANDARD", "Logged. One block closer.", "Sentinel Forge (app)"),
     ("STANDARD", "Done is done. Next.", "Sentinel Forge (app)"),
-    ("UNCOMMON", "Discipline equals freedom.",
-     "Jocko Willink — Discipline Equals Freedom (library)"),
+    ("UNCOMMON", "Well begun is half done.",
+     "Aristotle — Politics, bk. 5 (public domain)"),
     ("UNCOMMON", "Fall seven times, rise eight.",
-     "Japanese proverb — Bushido shelf (library)"),
-    ("UNCOMMON", "Eat that frog!",
-     "Brian Tracy — Eat That Frog! (library)"),
-    ("RARE", "Do it now! Do it now! Do it now!",
-     "Brian Tracy — Eat That Frog! (library)"),
+     "Traditional Japanese proverb (public domain)"),
+    ("UNCOMMON",
+     "Begin at once to live, and count each separate day as a separate life.",
+     "Seneca — Moral Letters to Lucilius, Letter 101 (public domain)"),
+    ("RARE", "Steady work compounds — one calm step at a time.",
+     "Sentinel Forge (app)"),
     ("RARE", "What stands in the way becomes the way.",
-     "Marcus Aurelius — Meditations, bk. 5 (library)"),
+     "Marcus Aurelius — Meditations, bk. 5 (public domain)"),
 )
 
 

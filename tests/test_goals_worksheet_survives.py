@@ -120,24 +120,20 @@ class WorksheetSurvivesEntryTest(unittest.TestCase):
         self.assertIn("form=kept", joined)
 
     def test_the_new_button_is_still_the_blank_form_control(self):
-        # With entry no longer clearing, ＋ New is the ONLY way to a blank
-        # worksheet. If this binding is ever lost the owner has no route to
-        # one, which would be a worse defect than the one being fixed.
+        # Batch 16 (Q61/Q62): Goals replaced redundant inline +New/Save/Delete
+        # buttons with the Floating Toolbar Traffic Light (_goals_hooks).
+        # Verify "add" -> _clear_form is explicitly registered so the owner
+        # always has a deterministic route to a blank worksheet.
         panel = _func("_build_goals_panel")
         found = False
         for node in ast.walk(panel):
-            if not isinstance(node, ast.Call):
-                continue
-            kw = {k.arg: k for k in node.keywords}
-            text = kw.get("text")
-            cmd = kw.get("command")
-            if (text is not None and isinstance(text.value, ast.Constant)
-                    and isinstance(text.value.value, str)
-                    and "New" in text.value.value
-                    and cmd is not None and isinstance(cmd.value, ast.Name)
-                    and cmd.value.id == "_clear_form"):
-                found = True
-        self.assertTrue(found, "the ＋ New button no longer clears the form")
+            if isinstance(node, ast.Dict):
+                for k, v in zip(node.keys, node.values):
+                    if (isinstance(k, ast.Constant) and k.value == "add"
+                            and isinstance(v, ast.Name)
+                            and v.id == "_clear_form"):
+                        found = True
+        self.assertTrue(found, "Toolbar 🟢 Add (_goals_hooks['add']) no longer clears the form")
 
 
 class BothPlannerDoorsFileUnderTheGoalTest(unittest.TestCase):
