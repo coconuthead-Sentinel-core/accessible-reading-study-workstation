@@ -103,3 +103,12 @@ match the accepted schematic on branch `antigravity/toolbar-groups-redesign`
   `ran 1357 | failures 0 | errors 0 | skipped 0` (exit 0).
 - **Pending:** owner live-screen acceptance on the Windows install after
   branch review and merge.
+
+## Integration decision — 2026-12-23
+
+The owner chose to retain the newer seven-group implementation already on
+`main`. The five-group branch variant, including its stacked Tour/Undock
+rail and five-group layout assertions, is historical and does not replace
+the current behavior. Its commits remain in the merge history; the current
+toolbar source and seven-group tests are retained. The current layout is
+described in [`Rebuild-Blueprint.md` §10](../wiki/Rebuild-Blueprint.md#10-the-floating-toolbar-control-cluster-the-safe-spot).

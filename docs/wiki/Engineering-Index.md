@@ -8,8 +8,13 @@ The toolbar walk of 2026-12-15 is [Batch 2026-12-15](../work-orders/BATCH-2026-1
 The pre-code toolbar-group design for 2026-12-16 is recorded in the
 [work order and pseudocode](../work-orders/TOOLBAR-GROUPS-2026-12-16.md),
 with its [accepted schematic](../work-orders/toolbar-groups-2026-12-16.jpg).
-This is the agreed design baseline, not implementation authorization.
-Do not write toolbar code until the owner authorizes the sprint.
+That five-group design is the historical baseline. The owner later
+authorized the toolbar sprint; the current seven-group behavior, including
+the `Toolbar` and `Focus` cards, is recorded in
+[Rebuild Blueprint §10](Rebuild-Blueprint.md#10-the-floating-toolbar-control-cluster-the-safe-spot)
+and measured by [test_toolbar_groups.py](../../tests/test_toolbar_groups.py).
+The 2026-12-16 branch's five-group variant is retained in Git history but
+does not replace the newer seven-group implementation.
 
 The first-screen QA batch and unified room-flow work order for 2026-12-18 is
 recorded in [QA-BATCH-2026-12-18-first-screen.md](../work-orders/QA-BATCH-2026-12-18-first-screen.md)

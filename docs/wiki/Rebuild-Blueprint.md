@@ -283,65 +283,50 @@ current when rooms are added.
 
 ## 10. The floating-toolbar control cluster (the "safe spot")
 
-The floating toolbar is the ONE fixed command locus — same controls, same
-colors, same place, docked or floating, in every panel. Intent:
-zero-instruction recognition for a visual/tactile, ADHD/dyslexia learner by
-borrowing universal real-world signal grammar. Updated 2026-12-17 to the
-owner-approved five-group schematic (`docs/work-orders/TOOLBAR-GROUPS-2026-12-16.md`),
-backed by the UI-free layout kernel `lyceum/toolbar_layout.py`.
+The floating toolbar is the fixed command locus — the same controls and
+context-sensitive actions travel between the dashboard, rooms, and Study.
+The five-group design in
+[`TOOLBAR-GROUPS-2026-12-16.md`](../work-orders/TOOLBAR-GROUPS-2026-12-16.md)
+is the historical baseline. The current implementation adds `Toolbar` and
+`Focus` cards and uses the pure layout kernel
+[`lyceum/toolbar_layout.py`](../../lyceum/toolbar_layout.py).
 
 ```pseudocode
 layout_kernel (lyceum/toolbar_layout.py — pure, no Tkinter):
-    TOOLBAR_GROUPS = [
-        (Dictate, tier=0), (Read, tier=0), (Voice, tier=0),
-        (Text, tier=1), (Actions, tier=1),
-    ]
-    place_tiered_flow(items, strip_width, hpad, vpad):
-        start new row on tier change OR when x + w > strip_width - hpad (never item 0)
-        equalize height across every group in the same visual row
-    group_border_geometry(w, h, label_w, label_h, radius=8):
-        bottom border runs through label vertical midpoint with centered gap
+    tier 0 = [Dictate, Read, Voice]
+    tier 1 = [Text, Actions, Toolbar, Focus]
+    place complete groups by tier and available strip width
+    equalize group heights within each visual row
 
 build_floating_toolbar(parent):
-    left rail:  2x4 dot drag grip + 1px vertical divider
-    right rail: 1px vertical divider + stacked rounded pills (Tour over Undock/Dock)
-                created and packed RIGHT BEFORE the wrapping body (F5)
-    body (_FlowFrame, equalize_row_height=True):
-        Dictate card (rounded border, bottom-center "Dictate"):
-            Voice note pill (QA-03 widest state, turns red while recording)
-            Quality labeled rounded dropdown pill (caption above, pure value + chevron)
-        Read card (rounded border, bottom-center "Read"):
-            green Read pill with solid play triangle (turns red "■ Stop" while reading)
-            Scope + Highlight labeled rounded dropdown pills
-        Voice card (rounded border, bottom-center "Voice"):
-            Voice (sized from installed voices) + Speed labeled rounded dropdown pills
-        Text card (rounded border, bottom-center "Text"):
-            _font_pair: A− and A+ rounded pills (last-pressed highlighted with crisp ring)
-            Format labeled rounded dropdown pill
-        Actions card (rounded border, bottom-center "Actions"):
-            word ABOVE each glowing colored beacon lamp (real tk.Button):
-            green Add -> ftb_action_add
-            yellow Save -> ftb_action_save
-            red Delete -> ftb_action_remove
+    left: grip + divider
+    body (_FlowFrame):
+        Dictate: Voice note + Quality
+        Read: Read + Scope + Highlight
+        Voice: Voice + Speed
+        Text: paired A− / A+ + Format
+        Actions: Add + Save + Delete
+        Toolbar: Tour + Dock/Undock, side by side
+        Focus: current sitting task, sized from font metrics
 
-    # ── Universal, context-dispatched actions (identical in every panel) ──
-    ftb_action_add:    try each panel's add-from-toolbar; else click an
-                       "add/new/create/upload" button in the active context
-    ftb_action_save:   journal? save entry. notes? save. else click the active
-                       panel/dialog's "Save" button; else fire Ctrl+S
-    ftb_action_remove: try each panel's remove-from-toolbar; else click a
-                       "delete/remove/clear" button; ALWAYS confirm first
+    keep each group intact while wrapping
+    keep picker value separate from its menu cue
+    dispatch Add / Save / Delete to the active room
 ```
 
-**Design laws carried here:** every clickable control remains a real
-`tk.Button` or `tk.OptionMenu` (ART-IS-NEVER-A-CONTROL); rounded borders
-and beacon icons use per-root cached Pillow art with pure-Tk fallbacks;
-color == meaning (green go / yellow save / red stop-delete); picker
-captions sit above values while `StringVar` values stay pure; at 1097 px
-the five groups land on 2 rows (`Dictate, Read, Voice` / `Text, Actions`),
-and at 760 px whole groups wrap cleanly into 3 rows (`Dictate, Read` /
-`Voice` / `Text, Actions`) without clipping. Text-size + Format presets
-touch the READING panes only, never the navigation lists.
+The mapped-window gate in
+[`tests/test_toolbar_groups.py`](../../tests/test_toolbar_groups.py)
+measures the current seven-group layout: at 1097 px the tiers occupy two
+rows; at 760 px they wrap into four rows without splitting a group. It also
+checks the focus card at 175% Tk scaling, picker sizing, action callbacks,
+and docked/floating toolbar geometry. The older five-group branch variant
+and its stacked Tour/Undock arrangement are not the current layout.
+
+**Design laws carried here:** actions remain functional Tk controls;
+rounded artwork has a Tk fallback; colors retain their Add/Save/Delete
+meaning; picker values remain plain values; the Focus card uses measured
+font geometry rather than a fixed pixel size. Text-size and Format controls
+apply to reading panes, not navigation lists.
 
 ## 11. The paste-to-section workflow (traffic light × entry windows)
 
