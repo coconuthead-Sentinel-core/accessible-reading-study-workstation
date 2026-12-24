@@ -294,6 +294,22 @@ capability.**
 | **B17 (Queued)** | Business Finance 101 consolidation | **`💰 Treasury` 6-pillar consolidation (Option A locked in):** consolidate overlapping money/finance drawers into 6 textbook personal-finance pillars while preserving 100% of existing SQLite user rows intact. | Medium | **QUEUED — Batch 17 (next after Batch 16 UAT)** |
 | **B18 (Queued)** | Digital-Library CS upgrades | **`📚 Library` upgrades:** Windows `vista` ttk Treeview dark-slate headers, persistent Resume Last Page / `% Read` bookmarks, and SQLite FTS5 full-text book search. | Medium | **QUEUED — Batch 18 (after Batch 17)** |
 
+## December 24, 2026 — Batch 17 intake, and a Batch 16 escape
+
+Foreman's law audit filed as `docs/foreman/BATCH17_INTAKE_AUDIT_2026-12-24.md`
+(doc_id `SPD-FOREMAN-B17INTAKE-001`), measured at `fc0c305`.
+
+| # | Item | Origin | State |
+|---|---|---|---|
+| 30 | **`modern-hci-ux` §2.5 escape: two 4DX strings survived the Batch 16 IP sweep.** `sentinel_personal_development.py:13285` ships `"You can't manage the RESULT (a lag measure)…"` and `:13431` ships `"No lead measures yet…"`. Batch 16 scrubbed *lead/lag measures* from `lyceum/first_screen.py` and shipped; the main file was missed. **No static gate was built,** though the standing law for this class requires one | foreman's law audit 2026-12-24, measured against the §2.5 skill Antigravity merged at `4ad598d` | OPEN — **warranty work on Batch 16, not Batch 17 scope.** Adds a mark to the 🔴 *cross-cutting affordance missed* class, which is the class whose own law reads *hand-applied sweeps always miss one; every sweep now ends with a static gate.* The sweep shipped without the gate and the law predicted the result exactly. **Owed:** a static gate failing the build when any §2.5 banned term appears in a `.title()`, a `text=` label, a `messagebox` argument, or a `Door()` display name. A fourth mark on this class takes it to a process-failure review |
+| 31 | **Treasury consolidation has a primary-key hazard.** `treasury_doors.door` is a `TEXT PRIMARY KEY` holding door keys; collapsing 17 doors into 6 pillars orphans every key that does not survive, while Option A promises 100% of rows preserved. Twenty more §2.5 violations sit on the Treasury surface | same audit | OPEN — **intake, not yet scoped.** Antigravity writes the normative pseudocode per the [design loop](Assistant-Collaboration.md#0-the-design-loop-authorized-2026-12-24). Foreman's recommendation on the record: separate key from display name, so the IP scrub and the consolidation become one edit with no migration |
+
+**Tally note.** No marks added for a fix — no fix landed this session, and a
+walk is not a fix. Line 30 is a *recurrence of a red-plum class* and the
+proprietor rules on whether it takes the class to 4.
+
+---
+
 ## C. How a line moves
 
 OPEN → owner UAT / foreman evidence → STRUCK (moved to Former-Bugs or
