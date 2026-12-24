@@ -74,11 +74,27 @@ The law is **not my opinion.** `.claude/skills/modern-hci-ux/SKILL.md`
 *Save More Tomorrow*, *Lead/Lag Measures* and others **by name** from UI
 and default data.
 
-**Measured against the code at `fc0c305`: 22 user-facing violations.**
+**Measured against the code at `fc0c305`: 31 user-facing violations.**
 Comments and identifiers are excluded — `SCOPE.md`'s additive-only law
 leaves internal names alone. These are strings that reach the screen.
 
-### Inside Treasury — 20 (Batch 17's job)
+> **Correction, 2026-12-24, same day.** The first pass of this section
+> reported **22** and was produced by a hand-rolled regex over raw
+> lines. Building the gate (`lyceum/ip_terms.py`) replaced that scan
+> with an AST walk, and the AST found **31**. The nine it had missed
+> were six `PAW` / `UAW` strings — *Prodigious / Under Accumulator of
+> Wealth*, Stanley & Danko, banned by name in §2.5 — a whole Net Worth
+> feature the regex never looked for, plus a third 4DX string at
+> `:33134` and two more *Dream Bucket* lines in body text. The regex
+> also produced two false positives on the colour literal `"#0d9488"`,
+> because `#` inside a string is not a comment.
+>
+> **The hand count was wrong by nine in the very document arguing that
+> hand-applied sweeps miss things.** It is left on the record rather
+> than quietly overwritten. This is the argument for the gate, made at
+> the foreman's expense.
+
+### Inside Treasury — 28 (Batch 17's job)
 
 | File · line | Term | Shipped string |
 |---|---|---|
@@ -90,13 +106,16 @@ leaves internal names alone. These are strings that reach the screen.
 | `…development.py:10902, 10923` | Save More Tomorrow | window title + header |
 | `…development.py:16062, 16083` | All Seasons Portfolio | window title + header |
 | `…development.py:16401, 16422` | Critical Mass | window title + header |
+| `…development.py:9401, 10040, 10065` | Dream Bucket | body text + button |
+| `…development.py:15360, 15365, 15406, 15507, 15512, 15517` | **PAW / UAW** | the Net Worth door — *Prodigious / Under Accumulator of Wealth* |
 
-### 🔴 Outside Treasury — 2, and these are a Batch 16 escape
+### 🔴 Outside Treasury — 3, and these are a Batch 16 escape
 
 | File · line | Term | Shipped string |
 |---|---|---|
 | `…development.py:13285` | lag measure | `"You can't manage the RESULT (a lag measure)…"` |
 | `…development.py:13431` | lead measures | `"No lead measures yet…"` |
+| `…development.py:33134` | lead measures | `"Your lead measures could not be read…"` |
 
 Batch 16 scrubbed 4DX *lead/lag measures* from `lyceum/first_screen.py`
 and shipped. **These two survived in the main file.** That is the

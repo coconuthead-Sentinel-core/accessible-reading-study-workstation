@@ -13282,9 +13282,9 @@ class BookReader:
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
 
-        tk.Label(win, text="You can't manage the RESULT (a lag measure) — only "
-                 "the daily ACTIVITIES that predict it (lead measures). Play "
-                 "where you have control.", bg=BG_DARK, fg=FG_MUTED,
+        tk.Label(win, text="You can't manage the RESULT — only the daily "
+                 "ACTIONS that predict it. Play where you have control.",
+                 bg=BG_DARK, fg=FG_MUTED,
                  font=("Segoe UI", 9, "italic"), wraplength=w - 40,
                  justify=tk.LEFT, padx=14).pack(fill=tk.X, pady=(6, 4))
 
@@ -13352,7 +13352,7 @@ class BookReader:
         win_var = tk.StringVar()
         tk.Label(lhead, textvariable=win_var, bg="#052e1a", fg="#34d399",
                  font=("Segoe UI", 11, "bold")).pack(side=tk.RIGHT)
-        tk.Button(lhead, text="⚙ Edit leads",
+        tk.Button(lhead, text="⚙ Edit actions",
                   command=lambda: (self._open_scoreboard_editor(), _render()),
                   font=("Segoe UI", 8, "bold"), bg="#064e3b", fg="#a7f3d0",
                   activebackground=ACCENT_GREEN, activeforeground=_ink(ACCENT_GREEN),
@@ -13428,8 +13428,8 @@ class BookReader:
                 # A finished-day count stays in the record. The row does not
                 # show a streak to protect.
             if not measures:
-                tk.Label(lead_rows, text="No lead measures yet — ⚙ Edit leads to "
-                         "add the daily activities you control.", bg="#052e1a",
+                tk.Label(lead_rows, text="No daily actions yet — ⚙ Edit actions "
+                         "to add the daily activities you control.", bg="#052e1a",
                          fg="#a7f3d0", font=("Segoe UI", 10), wraplength=w - 80,
                          justify=tk.LEFT).pack(anchor="w")
             d = len(done & {m[0] for m in measures}); t = len(measures)
@@ -33133,10 +33133,10 @@ class BookReader:
             self._scoreboard_editor_win = None
             messagebox.showerror(
                 "Scoreboard unavailable",
-                "Your lead measures could not be read, so the editor did "
+                "Your daily actions could not be read, so the editor did "
                 "not open.\n\nIt was not opened empty on purpose: an "
-                "empty box here RETIRES a measure, so a blank editor "
-                "would have offered to delete the very measures it "
+                "empty box here RETIRES an action, so a blank editor "
+                "would have offered to delete the very actions it "
                 "failed to load.",
                 parent=self.root)
             return
