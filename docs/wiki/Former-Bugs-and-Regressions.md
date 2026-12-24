@@ -440,3 +440,22 @@ error at least stops you.
 - **Cause:** `normalize_for_speech()` passed raw `**bold**`, `*italics*`, `—`, `→`, and emojis to `espeak-ng` (with `**` glued to periods breaking sentence boundaries), and `Entire text` sent oversized 500–1,000+ phoneme blocks to VITS, collapsing `en_US-ryan-medium` to `4.85 words/sec` (~291 WPM).
 - **Fix and guard:** Added speech-only Markdown/emoji cleaning in `lyceum/text_norm.py`, added `piper_utterances()` sentence splitting (`<= 220` chars, `--sentence_silence 0.25`) in `lyceum/reading.py` wired into both `_ftb_read_toggle()` and `_speak_piper()`, and added `v1.0.0`-verified British voices `en_GB-cori-medium` (`Cori (UK Female)`) and `en_GB-alan-medium` (`Alan (UK Male)`). Guarded by `tests/test_text_norm.py`, `tests/test_reading.py`, `tests/test_tts_voices.py`, and `tests/test_qa_batch3_voices_2026_12_18.py`.
 - **Owner live UAT (2026-12-19):** `Cori (UK Female)` (Teal / Entire text), `Alan (UK Male)` (Yellow / Sentence), and `Amy (US Female)` (Indigo / Word, Entire text at Faster, Sentence at Slower) all **PASSED 100%** with zero garbling. Live testing on `Ryan (US Male)` passed all English prose and isolated one remaining edge case: raw pasted Markdown/file URLs containing spaceless UUIDs (`Q34`, boarded on the Shop Punch List for Batch 4).
+## 2026-12-10 — Study Reader sash callback outlives destroyed window
+
+- **Symptom.** Destroying a withdrawn Study `Toplevel` within 150 ms while the
+  `root` Tk interpreter survived caused Tcl to report a background error
+  (`invalid command name "..._place_reader_sashes"`), and repeated layout calls
+  queued duplicate `after` timers on `root` while polling hidden panes
+  indefinitely.
+- **Concept — stale callback lifetime + unbounded timer re-scheduling.**
+  `body.after(150, self._place_reader_sashes)` registered a Tcl command on the
+  child `PanedWindow` (`_tclCommands` deleted on `body.destroy()`) while leaving
+  the Tcl `after` timer alive on the interpreter, with no `<Destroy>`
+  cancellation and no deduplication.
+- **Fix and guard.** `BookReader._place_reader_sashes` now cancels any prior
+  sash timer before scheduling on the surviving `root`, cancels on `body`
+  `<Destroy>`, stops polling when unmapped or past bounded retries, and binds
+  `<Map>` / `<Configure>` (scheduling `after_idle` + `update_idletasks`) so
+  usable defaults (~62% / max(160, 30%)) apply when mapped or reopened. Covered
+  by [`tests/test_reader_sash_lifecycle.py`](../../tests/test_reader_sash_lifecycle.py);
+  full suite and owner Windows QA pending on `antigravity/reader-sash-lifecycle`.

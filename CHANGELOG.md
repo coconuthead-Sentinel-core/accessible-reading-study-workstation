@@ -119,6 +119,11 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   Matrix accepts the carry. The goal and its edit id stay, the Planner
   is not written, and the status says both facts. A carry that does
   land still reaches the Matrix and the Planner.
+- **Study Reader sash callback lifecycle.** `BookReader._place_reader_sashes`
+  now tracks a single pending timer on the surviving `root`, cancels it on
+  re-entry and `<Destroy>`, stops polling when hidden, and applies default
+  pane splits once mapped (including after reopen) without Tcl
+  `invalid command name` background errors.
 - **Opening and Wheel check-in.** The purpose text stays still and wraps
   beside **Edit**. The selected page has an underline and inset border.
   **End session** appears for a started session awaiting its handoff.

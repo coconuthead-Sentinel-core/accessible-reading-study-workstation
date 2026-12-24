@@ -146,6 +146,48 @@ move, background thread.
 Glossary, Commentary, Journal, Matrix (4 quadrants + checkbox lines),
 Planner (week columns). All autosaving (debounced or on-switch).
 
+<a id="reader-sash-lifecycle"></a>
+
+**Reader sash layout lifecycle** (compatibility Reader built inside Study).
+In scope: Reader sash initialization, single-callback scheduling, destroy
+cleanup, and mapped/reopen placement in `sentinel_personal_development.py`.
+Out of scope: app-wide timer refactoring or packing the hidden compatibility
+Reader frame in `open_study_workspace`.
+
+```text
+ON _build_tab_reader(parent):
+    CANCEL any prior pending sash timer; reset sashes_placed = False
+    BUILD body (horizontal PanedWindow) and right_pane (vertical PanedWindow)
+    CALL _place_reader_sashes()
+
+ON _place_reader_sashes(from_idle=False, from_timer=False, attempt=0):
+    CANCEL any pending sash timer
+    IF body or right_pane is missing or not winfo_exists():
+        RETURN
+    ENSURE lifecycle bindings (<Destroy>, <Map>, <Configure>) on body
+    IF body.winfo_ismapped():
+        body.update_idletasks()   # settle PanedWindow child layout before sash_place
+    READ mapped = body.winfo_ismapped(), w = body.winfo_width(), h = body.winfo_height()
+    IF mapped AND w >= 60 AND h >= 60:
+        body.sash_place(0, int(w * 0.62), 0)
+        right_pane.sash_place(0, 0, max(160, int(h * 0.30)))
+        sashes_placed = True
+        RETURN
+    IF from_idle:
+        RETURN   # wait for next <Map>/<Configure> once mapped and sized
+    sashes_placed = False
+    IF from_timer AND (not mapped OR attempt >= 3):
+        RETURN   # stop polling while hidden; <Map>/<Configure> handles reopen
+    SCHEDULE one 150 ms retry on surviving root (never body) and store timer id
+
+ON body <Destroy> (when event.widget is body):
+    CANCEL pending sash timer on root; clear bound-body, idle, and placed state
+
+ON body <Map> or <Configure>:
+    IF not sashes_placed AND body.winfo_ismapped() AND w >= 60 AND h >= 60 AND not idle_pending:
+        CANCEL any pending timer; schedule one host.after_idle(_place_reader_sashes(from_idle=True))
+```
+
 **Room 4 — the Dashboard (front hall).** MDP marquee, Scoreboard
 (3 lead-measure cards + marks-by-day + streaks), Idea Warehouse,
 Focus Mode, Not-To-Do + hosts-file site blocker, Session Start panel.
