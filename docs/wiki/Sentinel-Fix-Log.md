@@ -9,7 +9,7 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
 ---
 
 ## Clean-IP Static Gate — §2.5 Banned Terms in Shipped Strings (2026-12-24)
-- **Area:** `lyceum/ip_terms.py` (new pure core), `sentinel_personal_development.py` · **Guard:** `tests/test_ip_terms_gate.py` (12 tests) · **Punch:** 30
+- **Area:** `lyceum/ip_terms.py` (new pure core), `sentinel_personal_development.py` · **Commit:** `36e9edd` · **Guard:** `tests/test_ip_terms_gate.py` (12 tests) · **Punch:** 30
 - **Proof:** Batch 16 scrubbed the 4DX *lead/lag measure* wording from `lyceum/first_screen.py`, shipped, and left three of the same strings standing in the main file at `:13285`, `:13431` and `:33134`, because the sweep was hand-applied and ended without the static gate its own red-plum law requires. The gate was deliberately run **red** against those three before they were touched — `Lead Measure: 3 shipped, 0 ticketed` — proving it bites, then they were reworded to Batch 16's own approved plain English (*daily actions*) with the `⚙ Edit leads` button renamed `⚙ Edit actions` so the empty-state text and the button it names cannot disagree. The scan is an **AST walk, not a regex**: a regex cannot distinguish a string from a comment and matched the colour literal `"#0d9488"` as one, and the hand count it produced said 22 when the real number was 31 — the nine it missed were six `PAW`/`UAW` strings, a third 4DX string, and two Dream Bucket lines. The remaining 28 are the `💰 Treasury` surface queued to Batch 17 and are held as a **ratchet** — a per-`(file, term)` count that fails the build if it rises *or* if it falls without being lowered — because a plain allowlist would admit a new `Latte Factor` beside the twenty already pardoned.
 - **Pseudocode:**
   ```text
