@@ -111,6 +111,13 @@ class ReaderSashLifecycleTest(GuiTestCase):
         app._study_notes_widget = None
         app._journal_current_id = None
         app.set_status = lambda _msg: None
+        # Bound in __init__ at :1480 as a closure over the dashboard canvas,
+        # which this shell never builds. It is stubbed HERE, not given a
+        # class-level default, on purpose: a no-op on the class would turn a
+        # loud AttributeError into a silent non-refresh for every future
+        # caller, and silent non-action is the invisible-state red-plum class.
+        # The shell owes every attribute the methods it drives expect.
+        app._refresh_dash_scroll = lambda *_a, **_k: None
         return app
 
     def _make_study_window(self, withdrawn: bool = True, geometry: str = "900x600") -> "tk.Toplevel":

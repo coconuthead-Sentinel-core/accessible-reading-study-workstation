@@ -8,6 +8,26 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
 
 ---
 
+## Hand-Built Test Shell Missing an `__init__` Attribute (2026-12-24)
+- **Area:** `tests/test_reader_sash_lifecycle.py` · **Punch:** 32 · **Guard:** the failing test itself
+- **Proof:** `open_study_workspace()` raised `AttributeError: 'BookReader' object has no attribute '_refresh_dash_scroll'`, which looks like an app crash and is not one — an AST walk of the class shows `self._refresh_dash_scroll = …` is a **top-level statement in `__init__`** at `:1480` with no `try` and no `if`, so a real `BookReader()` always has it, while the test builds its subject with `BookReader.__new__(BookReader)` and hand-sets 22 attributes. The fix is one stub in the shell beside the `set_status` stub already there for the same reason. **The tempting fix — a no-op `_refresh_dash_scroll` on the class — was rejected and must stay rejected: it converts a loud `AttributeError` into a silent non-refresh for every future caller, which trades a crash for the invisible-state defect class this shop has ten marks against.** The lasting lesson is the diagnostic one: two of the four call sites guard with `getattr`, and that dead defensiveness is what made a test-harness gap read as a production bug, because code that defends against a condition asserts the condition is reachable.
+- **Pseudocode:**
+  ```text
+  # Diagnosing "object has no attribute X" before writing any fix:
+  locate the binding of X
+  if binding is a TOP-LEVEL statement of __init__:
+      every real instance has X
+      -> the caller did not run __init__  (a __new__ test shell, a mock)
+      -> FIX THE CALLER. Give the shell the attribute.
+  else if binding is inside a try / if / a builder that may not run:
+      a real instance may genuinely lack X
+      -> FIX THE PRODUCTION PATH: establish the attribute before use,
+         or make the dependency explicit.
+  NEVER give the class a silent no-op default to make the error go away:
+      a crash tells you the order is wrong; a no-op lets the wrong order
+      ship and show nothing.  Loud beats silent, always.
+  ```
+
 ## Clean-IP Static Gate — §2.5 Banned Terms in Shipped Strings (2026-12-24)
 - **Area:** `lyceum/ip_terms.py` (new pure core), `sentinel_personal_development.py` · **Commit:** `36e9edd` · **Guard:** `tests/test_ip_terms_gate.py` (12 tests) · **Punch:** 30
 - **Proof:** Batch 16 scrubbed the 4DX *lead/lag measure* wording from `lyceum/first_screen.py`, shipped, and left three of the same strings standing in the main file at `:13285`, `:13431` and `:33134`, because the sweep was hand-applied and ended without the static gate its own red-plum law requires. The gate was deliberately run **red** against those three before they were touched — `Lead Measure: 3 shipped, 0 ticketed` — proving it bites, then they were reworded to Batch 16's own approved plain English (*daily actions*) with the `⚙ Edit leads` button renamed `⚙ Edit actions` so the empty-state text and the button it names cannot disagree. The scan is an **AST walk, not a regex**: a regex cannot distinguish a string from a comment and matched the colour literal `"#0d9488"` as one, and the hand count it produced said 22 when the real number was 31 — the nine it missed were six `PAW`/`UAW` strings, a third 4DX string, and two Dream Bucket lines. The remaining 28 are the `💰 Treasury` surface queued to Batch 17 and are held as a **ratchet** — a per-`(file, term)` count that fails the build if it rises *or* if it falls without being lowered — because a plain allowlist would admit a new `Latte Factor` beside the twenty already pardoned.
