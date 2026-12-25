@@ -11,6 +11,8 @@ Pseudocode
 """
 from __future__ import annotations
 
+import re
+
 PLANNING_NEXT = "Planning is next. Open Ideas."
 
 #: Canonical left-to-right room bar order (Batch 5, Q40, 2026-12-19):
@@ -172,8 +174,26 @@ def _item_text(line: str) -> str:
     return " ".join(s.lower().split())
 
 
+def _contains_primary(item: str, key: str) -> bool:
+    """True when normalized open-line text equals ``key``, repeats ``key``
+    (even glued without spaces), or contains ``key`` as a whole phrase.
+
+    Word-boundary guards protect unrelated words that merely share letters
+    (e.g. primary 'Read' must never drop '[ ] Bread from the store').
+    """
+    if not key or not item:
+        return False
+    if item == key:
+        return True
+    if item.startswith(key) and key in item[len(key):]:
+        return True
+    prefix_guard = r"(?<!\w)" if (key[0].isalnum() or key[0] == "_") else ""
+    suffix_guard = r"(?!\w)" if (key[-1].isalnum() or key[-1] == "_") else ""
+    return re.search(prefix_guard + re.escape(key) + suffix_guard, item) is not None
+
+
 def front_do_now(body: str, primary: str) -> str:
-    """The Do Now body after Begin Session."""
+    """The Do Now body after Begin Session or Priority Table open/refocus."""
     text = body or ""
     primary = (primary or "").strip()
     if not primary:
@@ -185,7 +205,7 @@ def front_do_now(body: str, primary: str) -> str:
         s = ln.strip()
         if s.startswith("[ ]") or s.startswith("•"):
             item = _item_text(ln)
-            if item == key or item in seen:
+            if _contains_primary(item, key) or item in seen:
                 continue
             seen.add(item)
         kept.append(ln)

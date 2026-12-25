@@ -150,3 +150,61 @@ class SessionFrontTest(unittest.TestCase):
         )
         self.assertEqual(edited["session_start_iso"], "2026-12-18T12:00:00")
         self.assertEqual(edited["session_notes"], "Added note")
+
+    def test_front_do_now_removes_corrupted_repeated_primary_lines(self):
+        primary = "QA test Sentinel one screen at a time"
+        body = (
+            f"[ ] {primary} {primary}\n"
+            f"• {primary} — repeated tail\n"
+            f"[ ] {primary}{primary}\n"
+            "[ ] Pay rent on Friday\n"
+            "  (🎯 💼 Career — 2026-12-22 00:30)\n"
+        )
+        out = front_do_now(body, primary)
+        self.assertEqual(
+            out,
+            f"[ ] {primary}\n"
+            "[ ] Pay rent on Friday\n"
+            "  (🎯 💼 Career — 2026-12-22 00:30)",
+        )
+
+    def test_front_do_now_is_idempotent_across_repeated_opens(self):
+        primary = "Pay rent and verify insurance"
+        body = (
+            f"[ ] {primary} — extra copy\n"
+            "[ ] Call doctor office\n"
+            "[ ] Call doctor office\n"
+        )
+        once = front_do_now(body, primary)
+        twice = front_do_now(once, primary)
+        thrice = front_do_now(twice, primary)
+        self.assertEqual(once, twice)
+        self.assertEqual(twice, thrice)
+        self.assertEqual(once.count(primary), 1)
+        self.assertEqual(once.count("Call doctor office"), 1)
+
+    def test_front_do_now_preserves_shorter_tasks_word_boundaries_and_checked_history(self):
+        # Shorter distinct task whose text is a substring of primary stays untouched.
+        out_short = front_do_now("[ ] march\n[ ] count\n", "Show the march count")
+        self.assertIn("[ ] march", out_short)
+        self.assertIn("[ ] count", out_short)
+
+        # Short primary must never drop unrelated words sharing substring letters.
+        out_boundary = front_do_now(
+            "[ ] Bread from the store\n[ ] Ready my resume\n[ ] Read — Read\n",
+            "Read",
+        )
+        self.assertEqual(
+            out_boundary,
+            "[ ] Read\n[ ] Bread from the store\n[ ] Ready my resume",
+        )
+
+        # Checked-off [x] / [X] history lines stay untouched (archive-never-delete law).
+        out_hist = front_do_now(
+            "[x] Pay rent\n[X] Pay rent Pay rent\n[ ] Pay rent\n",
+            "Pay rent",
+        )
+        self.assertEqual(
+            out_hist,
+            "[ ] Pay rent\n[x] Pay rent\n[X] Pay rent Pay rent",
+        )

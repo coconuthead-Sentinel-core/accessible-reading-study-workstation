@@ -617,3 +617,31 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
   in _ftb_dispatch_registered(verb):
       route to room_actions[active_key][verb] -> Goals hooks on main/goals -> Study only if _study_owns_toolbar()
   ```
+
+---
+
+## Priority Table Do Now — Deduplicate Repeated Primary Task Lines (`front_do_now`) (2026-12-25)
+- **Area:** `lyceum/session_front.py` · **Branch:** `antigravity/fix-front-do-now-dedup-2026-12-25` · **Guard:** `tests/test_session_front.py`
+- **Proof:** Opening or refocusing the Priority Table called `front_do_now(body, primary)` in `lyceum/session_front.py`, which only dropped an existing open Do Now line when its normalized text exactly equaled `primary`, allowing corrupted lines containing the primary task plus extra repeated text to survive beneath the newly fronted copy. Adding `_contains_primary(item, key)` checks exact matches, glued repetitions (`item.startswith(key) and key in item[len(key):]`), and whole-phrase word-boundary matches (`(?<!\w)key(?!\w)` when alphanumeric) so corrupted duplicates are cleanly replaced by one `[ ] <primary>` line while shorter distinct tasks, unrelated words sharing substring letters (e.g., `"Read"` vs `"Bread"`), checked `[x]`/`[X]` history lines, and source/timestamp metadata stay untouched. Co-designed from Mistral's pseudocode contract and hardened with word-boundary guards before coding. Verified by 3 new headless regression tests in `tests/test_session_front.py` (corrupted tails, idempotency, shorter tasks, word boundaries, and `[x]` history) and full `scripts/ci_test_gate.py` (`ran 1490 | failures 0 | errors 0 | skipped 0`).
+- **Pseudocode:**
+  ```text
+  function _contains_primary(item, key):
+      if not key or not item: return False
+      if item == key: return True
+      if item.startswith(key) and key in item[len(key):]: return True
+      prefix_guard = "(?<!\\w)" if key[0] is word char else ""
+      suffix_guard = "(?!\\w)"  if key[-1] is word char else ""
+      return regex_search(prefix_guard + escape(key) + suffix_guard, item) is not None
+
+  function front_do_now(body, primary):
+      if primary is blank: return body.rstrip("\n")
+      key = normalize(primary)
+      for each line in body:
+          if open item (starts with "[ ]" or "•"):
+              item = normalize(line without bullet)
+              if _contains_primary(item, key) or item in seen: skip line
+              else: seen.add(item); keep line
+          else:
+              keep line   # checked [x]/[X] history and metadata lines stay
+      drop leading blank lines; return "[ ] " + primary + ("\n" + kept if kept else "")
+  ```
