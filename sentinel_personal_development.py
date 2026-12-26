@@ -3368,7 +3368,12 @@ class BookReader:
         if self._ftb_invoke_context_button(("add", "new", "create", "upload")):
             return
         _qlog("ftb-add: fell through — no panel claimed the click")
-        self.set_status("Click into an add field or list, then use Add.")
+        if (self._study_workspace_visible()
+                and getattr(self, "_study_active_tab", None) == "journal"):
+            self.set_status("⚠ Add: click into the Journal entry first, "
+                            "or dock the toolbar to Study.")
+        else:
+            self.set_status("Click into an add field or list, then use Add.")
 
     def _study_add_from_toolbar(self) -> bool:
         """Green ➕ on the study sections opens that section's entry
@@ -26769,7 +26774,7 @@ class BookReader:
                 self._save_current_journal_entry()
             except Exception:
                 pass
-        self._new_today_journal_entry()
+        self._new_today_journal_entry(always_new=True)
         if draft and self._journal_current_id is not None:
             try:
                 self._journal_body.delete("1.0", tk.END)
@@ -26778,7 +26783,7 @@ class BookReader:
                 self._save_current_journal_entry()
             except tk.TclError:
                 pass
-        self.set_status("📅 Journal ready for today's entry.")
+        self.set_status("📅 New journal entry created.")
         return True
 
     def _journal_remove_entry_from_toolbar(self) -> bool:
@@ -26841,7 +26846,7 @@ class BookReader:
         self._journal_body.insert("1.0", body)
         self._journal_body.edit_modified(False)
 
-    def _new_today_journal_entry(self) -> None:
+    def _new_today_journal_entry(self, always_new: bool = False) -> None:
         if self._journal_current_id is not None and hasattr(self, "_journal_body"):
             if self._journal_save_after_id is not None:
                 try:
@@ -26855,19 +26860,22 @@ class BookReader:
                 pass
         today = datetime.now().strftime("%Y-%m-%d")
         # If today already has an entry, load and focus it.
-        rows = self._db_query(
-            "SELECT id, entry_date, body FROM journal "
-            "WHERE entry_date=? ORDER BY id DESC LIMIT 1",
-            (today,))
-        if rows:
-            jid, dstr, body = rows[0]
-            self._journal_current_id = jid
-            self._journal_date_var.set(dstr)
-            self._journal_body.delete("1.0", tk.END)
-            self._journal_body.insert("1.0", body)
-            self._journal_body.edit_modified(False)
-            self._journal_body.focus_set()
-            return
+        # The toolbar Add path passes always_new=True so repeated Add
+        # presses create multiple entries for the same day.
+        if not always_new:
+            rows = self._db_query(
+                "SELECT id, entry_date, body FROM journal "
+                "WHERE entry_date=? ORDER BY id DESC LIMIT 1",
+                (today,))
+            if rows:
+                jid, dstr, body = rows[0]
+                self._journal_current_id = jid
+                self._journal_date_var.set(dstr)
+                self._journal_body.delete("1.0", tk.END)
+                self._journal_body.insert("1.0", body)
+                self._journal_body.edit_modified(False)
+                self._journal_body.focus_set()
+                return
         now = datetime.now().isoformat()
         jid = self._db_exec(
             "INSERT INTO journal (entry_date, body, created_at, updated_at) "
