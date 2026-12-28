@@ -32735,7 +32735,8 @@ class BookReader:
             body = tk.Frame(d, bg=BG_DARK)
             body.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
 
-            bvar = tk.StringVar(value=starting_what(_primary))
+            _handoff = self._load_handoff_state() or {}
+            bvar = tk.StringVar(value=starting_what(loaded_primary_task(_handoff)))
             date_var = tk.StringVar(value=(day_var.get().strip()
                                            or date.today().strftime("%Y-%m-%d")))
             time_var = tk.StringVar(value=DEFAULT_TIME)
