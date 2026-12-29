@@ -12,8 +12,9 @@ Pseudocode
 from __future__ import annotations
 
 GOALS_INSTRUCTION = (
-    "The lines saved here stay. Add a line or edit one. "
-    "A blank line can stay blank."
+    "These are your goals for today. They carry over from yesterday "
+    "so you can edit them. Pick up to 10 small steps that move your "
+    "goal forward. A blank line can stay blank."
 )
 
 

@@ -12238,7 +12238,7 @@ class BookReader:
 
         win = tk.Toplevel(self.root)
         self._ten_goals_win = win
-        win.title("✍ Daily 10 Goals")
+        win.title("✍ Today's Goals")
         w, h = self._docked_room_geometry(win, pref_w=1040, pref_h=660, min_w=640, min_h=480)
         win.configure(bg=BG_DARK)
         # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
@@ -12252,7 +12252,7 @@ class BookReader:
         win.protocol("WM_DELETE_WINDOW", _close)
 
         head = tk.Frame(win, bg=BG_PANEL, padx=14, pady=10); head.pack(fill=tk.X)
-        tk.Label(head, text="✍ Daily 10 Goals", bg=BG_PANEL, fg=FG_TEXT,
+        tk.Label(head, text="✍ Today's Goals", bg=BG_PANEL, fg=FG_TEXT,
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         heading_var = tk.StringVar()
         tk.Label(head, textvariable=heading_var, bg=BG_PANEL, fg=FG_TEXT,
@@ -12434,7 +12434,7 @@ class BookReader:
                 "add": _focus_next_blank,
                 "save": _save,
                 "delete": _clear_focused_line,
-                "label": "Daily 10 Goals",
+                "label": "Today's Goals",
             },
         )
 
@@ -16838,7 +16838,7 @@ class BookReader:
             ("🎯 Focus Block", self.open_focus_mode, ACCENT_PURPLE,
              "Single-task timed sprint"),
             ("🧭 Your Compass", self.open_v2mom, ACCENT_SKY, WHY_CAPTION),
-            ("✍ Daily 10 Goals", self.open_ten_goals, ACCENT_PINK,
+            ("✍ Today's Goals", self.open_ten_goals, ACCENT_PINK,
              "Daily 10-goal writing"),
             ("🪜 Step Checklists", self.open_systems, ACCENT_EMERALD,
              "Step-by-step checklists"),
