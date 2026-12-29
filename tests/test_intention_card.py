@@ -9,6 +9,7 @@ from lyceum.intention_card import (
     card_sentence, planner_day, reminder_notice, starting_what,
     warehouse_fields, week_start,
 )
+from lyceum.session_front import loaded_primary_task
 
 
 class IntentionCardTest(unittest.TestCase):
@@ -65,3 +66,22 @@ class IntentionCardTest(unittest.TestCase):
         self.assertEqual(week_start("2026-12-16"), "2026-12-14")
         self.assertEqual(week_start("2026-12-21"), "2026-12-21")
         self.assertNotEqual(week_start("2026-12-16"), week_start("2026-12-21"))
+
+
+class IntentionPrimaryTest(unittest.TestCase):
+    """The What box starts as this sitting's saved primary task (#4)."""
+
+    def test_what_box_starts_as_saved_primary_task(self):
+        state = {"session_primary_task": "  QA test one screen at a time  "}
+        self.assertEqual(
+            starting_what(loaded_primary_task(state)),
+            "QA test one screen at a time")
+
+    def test_what_box_falls_back_to_next_session_task(self):
+        state = {"next_session_primary_task": "Plan tomorrow"}
+        self.assertEqual(
+            starting_what(loaded_primary_task(state)), "Plan tomorrow")
+
+    def test_what_box_is_empty_when_no_task_is_saved(self):
+        self.assertEqual(starting_what(loaded_primary_task({})), "")
+        self.assertEqual(starting_what(loaded_primary_task(None)), "")

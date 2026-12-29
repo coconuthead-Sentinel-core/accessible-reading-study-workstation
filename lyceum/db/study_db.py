@@ -327,6 +327,8 @@ CREATE TABLE IF NOT EXISTS goals (
     skills_needed TEXT NOT NULL DEFAULT '',
     people_needed TEXT NOT NULL DEFAULT '',
     action_plan TEXT NOT NULL DEFAULT '',
+    if_then TEXT NOT NULL DEFAULT '',      -- Batch 17 (#6): implementation intention
+    measurement TEXT NOT NULL DEFAULT '',  -- Batch 17 (#6): how you'll know you arrived
     target_date TEXT NOT NULL DEFAULT '',  -- YYYY-MM-DD or ''
     progress INTEGER NOT NULL DEFAULT 0,   -- 0-100
     status TEXT NOT NULL DEFAULT 'active', -- active | done | parked
@@ -566,6 +568,20 @@ CREATE TABLE IF NOT EXISTS goal_journal (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+-- Batch 17 (#8 Phase 1): Per-goal daily 10-step lists with carry-over.
+-- Additive table keeping legacy `goal_journal` (goal_id = 0 / General) intact.
+CREATE TABLE IF NOT EXISTS goal_daily_steps (
+    id INTEGER PRIMARY KEY,
+    goal_id INTEGER NOT NULL DEFAULT 0,
+    entry_date TEXT NOT NULL,           -- YYYY-MM-DD
+    goals TEXT NOT NULL DEFAULT '',     -- newline-separated daily steps
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(goal_id, entry_date)
+);
+CREATE INDEX IF NOT EXISTS idx_goal_daily_steps_goal_date
+    ON goal_daily_steps(goal_id, entry_date DESC);
 
 -- A→B→Z systems / checklists (James Clear: systems beat goals; Brian Tracy:
 -- a checklist makes success 10x likelier). A 'system' is the big goal (Z); its
@@ -1205,6 +1221,20 @@ def init_study_db() -> None:
                 "PRAGMA table_info(v2mom_goals)").fetchall()}
             if "if_then" not in have:
                 con.execute("ALTER TABLE v2mom_goals ADD COLUMN if_then "
+                            "TEXT NOT NULL DEFAULT ''")
+        except sqlite3.Error:
+            pass
+        # Additive migration: Batch 17 (#6) consolidate Compass's two unique
+        # fields (if_then, measurement) directly onto `goals` so Vision/Why/
+        # Methods/Obstacles are never asked twice.
+        try:
+            have = {r[1] for r in con.execute(
+                "PRAGMA table_info(goals)").fetchall()}
+            if "if_then" not in have:
+                con.execute("ALTER TABLE goals ADD COLUMN if_then "
+                            "TEXT NOT NULL DEFAULT ''")
+            if "measurement" not in have:
+                con.execute("ALTER TABLE goals ADD COLUMN measurement "
                             "TEXT NOT NULL DEFAULT ''")
         except sqlite3.Error:
             pass

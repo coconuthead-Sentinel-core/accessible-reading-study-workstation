@@ -143,6 +143,30 @@ def fit_focus_lines(
     return "\n".join(lines)
 
 
+def wrap_focus_full(
+    text: str,
+    max_width: int,
+    measure_fn: Callable[[str], int],
+    min_lines: int = 2,
+    max_lines: int = 6,
+) -> tuple[str, int]:
+    """Wrap ``text`` cleanly across up to ``max_lines`` without early truncation.
+
+    Batch 17 (#1): keeps the Focus card at its standard 2-line height for short
+    tasks, and grows cleanly up to ``max_lines`` when the primary task is longer
+    so the full sentence remains readable instead of cutting off with ``…``.
+    Returns ``(wrapped_text, visible_line_count)``.
+    """
+    lo = max(1, int(min_lines))
+    hi = max(lo, int(max_lines))
+    clean = " ".join((text or "").split())
+    if not clean:
+        return "", lo
+    wrapped = fit_focus_lines(clean, max_width, measure_fn, max_lines=hi)
+    used = max(lo, min(hi, len(wrapped.splitlines())))
+    return wrapped, used
+
+
 def items_signature(
     strip_width: int,
     items: Sequence[FlowItem],

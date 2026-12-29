@@ -645,3 +645,42 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
               keep line   # checked [x]/[X] history and metadata lines stay
       drop leading blank lines; return "[ ] " + primary + ("\n" + kept if kept else "")
   ```
+
+---
+
+## QA Batch 17 (`#1`, `#3` Journal + Study Notes, `#4`, `#5`, `#6`, `#7`, `#8` Phase 1) — Draft-Until-Save Parity, Wrapping Primary Task, Intention Fix, Plan Order, Compass Consolidation & Per-Goal Today's Goals (2026-12-29)
+- **Area:** `lyceum/paste_norm.py`, `lyceum/draft_state.py`, `lyceum/focus_arrival.py`, `lyceum/ten_goals_view.py`, `lyceum/toolbar_layout.py`, `lyceum/db/study_db.py`, `sentinel_personal_development.py` · **Branch:** `antigravity/qa-batch17-journal-notes-plan-goals-2026-12-29` · **Guard:** `tests/test_qa_batch17_2026_12_29.py`, `tests/test_intention_card.py`, `tests/test_focus_arrival.py`, `tests/test_qa_batch7_2026_12_19.py`
+- **Proof:** Multi-line paste into Check-In's single-line Entry dropped newlines without spaces and clipped long tasks on both the field and the Row-2 Focus card, while Journal and Study Notes wrote behind the user's back on Green Add / autosave timers (and Study Notes Yellow Save mistakenly called `_save_notes()` for `NOTES_FILE` instead of `_save_study_notes()` for SQLite), Intention aborted on an undefined `_primary`, Quick Start / Focus Block sat mid-Plan with `"Do it now!"`, Your Compass duplicated Goals' Vision/Why/Methods/Obstacles fields, and Daily 10 Goals lacked a per-goal context bar. Replacing `task_entry` with `_WrappingSingleLineField` + `lyceum/paste_norm.py` + `wrap_focus_full` + `_FlowFrame.finalize()` height-reset fixed `#1` and narrow-bar clipping; extracting `lyceum/draft_state.py` gave both Journal and Study Notes identical draft-until-Save, multiple-entries-per-day SQLite behavior (`#3`); porting `loaded_primary_task` fixed `#4`; moving Quick Start / Focus Block to the end of Plan with `"Ready when you are"` fixed `#5`; adding additive `if_then`/`measurement` columns on `goals` consolidated `#6`; and retitling `Today's Goals` with an additive `goal_daily_steps` table and persistent `active_goal_id` banner delivered `#7` + `#8` Phase 1. Verified via 13 new pure-core + real-Tk tests, 5 live 175% High-DPI `PrintWindow` captures, and full zero-skip `scripts/ci_test_gate.py` (`ran 1506 | failures 0 | errors 0 | skipped 0`).
+- **Pseudocode:**
+  ```text
+  #1 Paste & Focus Wrap:
+      normalize_single_line_paste(raw) -> replace CR/LF/TAB/U+2028/U+2029 with " ", collapse spaces, strip
+      _WrappingSingleLineField(tk.Text): wrap=WORD, height 2..4, intercept <<Paste>> -> normalize_single_line_paste
+      wrap_focus_full(text, max_width, measure_fn, min_lines=2, max_lines=6) -> wrap full text, grow Focus box height
+      _FlowFrame.finalize(): reset _last_h = 0 before _reflow() so wrapped height is never stuck at 2-row natural_h
+
+  #3 Journal + Study Notes Draft-Until-Save Parity:
+      is_study_note_blank(title, body, auto_stamp) -> True when body empty and title empty or equals untouched auto_stamp
+      plan_add_action(current_id, is_dirty, is_blank):
+          if is_dirty and not is_blank: return "warn_unsaved"    # protect text; 0 DB writes
+          return "open_blank_draft"                               # id=None, clear box, 0 DB writes
+      plan_save_action(current_id, is_blank):
+          if current_id is None and is_blank: return "refuse_empty"
+          return "insert" if current_id is None else "update"
+      disable timed autosave on Journal & Study Notes; wire _study_notes_save_from_toolbar -> _save_study_notes()
+
+  #4 Intention Dialog:
+      bvar = StringVar(value=starting_what(loaded_primary_task(load_handoff_state() or {})))
+
+  #5 Plan Order & Greeting:
+      place Quick Start and Focus Block at END of open_planning_hub() tools; focus_greeting(True) -> "Ready when you are"
+
+  #6 Goals + Compass Consolidation:
+      ALTER TABLE goals ADD if_then, measurement; show read-only Goal summary + ONLY If-Then & Measurement in Your Compass
+
+  #7 + #8 Phase 1 Today's Goals:
+      CREATE TABLE IF NOT EXISTS goal_daily_steps (goal_id, entry_date, goals, UNIQUE(goal_id, entry_date))
+      goal_id == 0 -> goal_journal (General); goal_id > 0 -> goal_daily_steps (per-goal carry-over)
+      persist active_goal_id in HANDOFF_STATE.json and render "🎯 Working on: <goal>" + Goal picker above the 10 steps
+  ```
+
