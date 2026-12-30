@@ -443,33 +443,61 @@ class Batch17RealTkIntegrationTest(unittest.TestCase):
         self.assertNotIn("Do it now!", lbl_texts)
         self.app._focus_win.destroy()
 
-    def test_06_your_compass_shows_summary_and_only_two_unique_fields(self):
+    def test_06_compass_removed_and_goals_keep_if_then_measurement(self):
         tk = self.tk
+        self.app.open_planning_hub()
+        self.root.update_idletasks()
+        planning_win = self.app._planning_win
+        self.assertIsNotNone(planning_win)
+        try:
+            button_labels = [
+                str(w.cget("text")) for w in self._walk(planning_win)
+                if isinstance(w, tk.Button)
+            ]
+            self.assertNotIn("🧭 Your Compass", button_labels)
+            self.assertFalse(
+                any("Your Compass" in label for label in button_labels))
+        finally:
+            planning_win.destroy()
+            self.app._planning_win = None
+
         self.app._db_exec("DELETE FROM goals")
         gid = self.app._db_exec(
             "INSERT INTO goals (title, life_area, why, obstacles, if_then, "
             "measurement, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
             ("Pass CNA exam", "career", "Better pay and stability",
-             "Tired after night shifts", "", "", "2026-12-29", "2026-12-29"),
+             "Tired after night shifts", "old if-then", "old measurement",
+             "2026-12-29", "2026-12-29"),
         )
-        self.app.open_v2mom()
-        self.app._v2mom_win.update_idletasks()
-        # Only 2 editable Text widgets (If-Then plan + Measurement) — never re-asking Vision/Why/Methods/Obstacles
-        text_boxes = [
-            w for w in self._walk(self.app._v2mom_win)
-            if isinstance(w, tk.Text) and not self.app._ftb_is_toolbar_widget(w)
-        ]
-        self.assertEqual(len(text_boxes), 2)
-        text_boxes[0].insert("1.0", "If I feel tired, then I review 5 flashcards.")
-        text_boxes[1].insert("1.0", "Pass state CNA written + skills test.")
-        self.app._ftb_action_save()
-        self.app._v2mom_win.update_idletasks()
+        self.app._show_ss("goals")
+        self.app._open_goals_on_id(gid)
+        self.root.update_idletasks()
+        widgets = self._walk(self.app._ss_frames["goals"])
 
+        def field_after(label_prefix):
+            for index, widget in enumerate(widgets):
+                if (isinstance(widget, tk.Label)
+                        and str(widget.cget("text")).startswith(label_prefix)):
+                    for candidate in widgets[index + 1:]:
+                        if isinstance(candidate, tk.Text):
+                            return candidate
+            self.fail("Goals field not found: " + label_prefix)
+
+        if_then = field_after("If-Then plan")
+        measurement = field_after("Measurement")
+        if_then.delete("1.0", tk.END)
+        if_then.insert("1.0", "If I feel tired, then I review 5 flashcards.")
+        measurement.delete("1.0", tk.END)
+        measurement.insert("1.0", "Pass state CNA written + skills test.")
+        self.app._goals_hooks["save"]()
+        self.root.update_idletasks()
         saved = self.app._db_query(
             "SELECT if_then, measurement FROM goals WHERE id=?", (gid,))[0]
-        self.assertEqual(saved[0], "If I feel tired, then I review 5 flashcards.")
-        self.assertEqual(saved[1], "Pass state CNA written + skills test.")
-        self.app._v2mom_win.destroy()
+        self.assertEqual(
+            saved,
+            ("If I feel tired, then I review 5 flashcards.",
+             "Pass state CNA written + skills test."),
+        )
 
     def test_07_and_08_todays_goals_context_bar_and_per_goal_carry_over(self):
         self.app._db_exec("DELETE FROM goals")
