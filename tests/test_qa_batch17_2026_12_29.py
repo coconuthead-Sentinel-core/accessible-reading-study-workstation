@@ -443,33 +443,33 @@ class Batch17RealTkIntegrationTest(unittest.TestCase):
         self.assertNotIn("Do it now!", lbl_texts)
         self.app._focus_win.destroy()
 
-    def test_06_your_compass_shows_summary_and_only_two_unique_fields(self):
-        tk = self.tk
+    def test_06_compass_removed_and_goals_keep_if_then_measurement(self):
+        import inspect
+        import sentinel_personal_development as spd
+        # (a) Your Compass door and popup are removed.
+        hub_src = inspect.getsource(spd.BookReader.open_planning_hub)
+        self.assertNotIn("Your Compass", hub_src)
+        self.assertNotIn("open_v2mom", hub_src)
+        self.assertFalse(hasattr(spd.BookReader, "open_v2mom"))
+        # (b) if_then and measurement still save/reload in the goals table,
+        # and the Goals panel still wires both fields.
         self.app._db_exec("DELETE FROM goals")
         gid = self.app._db_exec(
             "INSERT INTO goals (title, life_area, why, obstacles, if_then, "
             "measurement, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
             ("Pass CNA exam", "career", "Better pay and stability",
-             "Tired after night shifts", "", "", "2026-12-29", "2026-12-29"),
+             "Tired after night shifts",
+             "If I feel tired, then I review 5 flashcards.",
+             "Pass state CNA written + skills test.",
+             "2026-12-29", "2026-12-29"),
         )
-        self.app.open_v2mom()
-        self.app._v2mom_win.update_idletasks()
-        # Only 2 editable Text widgets (If-Then plan + Measurement) — never re-asking Vision/Why/Methods/Obstacles
-        text_boxes = [
-            w for w in self._walk(self.app._v2mom_win)
-            if isinstance(w, tk.Text) and not self.app._ftb_is_toolbar_widget(w)
-        ]
-        self.assertEqual(len(text_boxes), 2)
-        text_boxes[0].insert("1.0", "If I feel tired, then I review 5 flashcards.")
-        text_boxes[1].insert("1.0", "Pass state CNA written + skills test.")
-        self.app._ftb_action_save()
-        self.app._v2mom_win.update_idletasks()
-
         saved = self.app._db_query(
             "SELECT if_then, measurement FROM goals WHERE id=?", (gid,))[0]
         self.assertEqual(saved[0], "If I feel tired, then I review 5 flashcards.")
         self.assertEqual(saved[1], "Pass state CNA written + skills test.")
-        self.app._v2mom_win.destroy()
+        goals_src = inspect.getsource(spd.BookReader._build_goals_panel)
+        self.assertIn("if_then_t", goals_src)
+        self.assertIn("measurement_t", goals_src)
 
     def test_07_and_08_todays_goals_context_bar_and_per_goal_carry_over(self):
         self.app._db_exec("DELETE FROM goals")

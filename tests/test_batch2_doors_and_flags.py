@@ -294,15 +294,6 @@ class V2momDeleteTest(unittest.TestCase):
         self.assertTrue(any("FAILED" in s for s in _qlog_text(fn)))
         self.assertTrue(any("committed" in s for s in _qlog_text(fn)))
 
-    def test_the_caller_reports_a_failed_delete(self):
-        fn = _nested("open_v2mom", "_delete")
-        text = " ".join(_qlog_text(fn))
-        self.assertIn("refused, nothing selected", text,
-                      "a bare silent return on a destructive button -- the "
-                      "pattern GATE-32 P2 fixed on the OTHER delete door")
-        self.assertIn("declined by owner", text)
-        self.assertNotIn("Delete this goal?", _sql(fn),
-                         "the confirm still names nothing it will destroy")
 
 
 class FreshSchemaVocabularyTest(unittest.TestCase):
@@ -337,3 +328,28 @@ class FreshSchemaVocabularyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CompassRemovalStaticTest(unittest.TestCase):
+    """WO-MISTRAL-002 — Your Compass door and popup are removed (zero Tk)."""
+
+    @classmethod
+    def setUpClass(cls):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        cls.src = open(os.path.join(root, "sentinel_personal_development.py"),
+                       encoding="utf-8").read()
+        cls.tree = ast.parse(cls.src)
+
+    def test_open_v2mom_function_is_gone(self):
+        names = [n.name for n in ast.walk(self.tree)
+                 if isinstance(n, ast.FunctionDef)]
+        self.assertNotIn("open_v2mom", names)
+
+    def test_planning_hub_has_no_compass_card(self):
+        for node in ast.walk(self.tree):
+            if isinstance(node, ast.FunctionDef) and node.name == "open_planning_hub":
+                seg = ast.get_source_segment(self.src, node) or ""
+                self.assertNotIn("Your Compass", seg)
+                self.assertNotIn("open_v2mom", seg)
+                return
+        self.fail("open_planning_hub() not found")
