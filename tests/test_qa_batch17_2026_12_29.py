@@ -444,32 +444,60 @@ class Batch17RealTkIntegrationTest(unittest.TestCase):
         self.app._focus_win.destroy()
 
     def test_06_compass_removed_and_goals_keep_if_then_measurement(self):
-        import inspect
-        import sentinel_personal_development as spd
-        # (a) Your Compass door and popup are removed.
-        hub_src = inspect.getsource(spd.BookReader.open_planning_hub)
-        self.assertNotIn("Your Compass", hub_src)
-        self.assertNotIn("open_v2mom", hub_src)
-        self.assertFalse(hasattr(spd.BookReader, "open_v2mom"))
-        # (b) if_then and measurement still save/reload in the goals table,
-        # and the Goals panel still wires both fields.
+        tk = self.tk
+        self.app.open_planning_hub()
+        self.root.update_idletasks()
+        planning_win = self.app._planning_win
+        self.assertIsNotNone(planning_win)
+        try:
+            button_labels = [
+                str(w.cget("text")) for w in self._walk(planning_win)
+                if isinstance(w, tk.Button)
+            ]
+            self.assertNotIn("🧭 Your Compass", button_labels)
+            self.assertFalse(
+                any("Your Compass" in label for label in button_labels))
+        finally:
+            planning_win.destroy()
+            self.app._planning_win = None
+
         self.app._db_exec("DELETE FROM goals")
         gid = self.app._db_exec(
             "INSERT INTO goals (title, life_area, why, obstacles, if_then, "
             "measurement, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
             ("Pass CNA exam", "career", "Better pay and stability",
-             "Tired after night shifts",
-             "If I feel tired, then I review 5 flashcards.",
-             "Pass state CNA written + skills test.",
+             "Tired after night shifts", "old if-then", "old measurement",
              "2026-12-29", "2026-12-29"),
         )
+        self.app._show_ss("goals")
+        self.app._open_goals_on_id(gid)
+        self.root.update_idletasks()
+        widgets = self._walk(self.app._ss_frames["goals"])
+
+        def field_after(label_prefix):
+            for index, widget in enumerate(widgets):
+                if (isinstance(widget, tk.Label)
+                        and str(widget.cget("text")).startswith(label_prefix)):
+                    for candidate in widgets[index + 1:]:
+                        if isinstance(candidate, tk.Text):
+                            return candidate
+            self.fail("Goals field not found: " + label_prefix)
+
+        if_then = field_after("If-Then plan")
+        measurement = field_after("Measurement")
+        if_then.delete("1.0", tk.END)
+        if_then.insert("1.0", "If I feel tired, then I review 5 flashcards.")
+        measurement.delete("1.0", tk.END)
+        measurement.insert("1.0", "Pass state CNA written + skills test.")
+        self.app._goals_hooks["save"]()
+        self.root.update_idletasks()
         saved = self.app._db_query(
             "SELECT if_then, measurement FROM goals WHERE id=?", (gid,))[0]
-        self.assertEqual(saved[0], "If I feel tired, then I review 5 flashcards.")
-        self.assertEqual(saved[1], "Pass state CNA written + skills test.")
-        goals_src = inspect.getsource(spd.BookReader._build_goals_panel)
-        self.assertIn("if_then_t", goals_src)
-        self.assertIn("measurement_t", goals_src)
+        self.assertEqual(
+            saved,
+            ("If I feel tired, then I review 5 flashcards.",
+             "Pass state CNA written + skills test."),
+        )
 
     def test_07_and_08_todays_goals_context_bar_and_per_goal_carry_over(self):
         self.app._db_exec("DELETE FROM goals")

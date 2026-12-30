@@ -12035,52 +12035,6 @@ class BookReader:
         if val.strip():
             self.set_status(purpose_saved_status())
 
-    # ---- V2MOM "Why" engine (Sinek / Robbins goal intake) -------------
-    @staticmethod
-    def _v2mom_valid(why, obstacles):
-        """A major goal needs a WHY and named obstacles before it can be saved."""
-        return bool((why or "").strip()) and bool((obstacles or "").strip())
-
-    def _v2mom_all(self):
-        try:
-            return self._db_query(
-                "SELECT id,vision,values_why,methods,obstacles,measurement,status "
-                "FROM v2mom_goals ORDER BY (status='done'), id DESC")
-        except Exception:
-            return []
-
-    def _v2mom_load(self, gid):
-        try:
-            r = self._db_query(
-                "SELECT vision,values_why,methods,obstacles,measurement,status,"
-                "if_then FROM v2mom_goals WHERE id=?", (gid,))
-        except Exception:
-            r = []
-        return r[0] if r else None
-
-    def _v2mom_save(self, gid, vision, why, methods, obstacles, measurement,
-                    if_then=""):
-        now = datetime.now().isoformat()
-        if gid:
-            try:
-                self._db_exec(
-                    "UPDATE v2mom_goals SET vision=?,values_why=?,methods=?,"
-                    "obstacles=?,measurement=?,if_then=?,updated_at=? WHERE id=?",
-                    (vision, why, methods, obstacles, measurement, if_then,
-                     now, gid))
-            except Exception:
-                pass
-            return gid
-        try:
-            return self._db_exec(
-                "INSERT INTO v2mom_goals (vision,values_why,methods,obstacles,"
-                "measurement,if_then,created_at,updated_at) "
-                "VALUES (?,?,?,?,?,?,?,?)",
-                (vision, why, methods, obstacles, measurement, if_then,
-                 now, now))
-        except Exception:
-            return 0
-
     def _v2mom_delete(self, gid):
         """Delete a V2MOM goal, and SAY whether it worked.
 

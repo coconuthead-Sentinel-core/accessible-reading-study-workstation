@@ -326,18 +326,15 @@ class FreshSchemaVocabularyTest(unittest.TestCase):
                     pass
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CompassRemovalStaticTest(unittest.TestCase):
     """WO-MISTRAL-002 — Your Compass door and popup are removed (zero Tk)."""
 
     @classmethod
     def setUpClass(cls):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        cls.src = open(os.path.join(root, "sentinel_personal_development.py"),
-                       encoding="utf-8").read()
+        with open(os.path.join(root, "sentinel_personal_development.py"),
+                  encoding="utf-8") as fh:
+            cls.src = fh.read()
         cls.tree = ast.parse(cls.src)
 
     def test_open_v2mom_function_is_gone(self):
@@ -353,3 +350,7 @@ class CompassRemovalStaticTest(unittest.TestCase):
                 self.assertNotIn("open_v2mom", seg)
                 return
         self.fail("open_planning_hub() not found")
+
+
+if __name__ == "__main__":
+    unittest.main()
