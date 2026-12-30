@@ -136,20 +136,41 @@ class RealTkBatch7Test(unittest.TestCase):
         self.assertNotIn("＋ New", btn_texts)
         self.assertNotIn("+ New", btn_texts)
 
-        # Type a draft Study Note, then click Green Add via _ftb_action_add():
-        # draft must be auto-saved to SQLite AND editor cleared with fresh stamp.
+        # Batch 17 (#3, owner decision 2026-12-29): Green Add opens a fresh
+        # blank draft WITHOUT writing to SQLite; Yellow Save commits it.
+        # Bumping Green Add while holding unsaved typed text protects the draft
+        # instead of silently saving or wiping it.
         self.app._new_study_note()
-        self.app._study_notes_title_var.set("Batch 7 Auto-Save Check")
-        self.app._study_notes_widget.insert("1.0", "Important note saved before new.")
+        self.app._study_notes_title_var.set("Batch 7 Save-Explicit Check")
+        self.app._study_notes_widget.insert("1.0", "Important note saved on Yellow Save.")
+        self.app._study_notes_dirty = True
+
+        # Green Add while dirty must NOT write to SQLite and must keep the draft.
         self.app._ftb_action_add()
         self.app._study_win.update_idletasks()
+        pre_save_rows = self.app._db_query(
+            "SELECT title, body FROM study_note_entries WHERE title = ?",
+            ("Batch 7 Save-Explicit Check",),
+        )
+        self.assertEqual(len(pre_save_rows), 0)
+        self.assertIn(
+            "Important note saved on Yellow Save.",
+            self.app._study_notes_widget.get("1.0", tk.END),
+        )
 
+        # Yellow Save commits to SQLite study_note_entries, then Green Add
+        # opens a fresh blank date-stamped draft cleanly.
+        self.app._ftb_action_save()
+        self.app._study_win.update_idletasks()
         saved_rows = self.app._db_query(
             "SELECT title, body FROM study_note_entries WHERE title = ?",
-            ("Batch 7 Auto-Save Check",),
+            ("Batch 7 Save-Explicit Check",),
         )
         self.assertEqual(len(saved_rows), 1)
-        self.assertIn("Important note saved before new.", saved_rows[0][1])
+        self.assertIn("Important note saved on Yellow Save.", saved_rows[0][1])
+
+        self.app._ftb_action_add()
+        self.app._study_win.update_idletasks()
         self.assertEqual(self.app._study_notes_widget.get("1.0", tk.END).strip(), "")
         self.assertIn("—", self.app._study_notes_title_var.get())
 

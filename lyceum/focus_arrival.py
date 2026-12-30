@@ -1,15 +1,15 @@
-"""Focus arrival — B26.
+"""Focus arrival — B26 / Batch 17 (#5).
 
 The room opens to name one carried task. The person is not yet
 running the block.
 
 Pseudocode
     if a block has been started
-        offer minutes, Start, End block, Done, Exit
+        offer minutes, Start, End block, Done
         Done is listed after Start
-        while the clock is running, the line is "Do it now!"
+        while the clock is running, the line is "Ready when you are"
     else
-        offer minutes, Start, Exit
+        offer minutes, Start
         the greeting line is empty
     the minute choices say "min" or "hr", and the default is "30 min"
 """
@@ -54,7 +54,7 @@ def focus_controls(started: bool) -> tuple[str, ...]:
 
 
 def focus_greeting(block_running: bool) -> str:
-    """The urging line. It is empty while the task is only being named."""
+    """The steady encouragement line. It is empty while the task is only being named."""
     if block_running:
-        return "Do it now!"
+        return "Ready when you are"
     return ""

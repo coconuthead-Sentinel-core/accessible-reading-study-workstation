@@ -323,6 +323,19 @@ review is the proprietor's call, not the foreman's.
 
 ---
 
+## December 29, 2026 — QA Batch 17 (Mistral QA Batch Report `#1`–`#8` Phase 1 + Study Notes Parity)
+
+| # | Item | Origin | State |
+|---|---|---|---|
+| 34 | **`#1` Primary task text clipping & glued multi-line paste (`"fieldand"`, `"usingpseudocode"`) + Focus card early ellipsis + `_FlowFrame.finalize()` narrow wrap clip** | Mistral QA Batch Report `#1` + 175% DPI capture | **FIXED (Batch 17) — awaiting owner UAT** (`_WrappingSingleLineField`, `lyceum/paste_norm.py`, `wrap_focus_full`, `tests/test_qa_batch17_2026_12_29.py`) |
+| 35 | **`#3` Journal & Study Notes `🟢 Add` / `🟡 Save` parity:** Journal could not add multiple entries per day and inserted blank rows before Save; Study Notes `🟡 Save` called `_save_notes()` (`NOTES_FILE`) instead of `_save_study_notes()` (SQLite) and `🟢 Add` inserted ghost stamp-only notes | Owner QA + Mistral QA Batch Report `#3` | **FIXED (Batch 17) — awaiting owner UAT** (`lyceum/draft_state.py`, `tests/test_qa_batch17_2026_12_29.py`, `tests/test_qa_batch7_2026_12_19.py`) |
+| 36 | **`#4` Intention dialog empty (`NameError: _primary`)** | Mistral QA Batch Report `#4` (`3811173`) | **FIXED (Batch 17) — awaiting owner UAT** (`tests/test_intention_card.py`, `tests/test_qa_batch17_2026_12_29.py`) |
+| 37 | **`#5` Quick Start & Focus Block fired mid-Plan with `"Do it now!"`** | Mistral QA Batch Report `#5` | **FIXED (Batch 17) — awaiting owner UAT** (moved to end of Plan Hub; `"Ready when you are"`, `tests/test_focus_arrival.py`) |
+| 38 | **`#6` Your Compass duplicated Vision/Why/Methods/Obstacles from Goals** | Mistral QA Batch Report `#6` | **FIXED (Batch 17) — awaiting owner UAT** (additive `goals.if_then`/`goals.measurement`; Compass shows read-only Goal summary + only those two fields) |
+| 39 | **`#7` + `#8` (Phase 1) `Today's Goals` clarity + persistent Goal context bar & per-goal daily 10-step lists** | Mistral QA Batch Report `#7` + `#8` Phase 1 | **FIXED (Batch 17) — awaiting owner UAT** (`lyceum/ten_goals_view.py`, additive `goal_daily_steps` table, persisted `active_goal_id`) |
+
+---
+
 ## C. How a line moves
 
 OPEN → owner UAT / foreman evidence → STRUCK (moved to Former-Bugs or

@@ -67,8 +67,20 @@ from lyceum.tts_voices import (
     voice_config_compatible,
     voice_display_label,
 )
-from lyceum.ten_goals_view import (GOALS_INSTRUCTION, filled_line_count,
-                                   goals_heading, reference_text)
+from lyceum.ten_goals_view import (
+    GENERAL_GOAL_ID,
+    GENERAL_GOAL_LABEL,
+    GOALS_INSTRUCTION,
+    build_goal_picker_choices,
+    filled_line_count,
+    format_goal_context_label,
+    format_today_goal_archive_note,
+    goals_heading,
+    reference_text,
+    resolve_active_goal_id,
+)
+from lyceum import draft_state as _draft_state
+from lyceum import paste_norm as _paste_norm
 from lyceum.treasury_board import (DOORS, WHY_CAPTION, board_line,
                                    set_aside_figure)
 from lyceum.intention_card import (CALENDAR_LABEL, DEFAULT_TIME, FORM_NOTE,
@@ -585,6 +597,9 @@ class _FlowFrame(tk.Frame):
                         pass
             self._schedule_settle(reset_burst=True)
             return
+        # Reset _last_h after configure(height=total_h) so _reflow() always
+        # restores the true wrapped height when the bar is narrower than natural_w.
+        self._last_h = 0
         self._reflow()
         self._schedule_settle(reset_burst=True)
 
@@ -625,16 +640,171 @@ class _FlowFrame(tk.Frame):
             self._schedule_settle(reset_burst=False)
 
 
-def _fit_focus_for_box(task: str, active: bool, fobj=None, spec=None) -> str:
-    """Format and pixel-fit the Row-2 Focus card text to its DPI-scaled box (Q48)."""
-    raw = _toolbar_layout.format_focus_banner(task, active, max_chars=240)
+def _fit_focus_with_rows(
+    task: str, active: bool, fobj=None, spec=None,
+) -> tuple[str, int]:
+    """Format and full-wrap the Row-2 Focus card text without early truncation (#1)."""
+    base_lines = spec.max_lines if spec is not None else 2
+    raw = _toolbar_layout.format_focus_banner(task, active, max_chars=480)
     if fobj is not None and spec is not None:
         try:
-            return _toolbar_layout.fit_focus_lines(
-                raw, spec.wraplength, fobj.measure, max_lines=spec.max_lines)
+            return _toolbar_layout.wrap_focus_full(
+                raw, spec.wraplength, fobj.measure,
+                min_lines=base_lines, max_lines=6)
         except tk.TclError:
             pass
-    return _toolbar_layout.format_focus_banner(task, active)
+    return _toolbar_layout.format_focus_banner(task, active), base_lines
+
+
+def _fit_focus_for_box(task: str, active: bool, fobj=None, spec=None) -> str:
+    """Format and pixel-fit the Row-2 Focus card text to its DPI-scaled box (Q48 / Batch 17 #1)."""
+    text, _rows = _fit_focus_with_rows(task, active, fobj=fobj, spec=spec)
+    return text
+
+
+class _WrappingSingleLineField(tk.Text):
+    """Word-wrapping single-line input backed by a ``tk.StringVar`` (Batch 17 #1).
+
+    Replaces single-line ``tk.Entry`` where long sentences clip horizontally and
+    multi-line paste drops newlines without spaces. Keeps drop-in compatibility
+    with ``Entry`` callers (``get()``, ``delete(0, tk.END)``, ``insert(0, s)``,
+    ``textvariable``) while wrapping cleanly on words and converting pasted
+    newlines to single spaces via ``lyceum.paste_norm``.
+    """
+
+    def __init__(self, master, textvariable=None, on_submit=None,
+                 min_rows: int = 2, max_rows: int = 4, **kwargs):
+        kwargs.setdefault("wrap", tk.WORD)
+        kwargs.setdefault("height", min_rows)
+        kwargs.setdefault("undo", True)
+        super().__init__(master, **kwargs)
+        self._var = textvariable
+        self._on_submit = on_submit
+        self._min_rows = max(1, int(min_rows))
+        self._max_rows = max(self._min_rows, int(max_rows))
+        self._syncing = False
+        self._last_height = self._min_rows
+        if self._var is not None:
+            init_val = _paste_norm.normalize_single_line_paste(self._var.get())
+            if init_val:
+                self._syncing = True
+                try:
+                    super().insert("1.0", init_val)
+                finally:
+                    self._syncing = False
+            self._var.trace_add("write", self._on_var_write)
+        self.bind("<KeyRelease>", self._sync_to_var, add="+")
+        self.bind("<<Paste>>", self._on_paste, add="+")
+        self.bind("<Return>", self._on_return, add="+")
+        self.bind("<KP_Enter>", self._on_return, add="+")
+        self.bind("<Configure>", lambda _e: self._fit_height(), add="+")
+        self._fit_height()
+
+    @staticmethod
+    def _norm_idx(index):
+        if index == 0 or index == "0":
+            return "1.0"
+        return index
+
+    def get(self, index1=None, index2=None):
+        if index1 is None and index2 is None:
+            return _paste_norm.normalize_single_line_paste(
+                super().get("1.0", tk.END))
+        return super().get(
+            self._norm_idx(index1),
+            self._norm_idx(index2) if index2 is not None else None,
+        )
+
+    def delete(self, first, last=None):
+        f = self._norm_idx(first)
+        if last is None:
+            super().delete(f)
+        else:
+            super().delete(f, self._norm_idx(last))
+        self._sync_to_var()
+
+    def insert(self, index, chars, *args):
+        text = str(chars)
+        if any(ch in text for ch in ("\n", "\r", "\t", "\u2028", "\u2029")):
+            text = _paste_norm.normalize_single_line_paste(text)
+        super().insert(self._norm_idx(index), text, *args)
+        self._sync_to_var()
+
+    def _on_paste(self, _event=None):
+        try:
+            raw = self.clipboard_get()
+        except tk.TclError:
+            return "break"
+        clean = _paste_norm.normalize_single_line_paste(raw)
+        try:
+            if self.tag_ranges(tk.SEL):
+                super().delete(tk.SEL_FIRST, tk.SEL_LAST)
+        except tk.TclError:
+            pass
+        if clean:
+            super().insert(tk.INSERT, clean)
+        self._sync_to_var()
+        return "break"
+
+    def _on_return(self, _event=None):
+        self._sync_to_var()
+        if callable(self._on_submit):
+            try:
+                self._on_submit()
+            except Exception:
+                pass
+        try:
+            self.tk_focusNext().focus_set()
+        except tk.TclError:
+            pass
+        return "break"
+
+    def _sync_to_var(self, _event=None):
+        if self._syncing:
+            return
+        self._syncing = True
+        try:
+            clean = _paste_norm.normalize_single_line_paste(
+                super().get("1.0", tk.END))
+            if self._var is not None and self._var.get() != clean:
+                self._var.set(clean)
+        finally:
+            self._syncing = False
+        self._fit_height()
+
+    def _on_var_write(self, *_args):
+        if self._syncing or self._var is None:
+            return
+        self._syncing = True
+        try:
+            want = _paste_norm.normalize_single_line_paste(self._var.get())
+            cur = _paste_norm.normalize_single_line_paste(
+                super().get("1.0", tk.END))
+            if want != cur:
+                super().delete("1.0", tk.END)
+                if want:
+                    super().insert("1.0", want)
+        except tk.TclError:
+            pass
+        finally:
+            self._syncing = False
+        self._fit_height()
+
+    def _fit_height(self):
+        try:
+            w_px = self.winfo_width()
+            cpl = max(30, int((w_px - 20) / 8)) if w_px > 60 else 58
+            rows = _paste_norm.single_line_wrap_rows(
+                super().get("1.0", tk.END),
+                chars_per_line=cpl,
+                min_rows=self._min_rows,
+                max_rows=self._max_rows,
+            )
+            if rows != self._last_height:
+                self._last_height = rows
+                self.configure(height=rows)
+        except tk.TclError:
+            pass
 
 
 class _ToolbarArt:
@@ -2431,14 +2601,18 @@ class BookReader:
                     _focus_task = (_st_now.get("session_primary_task") or "").strip()
             except Exception:
                 pass
-        self._ftb_focus_var.set(
-            _fit_focus_for_box(_focus_task, _focus_active, focus_font, focus_spec))
+        _focus_txt, _focus_rows = _fit_focus_with_rows(
+            _focus_task, _focus_active, focus_font, focus_spec)
+        self._ftb_focus_var.set(_focus_txt)
+        _focus_box_h = max(12, int(focus_font.metrics("linespace"))) * _focus_rows + 8
         focus_box = tk.Frame(
             focus_row, bg=BG_PANEL,
-            width=focus_spec.width, height=focus_spec.height,
+            width=focus_spec.width, height=_focus_box_h,
         )
         focus_box.pack_propagate(False)
         focus_box.pack(side=tk.LEFT, anchor="center", padx=4, pady=(0, 2))
+        self._ftb_focus_box = focus_box
+        self._ftb_focus_rows = _focus_rows
         self._ftb_focus_lbl = tk.Label(
             focus_box,
             textvariable=self._ftb_focus_var,
@@ -3368,7 +3542,20 @@ class BookReader:
         if self._ftb_invoke_context_button(("add", "new", "create", "upload")):
             return
         _qlog("ftb-add: fell through — no panel claimed the click")
-        self.set_status("Click into an add field or list, then use Add.")
+        _study_w = getattr(self, "_study_win", None)
+        _study_tab = getattr(self, "_study_active_tab", None)
+        try:
+            _study_exists = _study_w is not None and _study_w.winfo_exists()
+        except tk.TclError:
+            _study_exists = False
+        if _study_exists and _study_tab == "journal":
+            self.set_status(
+                "⚠ Add: click into the Journal entry first, or dock the toolbar to Study.")
+        elif _study_exists and _study_tab == "study_notes":
+            self.set_status(
+                "⚠ Add: click into Study Notes first, or dock the toolbar to Study.")
+        else:
+            self.set_status("Click into an add field or list, then use Add.")
 
     def _study_add_from_toolbar(self) -> bool:
         """Green ➕ on the study sections opens that section's entry
@@ -3386,20 +3573,32 @@ class BookReader:
             return False
         tab = getattr(self, "_study_active_tab", None)
         if tab == "study_notes":
-            # Q43 (Batch 7, 2026-12-19): Green Add directly opens a fresh
-            # date-stamped Study Note — auto-saving any unsaved draft first so
-            # nothing is ever lost, matching Journal's traffic-light behavior.
+            # Batch 17 (#3 parity, owner 2026-12-29): Green Add opens a fresh
+            # blank Study Note draft WITHOUT writing to SQLite; Yellow Save
+            # commits it. Protect unsaved typed text instead of silently wiping
+            # or silently saving.
+            w = getattr(self, "_study_notes_widget", None)
+            tv = getattr(self, "_study_notes_title_var", None)
             try:
-                w = getattr(self, "_study_notes_widget", None)
-                body_txt = w.get("1.0", tk.END).strip() if w is not None else ""
-                tv = getattr(self, "_study_notes_title_var", None)
-                title_txt = _labels.clean_title(tv.get()) if tv is not None else ""
-                if body_txt or title_txt:
-                    self._save_study_notes()
-            except Exception:
-                pass
+                body_txt = w.get("1.0", tk.END) if w is not None else ""
+                title_txt = tv.get() if tv is not None else ""
+            except tk.TclError:
+                body_txt, title_txt = "", ""
+            blank = _draft_state.is_study_note_blank(
+                title_txt, body_txt, getattr(self, "_study_notes_auto_stamp", ""))
+            action = _draft_state.plan_add_action(
+                getattr(self, "_study_notes_entry_id", None),
+                bool(getattr(self, "_study_notes_dirty", False)),
+                blank,
+            )
+            if action == "warn_unsaved":
+                self.set_status(
+                    "⚠ Unsaved study note draft — press 🟡 Save first "
+                    "(or Clear to discard).")
+                return True
             self._new_study_note()
-            self.set_status("📝 Ready for a new study note.")
+            self.set_status(
+                "📝 New study note draft ready — press 🟡 Save when finished.")
             return True
         if tab == "grid":
             return self._grid_add_from_toolbar()
@@ -3503,7 +3702,7 @@ class BookReader:
         if not self._journal_context_active():
             return False
         try:
-            self._save_current_journal_entry()
+            saved = self._save_current_journal_entry()
         except Exception as e:
             # Claimed context + failed action must SPEAK (Law 3) and
             # STOP the chain — returning False here told the chain
@@ -3511,19 +3710,21 @@ class BookReader:
             _qlog(f"ftb-save: journal claimed but save FAILED: {e!r}")
             self.set_status("⚠ Journal save failed — details in qa_debug.log.")
             return True
-        self.set_status("💾 ✓ Journal entry saved.")
+        if saved:
+            self.set_status("💾 ✓ Journal entry saved.")
         return True
 
     def _study_notes_save_from_toolbar(self) -> bool:
         if not self._study_notes_context_active():
             return False
         try:
-            self._save_notes()
+            # Batch 17 (#3): previously called self._save_notes() (Reader's
+            # notes.md) instead of self._save_study_notes() (SQLite archive)!
+            self._save_study_notes()
         except Exception as e:
             _qlog(f"ftb-save: study-notes claimed but save FAILED: {e!r}")
             self.set_status("⚠ Study-notes save failed — details in qa_debug.log.")
             return True
-        self.set_status("💾 ✓ Study notes saved.")
         return True
 
     # ---- 🪞 After-Action Review ← floating toolbar (owner QA, 2026-07-16)
@@ -5166,6 +5367,29 @@ class BookReader:
         widget.bind("<Button-3>", _popup, add="+")
         widget.bind("<Control-a>",
                     lambda _e, w=widget: self._select_all_in(w), add="+")
+        if isinstance(widget, (tk.Entry, ttk.Entry)):
+            # Batch 17 (#1 / Law 5): normalize multi-line clipboard pastes on
+            # every single-line Entry so line breaks turn into spaces instead
+            # of Tk silently dropping \n and gluing adjacent words.
+            def _norm_entry_paste(_e, w=widget):
+                try:
+                    raw = w.clipboard_get()
+                except tk.TclError:
+                    return None
+                if not any(ch in raw for ch in ("\n", "\r", "\t", "\u2028", "\u2029")):
+                    return None
+                clean = _paste_norm.normalize_single_line_paste(raw)
+                try:
+                    if w.selection_present():
+                        w.delete(tk.SEL_FIRST, tk.SEL_LAST)
+                except tk.TclError:
+                    pass
+                try:
+                    w.insert(tk.INSERT, clean)
+                except tk.TclError:
+                    return None
+                return "break"
+            widget.bind("<<Paste>>", _norm_entry_paste, add="+")
         if track_for_mic:
             widget.bind("<FocusIn>",
                         lambda _e, w=widget: self._set_mic_target(w),
@@ -5659,17 +5883,31 @@ class BookReader:
         task = ""
         if isinstance(state, dict):
             task = (state.get("session_primary_task") or "").strip()
-        # Q46 / Q48: keep the floating toolbar's Row-2 Focus card synced live
-        # and pixel-fitted to two clean lines whenever a sitting starts, edits,
-        # or ends.
+        # Q46 / Q48 / Batch 17 (#1): keep the floating toolbar's Row-2 Focus
+        # card synced live and wrapped cleanly across up to 6 lines so full
+        # primary-task sentences display without early ellipsis truncation.
         fvar = getattr(self, "_ftb_focus_var", None)
         if fvar is not None:
             try:
-                fvar.set(_fit_focus_for_box(
-                    task, needs,
-                    getattr(self, "_ftb_focus_font", None),
-                    getattr(self, "_ftb_focus_spec", None),
-                ))
+                _ffont = getattr(self, "_ftb_focus_font", None)
+                _fspec = getattr(self, "_ftb_focus_spec", None)
+                _ftxt, _frows = _fit_focus_with_rows(
+                    task, needs, _ffont, _fspec)
+                fvar.set(_ftxt)
+                _fbox = getattr(self, "_ftb_focus_box", None)
+                if (_fbox is not None and _ffont is not None
+                        and _fbox.winfo_exists()
+                        and _frows != getattr(self, "_ftb_focus_rows", 2)):
+                    self._ftb_focus_rows = _frows
+                    _new_h = max(12, int(_ffont.metrics("linespace"))) * _frows + 8
+                    _fbox.configure(height=_new_h)
+                    _fbox.update_idletasks()
+                    _body = getattr(self, "_ftb_body", None)
+                    if _body is not None:
+                        try:
+                            _body.reflow()
+                        except Exception:
+                            pass
             except tk.TclError:
                 pass
         flbl = getattr(self, "_ftb_focus_lbl", None)
@@ -11898,11 +12136,11 @@ class BookReader:
         return "deleted"
 
     def open_v2mom(self):
-        """The 'Why' engine: a goal isn't real until you can say WHY it matters
-        and name what's stopping you. Benioff's V2MOM (the Salesforce planning
-        method) — Vision, Values, Methods, Obstacles, Measurement — won't let
-        you save until the Why and Obstacles are filled in. Knowing why beats
-        knowing how."""
+        """🧭 Your Compass (Batch 17 #6): consolidated Goal Summary + ONLY the
+        two unique fields (If-Then plan and Measurement) so Vision, Why,
+        Methods, and Obstacles are never asked twice. Reads saved goals from
+        `goals` (single source of truth) and still surfaces any legacy
+        `v2mom_goals` rows safely for zero data loss."""
         try:
             self._init_study_db()
         except Exception:
@@ -11918,10 +12156,10 @@ class BookReader:
         win = tk.Toplevel(self.root)
         self._v2mom_win = win
         self._v2mom_current_id = None
+        self._v2mom_current_kind = None   # "goal" | "legacy" | None
         win.title("🧭 Your Compass")
         w, h = self._docked_room_geometry(win, pref_w=1040, pref_h=660, min_w=680, min_h=480)
         win.configure(bg=BG_DARK)
-        # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
 
         def _close():
             self._v2mom_win = None
@@ -11942,9 +12180,9 @@ class BookReader:
 
         sub_v = tk.Label(
             win,
-            text="Knowing WHY you want something is far more powerful "
-                 "than knowing how. A goal can't be saved until you've written "
-                 "your Why and named the obstacles in the way.",
+            text="Pick one of your goals on the left to review its summary and "
+                 "add the two Compass pieces: your If-Then backup plan and how "
+                 "you will measure arrival. Edit the main goal details in 🎯 Goals.",
             bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9, "italic"),
             wraplength=w - 40, justify=tk.LEFT, anchor="w", padx=14)
         sub_v.pack(fill=tk.X, pady=(6, 4))
@@ -11962,23 +12200,20 @@ class BookReader:
         listbox = tk.Listbox(lwrap, bg=BG_INPUT, fg=FG_TEXT, font=("Segoe UI", 10),
                              relief=tk.FLAT, bd=0, highlightthickness=0,
                              activestyle="none", selectbackground=ACCENT_CYAN,
-                             selectforeground=_ink(ACCENT_CYAN), width=24,
+                             selectforeground=_ink(ACCENT_CYAN), width=26,
                              exportselection=False)
         lsb = tk.Scrollbar(lwrap, command=listbox.yview, width=16)
         listbox.configure(yscrollcommand=lsb.set)
         lsb.pack(side=tk.RIGHT, fill=tk.Y)
         listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        paned.add(left, minsize=180)
+        paned.add(left, minsize=260)
 
         right = tk.Frame(paned, bg=BG_DARK)
-        # Hint row reserved at bottom; Traffic Light handles Add/Save/Delete (Q68).
         srow = tk.Frame(right, bg=BG_DARK); srow.pack(side=tk.BOTTOM, fill=tk.X, pady=(4, 0))
-        tk.Label(srow, text="Toolbar: Add new (green) · Save (yellow) · Delete (red)",
+        tk.Label(srow, text="Toolbar: New in Goals (green) · Save Compass (yellow) · Delete legacy (red)",
                  bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9, "italic"),
                  anchor="w").pack(side=tk.LEFT)
 
-        # Q68 (Batch 16): Scrollable canvas wraps all 6 fields so If-Then &
-        # Measurement are NEVER clipped off-screen at 175% High-DPI.
         v_outer = tk.Frame(right, bg=BG_DARK)
         v_outer.pack(fill=tk.BOTH, expand=True)
         v_canvas = tk.Canvas(v_outer, bg=BG_DARK, highlightthickness=0)
@@ -11999,12 +12234,52 @@ class BookReader:
                 pass
         win.bind("<MouseWheel>", _v_wheel, add="+")
 
+        # Read-only Goal Summary card (no duplicate Vision/Why/Methods/Obstacles forms)
+        summary_card = tk.Frame(
+            v_inner, bg=BG_PANEL, padx=12, pady=10,
+            highlightthickness=1, highlightbackground="#334155")
+        summary_card.pack(fill=tk.X, padx=2, pady=(4, 8))
+        sum_hdr = tk.Frame(summary_card, bg=BG_PANEL)
+        sum_hdr.pack(fill=tk.X)
+        sum_title_var = tk.StringVar(value="Select a goal on the left")
+        tk.Label(sum_hdr, textvariable=sum_title_var, bg=BG_PANEL, fg=FG_TEXT,
+                 font=("Segoe UI", 12, "bold"), anchor="w", justify=tk.LEFT
+                 ).pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        def _jump_to_goals():
+            gid = (self._v2mom_current_id
+                   if self._v2mom_current_kind == "goal" else None)
+            try:
+                self._show_ss("goals")
+                opener = getattr(self, "_open_goals_on_id", None)
+                if callable(opener) and gid is not None:
+                    opener(gid)
+                self.root.lift()
+                self.root.focus_force()
+            except Exception:
+                pass
+
+        tk.Button(
+            sum_hdr, text="✎ Edit in Goals", command=_jump_to_goals,
+            font=("Segoe UI", 9, "bold"), bg=ACCENT_CYAN, fg=_ink(ACCENT_CYAN),
+            activebackground=ACCENT_CYAN, relief=tk.FLAT, padx=10, pady=3,
+            cursor="hand2", borderwidth=0,
+        ).pack(side=tk.RIGHT, padx=(8, 0))
+
+        sum_body_var = tk.StringVar(
+            value="Your Vision, Why, and Obstacles live in 🎯 Goals so you never "
+                  "have to write them twice.")
+        sum_body_lbl = tk.Label(
+            summary_card, textvariable=sum_body_var, bg=BG_PANEL, fg=FG_MUTED,
+            font=("Segoe UI", 10), anchor="w", justify=tk.LEFT, wraplength=500)
+        sum_body_lbl.pack(fill=tk.X, pady=(6, 0))
+        sum_body_lbl.bind("<Configure>", lambda e: sum_body_lbl.configure(
+            wraplength=max(160, e.width - 8)))
+
         boxes = {}
 
-        def _field(key, label, required=False, height=3):
-            star = "★ " if required else ""
-            lbl = tk.Label(v_inner, text=star + label, bg=BG_DARK,
-                           fg=("#fca5a5" if required else FG_TEXT),
+        def _field(key, label, height=3):
+            lbl = tk.Label(v_inner, text=label, bg=BG_DARK, fg=FG_TEXT,
                            font=("Segoe UI", 10, "bold"), anchor=tk.W,
                            justify=tk.LEFT, wraplength=480)
             lbl.pack(fill=tk.X, padx=2, pady=(8, 2))
@@ -12021,19 +12296,13 @@ class BookReader:
                 clear_label="Clear", track_for_mic=False)
             boxes[key] = t
             return t
-        _field("vision", "Vision — what do you want? (the goal)", height=2)
-        _field("why", "Values — WHY does it matter to you? (required)", required=True, height=3)
-        _field("methods", "Methods — how will you get there?", height=2)
-        _field("obstacles", "Obstacles — what's stopping you right now? (required)",
-               required=True, height=2)
-        # Implementation intention (Gollwitzer & Sheeran 2006, d≈0.65):
-        # ENCOURAGED, never required — Shannon's flow stays exactly as loose.
+
         _field("if_then",
-               "If-Then plan — “If <your obstacle> happens, then I will …” "
-               "(optional, but a written if-then roughly doubles follow-through)",
-               height=2)
-        _field("measurement", "Measurement — how will you know you've arrived?",
-               height=2)
+               "If-Then plan — “If <your obstacle> happens, then I will …”",
+               height=4)
+        _field("measurement",
+               "Measurement — how will you know you've arrived?",
+               height=4)
 
         def _get(k):
             return boxes[k].get("1.0", tk.END).strip()
@@ -12042,68 +12311,134 @@ class BookReader:
             boxes[k].delete("1.0", tk.END)
             boxes[k].insert("1.0", v or "")
 
-        def _refresh_list(select_id=None):
+        def _refresh_list(select_key=None):
             listbox.delete(0, tk.END)
             self._v2mom_ids = []
-            for gid, vision, why, methods, obstacles, meas, status in self._v2mom_all():
-                self._v2mom_ids.append(gid)
-                title = (vision.strip().splitlines()[0] if vision.strip()
-                         else "(untitled goal)")
-                mark = "✓ " if status == "done" else "🧭 "
+            try:
+                grows = self._db_query(
+                    "SELECT id, title, status FROM goals ORDER BY id DESC")
+            except Exception:
+                grows = []
+            for gid, gtitle, status in grows:
+                self._v2mom_ids.append(("goal", gid))
+                title = ((gtitle or "").strip().splitlines()[0]
+                         if (gtitle or "").strip() else f"Goal #{gid}")
+                mark = "✓ " if status == "done" else "🎯 "
                 listbox.insert(tk.END, mark + title[:30])
-            if select_id and select_id in self._v2mom_ids:
-                i = self._v2mom_ids.index(select_id)
-                listbox.selection_clear(0, tk.END); listbox.selection_set(i)
+            for lid, vision, _why, _m, _o, _meas, status in self._v2mom_all():
+                self._v2mom_ids.append(("legacy", lid))
+                title = (vision.strip().splitlines()[0] if vision.strip()
+                         else "(saved Compass note)")
+                mark = "✓ " if status == "done" else "🧭 "
+                listbox.insert(tk.END, mark + title[:26] + " (saved)")
+            if not self._v2mom_ids:
+                listbox.insert(tk.END, "(Create a goal in 🎯 Goals first)")
+            if select_key and select_key in self._v2mom_ids:
+                i = self._v2mom_ids.index(select_key)
+                listbox.selection_clear(0, tk.END)
+                listbox.selection_set(i)
 
-        def _load(gid):
+        def _load_entry(entry):
+            kind, gid = entry
+            if kind == "goal":
+                try:
+                    rows = self._db_query(
+                        "SELECT title, why, obstacles, if_then, measurement "
+                        "FROM goals WHERE id=?", (gid,))
+                except Exception:
+                    rows = []
+                if not rows:
+                    return
+                title, why, obst, if_then, meas = rows[0]
+                self._v2mom_current_kind = "goal"
+                self._v2mom_current_id = gid
+                sum_title_var.set((title or "").strip() or f"Goal #{gid}")
+                parts = []
+                if (why or "").strip():
+                    parts.append("Why: " + " ".join(why.split()))
+                if (obst or "").strip():
+                    parts.append("Obstacles: " + " ".join(obst.split()))
+                sum_body_var.set(
+                    "\n".join(parts) if parts
+                    else "No Why or Obstacles written yet — click ✎ Edit in Goals to add them.")
+                _set("if_then", if_then)
+                _set("measurement", meas)
+                return
             row = self._v2mom_load(gid)
             if not row:
                 return
+            self._v2mom_current_kind = "legacy"
             self._v2mom_current_id = gid
-            _set("vision", row[0]); _set("why", row[1]); _set("methods", row[2])
-            _set("obstacles", row[3]); _set("measurement", row[4])
-            _set("if_then", row[6] if len(row) > 6 else "")
+            vision, why, _methods, obst, meas, _status = row[:6]
+            if_then = row[6] if len(row) > 6 else ""
+            sum_title_var.set((vision or "").strip() or "(saved Compass goal)")
+            parts = []
+            if (why or "").strip():
+                parts.append("Why: " + " ".join(why.split()))
+            if (obst or "").strip():
+                parts.append("Obstacles: " + " ".join(obst.split()))
+            sum_body_var.set("\n".join(parts) if parts else "(Earlier saved Compass entry)")
+            _set("if_then", if_then)
+            _set("measurement", meas)
 
         def _new():
+            # Single source of truth (#6): creating a brand-new goal goes to 🎯 Goals.
+            self._v2mom_current_kind = None
             self._v2mom_current_id = None
             for k in boxes:
                 _set(k, "")
             listbox.selection_clear(0, tk.END)
-            boxes["vision"].focus_set()
+            sum_title_var.set("Create a new goal in 🎯 Goals")
+            sum_body_var.set(
+                "To avoid asking the same questions twice, new goals start in "
+                "🎯 Goals. Click ✎ Edit in Goals above, or pick an existing goal on the left.")
+            self.set_status("🧭 Pick a goal on the left, or click ✎ Edit in Goals to add a new goal.")
 
         def _save():
-            why = _get("why"); obstacles = _get("obstacles")
-            if not self._v2mom_valid(why, obstacles):
-                messagebox.showwarning(
-                    "Your Why comes first",
-                    "A goal without a Why rarely survives the first obstacle.\n\n"
-                    "Fill in your ★ Values (WHY it matters) and the ★ Obstacles "
-                    "in the way before saving.")
-                boxes["why" if not why else "obstacles"].focus_set()
+            gid = self._v2mom_current_id
+            kind = self._v2mom_current_kind
+            if gid is None or kind is None:
+                self.set_status(
+                    "🧭 Select a goal on the left first (or create one in 🎯 Goals).")
                 return
-            gid = self._v2mom_save(self._v2mom_current_id, _get("vision"), why,
-                                   _get("methods"), obstacles, _get("measurement"),
-                                   if_then=_get("if_then"))
-            self._v2mom_current_id = gid
-            self.set_status("🧭 Goal saved — anchored to your Why.")
-            _refresh_list(select_id=gid)
+            if_then_val = _get("if_then")
+            meas_val = _get("measurement")
+            now = datetime.now().isoformat()
+            if kind == "goal":
+                try:
+                    self._db_exec(
+                        "UPDATE goals SET if_then=?, measurement=?, updated_at=? "
+                        "WHERE id=?", (if_then_val, meas_val, now, gid))
+                except Exception as e:
+                    messagebox.showerror("Could not save Compass", str(e), parent=win)
+                    return
+                self.set_status("🧭 ✓ Saved If-Then plan & Measurement to your goal.")
+                _refresh_list(select_key=("goal", gid))
+                return
+            row = self._v2mom_load(gid)
+            if not row:
+                self.set_status("🧭 That saved Compass entry is no longer present.")
+                _refresh_list()
+                return
+            self._v2mom_save(
+                gid, row[0], row[1], row[2], row[3], meas_val, if_then=if_then_val)
+            self.set_status("🧭 ✓ Compass plan saved.")
+            _refresh_list(select_key=("legacy", gid))
 
         def _delete():
             gid = self._v2mom_current_id
+            kind = self._v2mom_current_kind
             if gid is None:
-                # D-14 / Law 3: a bare `return` on a red destructive
-                # button is the pattern GATE-32 P2 fixed on the OTHER
-                # delete door. Same defect, second door.
                 _qlog("v2mom-delete: refused, nothing selected")
                 self.set_status(
-                    "No V2MOM goal is selected — pick one from the list "
+                    "No Compass goal is selected — pick one from the list "
                     "to delete it.")
                 return
-            # W-08 (2026-12-11): the confirm read `_get("vision")` -- the
-            # WIDGET's text. So renaming the vision without saving and
-            # then pressing Delete asked the owner to confirm destroying
-            # something by a name that is not what is in the database.
-            # A destructive confirm must name the STORED row.
+            if kind == "goal":
+                _qlog(f"v2mom-delete: redirected goal id={gid} to Goals room")
+                self.set_status(
+                    "🧭 To delete a main goal safely, open it in 🎯 Goals (click ✎ Edit in Goals).")
+                return
             try:
                 _srow = self._db_query(
                     "SELECT vision FROM v2mom_goals WHERE id=?", (gid,))
@@ -12111,13 +12446,14 @@ class BookReader:
                 _qlog(f"v2mom-delete: FAILED reading id={gid} — {e!r}")
                 messagebox.showerror(
                     "Could not delete",
-                    "That V2MOM goal could not be read, so nothing was "
-                    "deleted — details are in qa_debug.log.")
+                    "That Compass goal could not be read, so nothing was "
+                    "deleted — details are in qa_debug.log.",
+                    parent=win)
                 return
             if not _srow:
                 _qlog(f"v2mom-delete: refused, id={gid} not in the table")
                 self.set_status(
-                    "That V2MOM goal is already gone — refreshing the list.")
+                    "That Compass goal is already gone — refreshing the list.")
                 _refresh_list()
                 return
             _vtitle = (_srow[0][0] or "").strip().splitlines()
@@ -12126,20 +12462,16 @@ class BookReader:
                     "Delete goal",
                     f"Delete “{_vtitle}”?\n\nThis cannot be undone.",
                     default="no",
-                    parent=self.root):
+                    parent=win):
                 _qlog(f"v2mom-delete: declined by owner id={gid}")
                 return
-            # THREE outcomes, switched explicitly. The old caller read a
-            # boolean, and `if not self._v2mom_delete(gid)` would NEVER
-            # fire against a string return -- "failed" is truthy. Changing
-            # the helper without changing this would have silently
-            # disabled the error path D-14 added.
             _outcome = self._v2mom_delete(gid)
             if _outcome == "failed":
                 messagebox.showerror(
                     "Could not delete",
-                    "That V2MOM goal could not be deleted — details are in "
-                    "qa_debug.log. The list has not been changed.")
+                    "That Compass goal could not be deleted — details are in "
+                    "qa_debug.log. The list has not been changed.",
+                    parent=win)
                 return
             if _outcome == "missing":
                 self.set_status(
@@ -12148,11 +12480,11 @@ class BookReader:
                 return
             self.set_status(f"🗑 Deleted “{_vtitle}”.")
             _new(); _refresh_list()
-        # Q68 (Batch 16): Pure Traffic Light replaces inline Save/Delete/New.
+
         self._register_dockable_room(
             "v2mom", win,
             actions={
-                "add": _new,
+                "add": _jump_to_goals,
                 "save": _save,
                 "delete": _delete,
                 "label": "Your Compass",
@@ -12160,14 +12492,20 @@ class BookReader:
         )
         paned.add(right)
 
-        listbox.bind("<<ListboxSelect>>", lambda _e: (
-            getattr(self, "_v2mom_ids", None) and listbox.curselection()
-            and _load(self._v2mom_ids[listbox.curselection()[0]])))
+        def _on_v_select(_e=None):
+            sel = listbox.curselection()
+            if sel and 0 <= sel[0] < len(self._v2mom_ids):
+                _load_entry(self._v2mom_ids[sel[0]])
+        listbox.bind("<<ListboxSelect>>", _on_v_select)
 
         _refresh_list()
-        _new()
+        if self._v2mom_ids:
+            listbox.selection_set(0)
+            _load_entry(self._v2mom_ids[0])
+        else:
+            _new()
 
-    # ---- Daily 10-Goal spiral notebook (Brian Tracy) ------------------
+    # ---- Today's Goals (per-goal carried-over 10-step lists, #7 + #8 Phase 1) ----
     def _ten_goals_dates(self):
         try:
             return [r[0] for r in self._db_query(
@@ -12179,24 +12517,61 @@ class BookReader:
     def _ten_goals_done_today(self):
         return date.today().isoformat() in set(self._ten_goals_dates())
 
-    def _ten_goals_today(self):
+    def _ten_goals_today(self, goal_id: int = GENERAL_GOAL_ID):
+        gid = int(goal_id or GENERAL_GOAL_ID)
+        today_iso = date.today().isoformat()
         try:
-            r = self._db_query("SELECT goals FROM goal_journal WHERE entry_date=?",
-                               (date.today().isoformat(),))
+            if gid <= GENERAL_GOAL_ID:
+                r = self._db_query(
+                    "SELECT goals FROM goal_journal WHERE entry_date=?",
+                    (today_iso,))
+            else:
+                r = self._db_query(
+                    "SELECT goals FROM goal_daily_steps "
+                    "WHERE goal_id=? AND entry_date=?",
+                    (gid, today_iso))
             return r[0][0] if r else ""
         except Exception:
             return ""
 
-    def _ten_goals_save(self, text) -> bool:
-        """Write today's goals. Returns True on success — and NEVER fails
-        silently: a save the user can't see or verify reads as broken."""
-        now = datetime.now().isoformat()
+    def _ten_goals_previous(self, goal_id: int = GENERAL_GOAL_ID):
+        gid = int(goal_id or GENERAL_GOAL_ID)
+        today_iso = date.today().isoformat()
         try:
-            self._db_exec(
-                "INSERT INTO goal_journal (entry_date,goals,created_at,updated_at) "
-                "VALUES (?,?,?,?) ON CONFLICT(entry_date) DO UPDATE SET "
-                "goals=excluded.goals, updated_at=excluded.updated_at",
-                (date.today().isoformat(), text, now, now))
+            if gid <= GENERAL_GOAL_ID:
+                r = self._db_query(
+                    "SELECT goals FROM goal_journal WHERE entry_date<? "
+                    "AND TRIM(goals)<>'' ORDER BY entry_date DESC LIMIT 1",
+                    (today_iso,))
+            else:
+                r = self._db_query(
+                    "SELECT goals FROM goal_daily_steps "
+                    "WHERE goal_id=? AND entry_date<? AND TRIM(goals)<>'' "
+                    "ORDER BY entry_date DESC LIMIT 1",
+                    (gid, today_iso))
+            return r[0][0] if r else ""
+        except Exception:
+            return ""
+
+    def _ten_goals_save(self, text, goal_id: int = GENERAL_GOAL_ID) -> bool:
+        """Write today's goal steps for ``goal_id``. Returns True on success."""
+        gid = int(goal_id or GENERAL_GOAL_ID)
+        now = datetime.now().isoformat()
+        today_iso = date.today().isoformat()
+        try:
+            if gid <= GENERAL_GOAL_ID:
+                self._db_exec(
+                    "INSERT INTO goal_journal (entry_date,goals,created_at,updated_at) "
+                    "VALUES (?,?,?,?) ON CONFLICT(entry_date) DO UPDATE SET "
+                    "goals=excluded.goals, updated_at=excluded.updated_at",
+                    (today_iso, text, now, now))
+            else:
+                self._db_exec(
+                    "INSERT INTO goal_daily_steps "
+                    "(goal_id,entry_date,goals,created_at,updated_at) "
+                    "VALUES (?,?,?,?,?) ON CONFLICT(goal_id,entry_date) DO UPDATE SET "
+                    "goals=excluded.goals, updated_at=excluded.updated_at",
+                    (gid, today_iso, text, now, now))
             return True
         except Exception as e:
             try:
@@ -12210,20 +12585,19 @@ class BookReader:
                            ACCENT_AMBER, times=times)
 
     def _maybe_morning_goals(self):
-        """Morning ritual: if today's 10 goals aren't written yet, gently nudge —
-        flash the 📋 Planning button and a status line, but DON'T pop the window
-        open on its own. The 10 Goals notebook lives inside the Planning hub."""
+        """Morning ritual: if today's goals aren't written yet, gently nudge —
+        flash the 📋 Planning button and a status line, without popping open."""
         try:
             if self._ten_goals_done_today():
                 return
-            self.set_status("Open Planning, then 10 Goals. "
-                            "The saved lines are there to edit.")
+            self.set_status("Open Plan, then Today's Goals. "
+                            "Your saved steps are ready to edit.")
             self._flash_ten_goals_button()
         except Exception:
             pass
 
     def open_ten_goals(self):
-        """Show the saved goal lines. The person adds or edits one."""
+        """Show today's small daily steps for the selected goal (#7 + #8 Phase 1)."""
         try:
             self._init_study_db()
         except Exception:
@@ -12238,10 +12612,9 @@ class BookReader:
 
         win = tk.Toplevel(self.root)
         self._ten_goals_win = win
-        win.title("✍ Daily 10 Goals")
+        win.title("✍ Today's Goals")
         w, h = self._docked_room_geometry(win, pref_w=1040, pref_h=660, min_w=640, min_h=480)
         win.configure(bg=BG_DARK)
-        # win.transient(self.root)  # disabled: hides Min/Max buttons on Windows
 
         def _close():
             self._ten_goals_win = None
@@ -12252,7 +12625,7 @@ class BookReader:
         win.protocol("WM_DELETE_WINDOW", _close)
 
         head = tk.Frame(win, bg=BG_PANEL, padx=14, pady=10); head.pack(fill=tk.X)
-        tk.Label(head, text="✍ Daily 10 Goals", bg=BG_PANEL, fg=FG_TEXT,
+        tk.Label(head, text="✍ Today's Goals", bg=BG_PANEL, fg=FG_TEXT,
                  font=("Segoe UI", 15, "bold")).pack(side=tk.LEFT)
         heading_var = tk.StringVar()
         tk.Label(head, textvariable=heading_var, bg=BG_PANEL, fg=FG_TEXT,
@@ -12262,6 +12635,45 @@ class BookReader:
                   activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
                   relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                   borderwidth=0).pack(side=tk.RIGHT)
+
+        # ---- Persistent Goal Context Bar (#8 Phase 1) ----
+        try:
+            goal_rows = self._db_query(
+                "SELECT id, title FROM goals WHERE status <> 'done' ORDER BY id DESC")
+        except Exception:
+            goal_rows = []
+        goal_choices = build_goal_picker_choices(goal_rows)
+        label_to_id = {lbl: gid for gid, lbl in goal_choices}
+        id_to_label = {gid: lbl for gid, lbl in goal_choices}
+
+        st_now = self._load_handoff_state() or {}
+        init_gid = resolve_active_goal_id(
+            st_now.get("active_goal_id") if isinstance(st_now, dict) else None,
+            id_to_label.keys(),
+        )
+        active_goal = {"id": init_gid, "label": id_to_label[init_gid]}
+
+        ctx_bar = tk.Frame(
+            win, bg="#162033", padx=14, pady=7,
+            highlightthickness=1, highlightbackground="#334155")
+        ctx_bar.pack(fill=tk.X, padx=12, pady=(8, 2))
+        goal_ctx_var = tk.StringVar(
+            value=format_goal_context_label(active_goal["label"]))
+        tk.Label(
+            ctx_bar, textvariable=goal_ctx_var, bg="#162033", fg=ACCENT_CYAN,
+            font=("Segoe UI", 11, "bold"), anchor="w", justify=tk.LEFT,
+        ).pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        tk.Label(ctx_bar, text="Goal:", bg="#162033", fg=FG_MUTED,
+                 font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT, padx=(10, 4))
+        goal_pick_var = tk.StringVar(value=active_goal["label"])
+        goal_menu = tk.OptionMenu(
+            ctx_bar, goal_pick_var, *(lbl for _gid, lbl in goal_choices))
+        _style_optionmenu(goal_menu)
+        goal_menu.configure(font=("Segoe UI", 10, "bold"))
+        goal_menu.pack(side=tk.LEFT)
+        self._ten_goals_ctx_var = goal_ctx_var
+        self._ten_goals_pick_var = goal_pick_var
 
         inst_lbl = tk.Label(win, text=GOALS_INSTRUCTION, bg=BG_DARK,
                             fg=FG_TEXT, font=("Segoe UI", 11), wraplength=w - 40,
@@ -12298,16 +12710,57 @@ class BookReader:
 
         entries = []
         focused_slot = {"idx": 0}
+        saved_var = tk.StringVar(value="")
+
+        def _refresh_heading(text):
+            heading_var.set(goals_heading(filled_line_count(text)))
+
+        def _load_for_goal(gid: int):
+            existing_today = self._ten_goals_today(gid)
+            previous = "" if (existing_today or "").strip() else self._ten_goals_previous(gid)
+            shown = reference_text(existing_today, previous)
+            lines = shown.split("\n") if shown.strip() else []
+            for idx, (ev, _ent) in enumerate(entries):
+                if idx < len(lines):
+                    ln = lines[idx]
+                    ev.set(ln[2:] if ln.startswith("I ") else ln)
+                else:
+                    ev.set("")
+            _refresh_heading(shown)
+
+        def _persist_active_goal(gid: int):
+            try:
+                cur = self._load_handoff_state()
+                if not isinstance(cur, dict):
+                    cur = {}
+                cur["active_goal_id"] = int(gid)
+                self._save_handoff_state(cur)
+            except Exception:
+                pass
+
+        def _on_goal_pick(*_args):
+            lbl = goal_pick_var.get()
+            gid = label_to_id.get(lbl, GENERAL_GOAL_ID)
+            active_goal["id"] = gid
+            active_goal["label"] = id_to_label.get(gid, GENERAL_GOAL_LABEL)
+            goal_ctx_var.set(format_goal_context_label(active_goal["label"]))
+            _persist_active_goal(gid)
+            _load_for_goal(gid)
+            saved_var.set("")
+            self.set_status(f"✍ Switched Today's Goals to: {active_goal['label']}")
 
         def _checkoff_slot(idx: int):
-            """Non-destructive check-off (Q69): archive finished goal into
-            archived_work and clear the slot cleanly."""
+            """Non-destructive check-off (Q69 / #8 Phase 1): archive finished step
+            with its active goal label and save remaining steps for that goal."""
             ev, ent_w = entries[idx]
             rec = _room_dock.build_goal_checkoff_record(
                 ev.get(), idx + 1, date.today().isoformat())
             if rec is None:
                 self.set_status("✍ That line is already blank.")
                 return
+            archive_note = format_today_goal_archive_note(
+                rec["goal_text"], idx + 1, date.today().isoformat(),
+                active_goal["label"])
             now_iso = datetime.now().isoformat()
             try:
                 with _db_transaction() as con:
@@ -12315,17 +12768,17 @@ class BookReader:
                         "INSERT INTO archived_work "
                         "(source, source_id, body, archived_at) "
                         "VALUES ('ten_goals', NULL, ?, ?)",
-                        (rec["archive_note"], now_iso))
+                        (archive_note, now_iso))
             except Exception as exc:
                 messagebox.showerror("Could not archive goal", str(exc), parent=win)
                 return
             ev.set("")
             remaining = ["I " + v.get().strip() for v, _ in entries if v.get().strip()]
             saved_text = "\n".join(remaining)
-            self._ten_goals_save(saved_text)
+            self._ten_goals_save(saved_text, goal_id=active_goal["id"])
             _refresh_heading(saved_text)
             saved_var.set(f"✓ Completed & archived #{idx + 1}!")
-            self.set_status(f"✓ {rec['archive_note']} (saved to Archive).")
+            self.set_status(f"✓ {archive_note} (saved to Archive).")
 
         for i in range(10):
             r = tk.Frame(inner, bg=BG_DARK); r.pack(fill=tk.X, pady=3)
@@ -12354,27 +12807,6 @@ class BookReader:
                 e.bind("<Return>", lambda _e, nx=i: entries[nx + 1][1].focus_set())
             entries.append((ev, e))
 
-        # prefill today's saved goals (same-day editing) — blank on a fresh day
-        existing_today = self._ten_goals_today()
-        previous = ""
-        if not (existing_today or "").strip():
-            try:
-                prev_rows = self._db_query(
-                    "SELECT goals FROM goal_journal WHERE entry_date<? "
-                    "AND TRIM(goals)<>'' ORDER BY entry_date DESC LIMIT 1",
-                    (date.today().isoformat(),))
-                previous = prev_rows[0][0] if prev_rows else ""
-            except Exception:
-                previous = ""
-        shown = reference_text(existing_today, previous)
-        if shown.strip():
-            lines = shown.split("\n")
-            for i, ln in enumerate(lines[:10]):
-                entries[i][0].set(ln[2:] if ln.startswith("I ") else ln)
-
-        def _refresh_heading(text):
-            heading_var.set(goals_heading(filled_line_count(text)))
-
         def _save():
             lines = []
             for ev, _e in entries:
@@ -12382,18 +12814,18 @@ class BookReader:
                 if v:
                     lines.append("I " + v)
             if not lines:
-                messagebox.showinfo("10 Goals", "Add one line first.",
+                messagebox.showinfo("Today's Goals", "Add one line first.",
                                     parent=win)
                 return
             saved_text = "\n".join(lines)
-            if not self._ten_goals_save(saved_text):
+            if not self._ten_goals_save(saved_text, goal_id=active_goal["id"]):
                 return
             _refresh_heading(saved_text)
             n = len(lines)
-            saved_var.set(f"✓ Saved {n} line{'s' if n != 1 else ''}")
-            self.set_status(f"✍ Saved {n} line{'s' if n != 1 else ''}.")
-            win.after(1600, _close)
-        saved_var = tk.StringVar(value="")
+            saved_var.set(f"✓ Saved {n} line{'s' if n != 1 else ''} for {active_goal['label']}")
+            self.set_status(
+                f"✍ Saved {n} line{'s' if n != 1 else ''} ({active_goal['label']}).")
+
         tk.Label(srow, textvariable=saved_var, bg=BG_DARK, fg=ACCENT_GREEN,
                  font=("Segoe UI", 11, "bold")).pack(side=tk.LEFT)
         tk.Label(srow, text="Click ☐ to complete & archive · Toolbar: Next blank (green) · Save (yellow) · Clear line (red)",
@@ -12423,10 +12855,10 @@ class BookReader:
                 return
             ev.set("")
             remaining = ["I " + v.get().strip() for v, _ in entries if v.get().strip()]
-            self._ten_goals_save("\n".join(remaining))
+            self._ten_goals_save("\n".join(remaining), goal_id=active_goal["id"])
             _refresh_heading("\n".join(remaining))
             saved_var.set(f"Cleared line #{idx + 1}")
-            self.set_status(f"🗑 Cleared Daily 10 Goal line #{idx + 1}.")
+            self.set_status(f"🗑 Cleared Today's Goal line #{idx + 1}.")
 
         self._register_dockable_room(
             "ten_goals", win,
@@ -12434,11 +12866,12 @@ class BookReader:
                 "add": _focus_next_blank,
                 "save": _save,
                 "delete": _clear_focused_line,
-                "label": "Daily 10 Goals",
+                "label": "Today's Goals",
             },
         )
-
-        _refresh_heading(shown)
+        self._ten_goals_entries = entries
+        goal_pick_var.trace_add("write", _on_goal_pick)
+        _load_for_goal(active_goal["id"])
         entries[0][1].focus_set()
 
     # ---- Job Readiness audit (real-world job self-examination) --------
@@ -12875,7 +13308,7 @@ class BookReader:
                   font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN, fg=_ink(ACCENT_GREEN),
                   activebackground=ACCENT_GREEN, relief=tk.FLAT, padx=8, pady=3,
                   cursor="hand2", borderwidth=0).pack(fill=tk.X, pady=(4, 0))
-        paned.add(left, minsize=200)
+        paned.add(left, minsize=260)
 
         right = tk.Frame(paned, bg=BG_DARK)
         paned.add(right)
@@ -16826,6 +17259,8 @@ class BookReader:
         sub.pack(fill=tk.X, pady=(8, 4))
         sub.bind("<Configure>", lambda e: sub.configure(wraplength=max(120, e.width - 28)))
 
+        # Batch 17 (#5, #6, #7): Plan first, then focus — Quick Start & Focus
+        # Block sit at the END after planning tools; Daily 10 Goals -> Today's Goals.
         tools = [
             ("🎯 Priority Table", self.open_matrix_room, ACCENT_CYAN,
              "Four-box priority table & focus timer"),
@@ -16833,13 +17268,10 @@ class BookReader:
              "Plan your week day by day"),
             ("🧠 Idea Vault", self.open_idea_warehouse, ACCENT_AMBER,
              "Capture & prioritize ideas for later"),
-            ("🚀 Quick Start", self.launch_momentum, ACCENT_ORANGE,
-             "5-second push to begin"),
-            ("🎯 Focus Block", self.open_focus_mode, ACCENT_PURPLE,
-             "Single-task timed sprint"),
-            ("🧭 Your Compass", self.open_v2mom, ACCENT_SKY, WHY_CAPTION),
-            ("✍ Daily 10 Goals", self.open_ten_goals, ACCENT_PINK,
-             "Daily 10-goal writing"),
+            ("🧭 Your Compass", self.open_v2mom, ACCENT_SKY,
+             "If-Then backup plan & success check for your goals"),
+            ("✍ Today's Goals", self.open_ten_goals, ACCENT_PINK,
+             "Up to 10 small daily steps for your goal"),
             ("🪜 Step Checklists", self.open_systems, ACCENT_EMERALD,
              "Step-by-step checklists"),
             ("⚖ Weekly Roles", self.open_weekly_roles, ACCENT_GREEN,
@@ -16852,6 +17284,10 @@ class BookReader:
              "Visual reminder slideshow"),
             ("💼 Job Ready", self.open_job_readiness, ACCENT_EMERALD,
              "Six-pillar real-world job check"),
+            ("🚀 Quick Start", self.launch_momentum, ACCENT_ORANGE,
+             "5-second countdown when you're ready to start"),
+            ("🎯 Focus Block", self.open_focus_mode, ACCENT_PURPLE,
+             "Single-task timed sprint"),
         ]
 
         form_host = tk.Frame(win, bg=BG_DARK)
@@ -17662,17 +18098,20 @@ class BookReader:
         tk.Label(pt_head, text="One primary task for this session",
                  bg=BG_DARK, fg=FG_TEXT, font=("Segoe UI", 11, "bold")
                  ).pack(side=tk.LEFT)
-        # Q17 (2026-12-18): load edited session_primary_task first so edits
-        # survive relaunch, falling back to next_session_primary_task.
+        # Q17 / Batch 17 (#1): word-wrapping single-line field backed by
+        # primary_task_var so long tasks never clip horizontally and multi-line
+        # pastes convert newlines to spaces instead of gluing words together.
         primary_task_var = tk.StringVar(value=loaded_primary_task(state))
-        task_entry = tk.Entry(
+        task_entry = _WrappingSingleLineField(
             fields, textvariable=primary_task_var,
+            min_rows=2, max_rows=4,
             bg=BG_INPUT, fg=FG_TEXT, insertbackground=FG_TEXT,
             font=("Segoe UI", 11), relief=tk.FLAT, bd=0,
+            padx=8, pady=6,
             highlightthickness=2, highlightbackground="#334155",
             highlightcolor=ACCENT_CYAN,
         )
-        task_entry.pack(fill=tk.X, ipady=4, pady=(4, 10))
+        task_entry.pack(fill=tk.X, pady=(4, 10))
         task_entry.bind("<FocusIn>",
                         lambda _e: self._set_mic_target(task_entry), add="+")
         self._attach_clipboard_menu(
@@ -26625,7 +27064,9 @@ class BookReader:
             selectbackground=ACCENT_CYAN, selectforeground="white",
             font=("Consolas", 11), relief=tk.FLAT, bd=0,
             highlightthickness=0, activestyle="none",
+            exportselection=False,
         )
+        self._journal_dirty = False
         sb = tk.Scrollbar(list_frame, command=self._journal_listbox.yview)
         self._journal_listbox.configure(yscrollcommand=sb.set)
         sb.pack(side=tk.RIGHT, fill=tk.Y)
@@ -26758,27 +27199,10 @@ class BookReader:
     def _journal_add_entry_from_toolbar(self) -> bool:
         if not self._journal_context_active():
             return False
-        draft = ""
-        if self._journal_current_id is None:
-            try:
-                draft = self._journal_body.get("1.0", tk.END).rstrip()
-            except tk.TclError:
-                draft = ""
-        if self._journal_current_id is not None:
-            try:
-                self._save_current_journal_entry()
-            except Exception:
-                pass
+        # Batch 17 (#3, owner 2026-12-29): Green Add opens a fresh blank draft
+        # for today WITHOUT writing to SQLite; Yellow Save commits it (enabling
+        # multiple journal entries per day). Protects unsaved typed text.
         self._new_today_journal_entry()
-        if draft and self._journal_current_id is not None:
-            try:
-                self._journal_body.delete("1.0", tk.END)
-                self._journal_body.insert("1.0", draft)
-                self._journal_body.edit_modified(False)
-                self._save_current_journal_entry()
-            except tk.TclError:
-                pass
-        self.set_status("📅 Journal ready for today's entry.")
         return True
 
     def _journal_remove_entry_from_toolbar(self) -> bool:
@@ -26832,87 +27256,107 @@ class BookReader:
             except Exception:
                 pass
             self._journal_save_after_id = None
-            if self._journal_current_id is not None:
-                self._save_current_journal_entry()
         jid, dstr, body = self._journal_records[sel[0]]
         self._journal_current_id = jid
+        self._journal_dirty = False
         self._journal_date_var.set(dstr)
         self._journal_body.delete("1.0", tk.END)
         self._journal_body.insert("1.0", body)
         self._journal_body.edit_modified(False)
 
-    def _new_today_journal_entry(self) -> None:
-        if self._journal_current_id is not None and hasattr(self, "_journal_body"):
-            if self._journal_save_after_id is not None:
-                try:
-                    self.root.after_cancel(self._journal_save_after_id)
-                except Exception:
-                    pass
-                self._journal_save_after_id = None
+    def _new_today_journal_entry(self) -> bool:
+        """Open a fresh blank Journal draft dated today WITHOUT inserting into
+        SQLite yet (Batch 17 #3, owner 2026-12-29). Yellow Save commits it,
+        supporting multiple entries on the same day. Protects unsaved edits."""
+        if self._journal_save_after_id is not None:
             try:
-                self._save_current_journal_entry()
+                self.root.after_cancel(self._journal_save_after_id)
             except Exception:
                 pass
-        today = datetime.now().strftime("%Y-%m-%d")
-        # If today already has an entry, load and focus it.
-        rows = self._db_query(
-            "SELECT id, entry_date, body FROM journal "
-            "WHERE entry_date=? ORDER BY id DESC LIMIT 1",
-            (today,))
-        if rows:
-            jid, dstr, body = rows[0]
-            self._journal_current_id = jid
-            self._journal_date_var.set(dstr)
-            self._journal_body.delete("1.0", tk.END)
-            self._journal_body.insert("1.0", body)
-            self._journal_body.edit_modified(False)
-            self._journal_body.focus_set()
-            return
-        now = datetime.now().isoformat()
-        jid = self._db_exec(
-            "INSERT INTO journal (entry_date, body, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?)", (today, "", now, now))
-        self._journal_current_id = jid
-        self._journal_date_var.set(today)
-        self._journal_body.delete("1.0", tk.END)
-        self._journal_body.edit_modified(False)
-        self._journal_body.focus_set()
-        self._refresh_tab_journal()
-
-    def _on_journal_modified(self, _event=None) -> None:
-        if self._journal_current_id is None:
+            self._journal_save_after_id = None
+        cur_body = ""
+        if hasattr(self, "_journal_body"):
             try:
+                cur_body = self._journal_body.get("1.0", tk.END)
+            except tk.TclError:
+                cur_body = ""
+        action = _draft_state.plan_add_action(
+            self._journal_current_id,
+            bool(getattr(self, "_journal_dirty", False)),
+            _draft_state.is_journal_blank(cur_body),
+        )
+        if action == "warn_unsaved":
+            self.set_status(
+                "⚠ Unsaved journal draft — press 🟡 Save first "
+                "(or 🧹 Clear to discard).")
+            return False
+        today = datetime.now().strftime("%Y-%m-%d")
+        self._journal_current_id = None
+        self._journal_dirty = False
+        self._journal_date_var.set(today)
+        if hasattr(self, "_journal_body"):
+            try:
+                self._journal_body.delete("1.0", tk.END)
                 self._journal_body.edit_modified(False)
+                self._journal_body.focus_set()
             except tk.TclError:
                 pass
-            return
+        if hasattr(self, "_journal_listbox"):
+            try:
+                self._journal_listbox.selection_clear(0, tk.END)
+            except tk.TclError:
+                pass
+        self.set_status(
+            "📅 New journal draft for today — type your note, then press 🟡 Save.")
+        return True
+
+    def _on_journal_modified(self, _event=None) -> None:
+        # Batch 17 (#3): disable silent 1.2s background autosave; track dirty
+        # state only so nothing writes to SQLite until the owner presses 🟡 Save.
         try:
             if not self._journal_body.edit_modified():
                 return
             self._journal_body.edit_modified(False)
         except tk.TclError:
             return
-        if self._journal_save_after_id is not None:
-            try:
-                self.root.after_cancel(self._journal_save_after_id)
-            except Exception:
-                pass
-        self._journal_save_after_id = self.root.after(
-            1200, self._save_current_journal_entry)
+        self._journal_dirty = True
 
-    def _save_current_journal_entry(self) -> None:
-        if self._journal_current_id is None:
-            messagebox.showinfo(
-                "Pick or create",
-                "Select an entry on the left, or click '+ Today' to start one.")
-            return
+    def _save_current_journal_entry(self) -> bool:
         body = self._journal_body.get("1.0", tk.END).rstrip()
-        self._db_exec(
-            "UPDATE journal SET body=?, updated_at=? WHERE id=?",
-            (body, datetime.now().isoformat(), self._journal_current_id))
+        action = _draft_state.plan_save_action(
+            self._journal_current_id,
+            _draft_state.is_journal_blank(body),
+        )
+        if action == "refuse_empty":
+            self.set_status("⚠ Nothing to save yet — type your journal entry first.")
+            return False
+        now = datetime.now().isoformat()
+        if action == "insert":
+            dstr = (self._journal_date_var.get() or "").strip() or datetime.now().strftime("%Y-%m-%d")
+            jid = self._db_exec(
+                "INSERT INTO journal (entry_date, body, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?)", (dstr, body, now, now))
+            self._journal_current_id = jid
+            self._journal_date_var.set(dstr)
+        else:
+            self._db_exec(
+                "UPDATE journal SET body=?, updated_at=? WHERE id=?",
+                (body, now, self._journal_current_id))
         self._journal_save_after_id = None
-        self.set_status("Journal entry saved.")
+        self._journal_dirty = False
+        self.set_status("💾 ✓ Journal entry saved.")
         self._refresh_tab_journal()
+        if hasattr(self, "_journal_listbox") and self._journal_current_id is not None:
+            for idx, rec in enumerate(getattr(self, "_journal_records", ())):
+                if rec[0] == self._journal_current_id:
+                    try:
+                        self._journal_listbox.selection_clear(0, tk.END)
+                        self._journal_listbox.selection_set(idx)
+                        self._journal_listbox.see(idx)
+                    except tk.TclError:
+                        pass
+                    break
+        return True
 
     def _journal_toggle_mic(self) -> None:
         """Voice-dictate into the journal entry (or stop if listening)."""
@@ -26961,16 +27405,13 @@ class BookReader:
         self._matrix_set_read_btn(reading=True)
 
     def _clear_current_journal_entry(self) -> None:
-        """Empty the currently-loaded entry's body and persist the change.
-        Ctrl+Z still undoes within the session if the user changes their
-        mind. If no entry is loaded, no-ops."""
-        if self._journal_current_id is None:
-            messagebox.showinfo(
-                "No entry selected",
-                "Click an entry on the left, or '+ Today' to start one.")
-            return
+        """Empty the currently-loaded draft or entry's body.
+        On an unsaved draft (_journal_current_id is None), clears the draft
+        without writing to SQLite; on a saved entry, clears and saves."""
         try:
             if not self._journal_body.get("1.0", tk.END).strip():
+                self._journal_dirty = False
+                self.set_status("📅 Journal editor is already empty.")
                 return
         except tk.TclError:
             return
@@ -26978,12 +27419,16 @@ class BookReader:
             "Clear journal entry?",
             "Erase this entry's text?\n\n"
             "(Ctrl+Z to undo within the session.)",
+            parent=getattr(self, "_study_win", None) or self.root,
         ):
             try:
                 self._journal_body.delete("1.0", tk.END)
+                self._journal_body.edit_modified(False)
             except tk.TclError:
                 return
-            self._save_current_journal_entry()
+            self._journal_dirty = False
+            if self._journal_current_id is not None:
+                self._save_current_journal_entry()
             self.set_status("Journal entry cleared.")
 
     def _delete_selected_journal(self) -> None:
@@ -28435,6 +28880,7 @@ class BookReader:
         lb = tk.Listbox(lbw, width=24, bg=BG_INPUT, fg=FG_TEXT,
                         selectbackground=ACCENT_SLATE, selectforeground="white",
                         relief=tk.FLAT, font=("Segoe UI", 10), activestyle="none",
+                        exportselection=False,
                         highlightthickness=0)
         # Wide, always-visible slider (the trough color shows even with a short
         # list, so it doesn't look "missing" until you have enough notes).
@@ -28462,6 +28908,13 @@ class BookReader:
         tk.Label(trow, text="Title", bg=BG_DARK, fg=FG_TEXT,
                  font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
         self._study_notes_title_var = tk.StringVar()
+        self._study_notes_dirty = False
+        self._study_notes_auto_stamp = ""
+        self._study_notes_loading = False
+        def _on_sn_title_change(*_a):
+            if not getattr(self, "_study_notes_loading", False):
+                self._study_notes_dirty = True
+        self._study_notes_title_var.trace_add("write", _on_sn_title_change)
         title_entry = tk.Entry(trow, textvariable=self._study_notes_title_var,
                                bg=BG_INPUT, fg=FG_TEXT, insertbackground=FG_TEXT,
                                relief=tk.FLAT, font=("Segoe UI", 11))
@@ -28606,44 +29059,57 @@ class BookReader:
         if not r:
             return
         title, body = r[0]
-        self._study_notes_entry_id = eid
-        self._study_notes_title_var.set(title or "")
-        w = self._study_notes_widget
+        self._study_notes_loading = True
         try:
-            w.delete("1.0", tk.END)
-            if body:
-                w.insert("1.0", body)
-            w.edit_modified(False)
-        except tk.TclError:
-            pass
-
-    def _new_study_note(self) -> None:
-        """Blank the editor for a fresh entry and auto-stamp the title with the
-        current date + time (metadata tag) — user types their own label after."""
-        self._cancel_study_notes_autosave()
-        self._study_notes_entry_id = None
-        stamp = datetime.now().strftime("%a %b %d, %Y · %H:%M — ")
-        tv = getattr(self, "_study_notes_title_var", None)
-        if tv is not None:
-            tv.set(stamp)
-        # Drop the caret at the end of the stamp so dictation/typing flows on.
-        te = getattr(self, "_study_notes_title_entry", None)
-        if te is not None:
-            try:
-                te.focus_set()
-                te.icursor(tk.END)
-            except tk.TclError:
-                pass
-        w = getattr(self, "_study_notes_widget", None)
-        if w is not None:
+            self._study_notes_entry_id = eid
+            self._study_notes_auto_stamp = ""
+            self._study_notes_title_var.set(title or "")
+            w = self._study_notes_widget
             try:
                 w.delete("1.0", tk.END)
+                if body:
+                    w.insert("1.0", body)
                 w.edit_modified(False)
             except tk.TclError:
                 pass
-        lb = getattr(self, "_study_notes_listbox", None)
-        if lb is not None:
-            lb.selection_clear(0, tk.END)
+            self._study_notes_dirty = False
+        finally:
+            self._study_notes_loading = False
+
+    def _new_study_note(self) -> None:
+        """Blank the editor for a fresh entry and auto-stamp the title with the
+        current date + time (metadata tag) — user types their own label after.
+        Batch 17 (#3): writes 0 DB rows until the owner presses 🟡 Save."""
+        self._cancel_study_notes_autosave()
+        self._study_notes_loading = True
+        try:
+            self._study_notes_entry_id = None
+            stamp = datetime.now().strftime("%a %b %d, %Y · %H:%M — ")
+            self._study_notes_auto_stamp = stamp
+            tv = getattr(self, "_study_notes_title_var", None)
+            if tv is not None:
+                tv.set(stamp)
+            # Drop the caret at the end of the stamp so dictation/typing flows on.
+            te = getattr(self, "_study_notes_title_entry", None)
+            if te is not None:
+                try:
+                    te.focus_set()
+                    te.icursor(tk.END)
+                except tk.TclError:
+                    pass
+            w = getattr(self, "_study_notes_widget", None)
+            if w is not None:
+                try:
+                    w.delete("1.0", tk.END)
+                    w.edit_modified(False)
+                except tk.TclError:
+                    pass
+            lb = getattr(self, "_study_notes_listbox", None)
+            if lb is not None:
+                lb.selection_clear(0, tk.END)
+            self._study_notes_dirty = False
+        finally:
+            self._study_notes_loading = False
 
     def _delete_study_note(self) -> None:
         eid = getattr(self, "_study_notes_entry_id", None)
@@ -28730,8 +29196,8 @@ class BookReader:
         return True
 
     def _on_study_notes_modified(self) -> None:
-        """Debounced autosave on every edit — same 1.5 s timer the
-        Notes panel and Matrix quadrants use."""
+        """Batch 17 (#3): track unsaved draft state only — no silent background
+        autosave behind the owner's back. Yellow Save commits to SQLite."""
         w = self._study_notes_widget
         if w is None:
             return
@@ -28741,24 +29207,29 @@ class BookReader:
             w.edit_modified(False)
         except tk.TclError:
             return
-        if self._study_notes_save_after_id is not None:
-            try:
-                self.root.after_cancel(self._study_notes_save_after_id)
-            except Exception:
-                pass
-        self._study_notes_save_after_id = self.root.after(
-            1500, self._save_study_notes)
+        if not getattr(self, "_study_notes_loading", False):
+            self._study_notes_dirty = True
 
-    def _save_study_notes(self) -> None:
+    def _save_study_notes(self) -> bool:
         """Save the editor's contents as the current note entry — INSERT a new
-        one (and archive it on the left) or UPDATE the open one."""
+        one (and archive it on the left) or UPDATE the open one. Refuses blank
+        or untouched auto-stamp drafts visibly (Law 3 / Batch 17 #3)."""
         w = getattr(self, "_study_notes_widget", None)
         if w is None or getattr(self, "_study_notes_title_var", None) is None:
-            return
+            return False
         try:
             body = w.get("1.0", tk.END).rstrip()
         except tk.TclError:
-            return
+            return False
+        raw_title = self._study_notes_title_var.get()
+        is_blank = _draft_state.is_study_note_blank(
+            raw_title, body, getattr(self, "_study_notes_auto_stamp", ""))
+        action = _draft_state.plan_save_action(
+            getattr(self, "_study_notes_entry_id", None), is_blank)
+        if action == "refuse_empty":
+            self.set_status(
+                "⚠ Nothing to save yet — type a study note title or text first.")
+            return False
         # QA-11 (2026-12-03): the auto-stamp ENDS in " — " because it is
         # prefilled into the entry box and the user types after it, so
         # the separator cannot be dropped there. If nothing was typed it
@@ -28766,13 +29237,15 @@ class BookReader:
         # "Mon Nov 16, 2026 · 21:23 —". The repair belongs here, at save.
         title = _labels.clean_title(self._study_notes_title_var.get())
         if not title and not body.strip():
-            return                       # nothing to save
+            self.set_status(
+                "⚠ Nothing to save yet — type a study note title or text first.")
+            return False
         if not title:                    # derive a title from the first line
             title = _labels.clean_title(
                 body.strip().split("\n", 1)[0][:40])
         now = datetime.now().isoformat()
         try:
-            if self._study_notes_entry_id is None:
+            if action == "insert":
                 eid = self._db_exec(
                     "INSERT INTO study_note_entries (title,body,created_at,"
                     "updated_at) VALUES (?,?,?,?)", (title, body, now, now))
@@ -28782,21 +29255,18 @@ class BookReader:
                     "UPDATE study_note_entries SET title=?,body=?,updated_at=? "
                     "WHERE id=?", (title, body, now, self._study_notes_entry_id))
             self._study_notes_save_after_id = None
+            self._study_notes_dirty = False
+            self._study_notes_auto_stamp = ""
             self._refresh_study_notes_list(select_id=self._study_notes_entry_id)
-            # QA-12 (2026-12-03): a note carried two times that disagreed
-            # by 46 minutes and the app never said which was which. The
-            # stamping points are confirmed in code: the TITLE is stamped
-            # by _new_study_note when + New is pressed, and created_at
-            # here when Save is pressed, so the gap is how long he spent
-            # writing. That is worth keeping -- it records when a thought
-            # started as well as when it was filed -- so the fix is to
-            # LABEL it, not to remove it.
+            # QA-12 (2026-12-03): label both times clearly.
             self.set_status(
                 f"📝 Saved note: {title or '(untitled)'} · "
                 f"saved {datetime.now().strftime('%H:%M')} "
                 f"(the time in the title is when you started it)")
+            return True
         except Exception as e:
             self.set_status(f"📝 Study note save failed: {e}")
+            return False
 
     def _clear_study_notes(self) -> None:
         w = getattr(self, "_study_notes_widget", None)
@@ -28804,6 +29274,7 @@ class BookReader:
             return
         try:
             if not w.get("1.0", tk.END).strip():
+                self._study_notes_dirty = False
                 return
         except tk.TclError:
             return
@@ -28811,13 +29282,16 @@ class BookReader:
             "Clear this note?",
             "Erase the text in this note?\n\n"
             "(Ctrl+Z to undo within the session.)",
+            parent=getattr(self, "_study_win", None) or self.root,
         ):
             try:
                 w.delete("1.0", tk.END)
                 w.edit_modified(False)
             except tk.TclError:
                 return
-            self.set_status("📝 Note cleared (Save to keep it empty).")
+            if self._study_notes_entry_id is None:
+                self._study_notes_dirty = False
+            self.set_status("📝 Note cleared (press 🟡 Save to keep it empty).")
 
     def add_text_to_study_notes(self, text: str,
                                   source_label: str = "") -> bool:
@@ -31231,10 +31705,19 @@ class BookReader:
         skills_t = _ftext("Skills / knowledge needed", 2)
         people_t = _ftext("People or groups to work with", 2)
         action_t = _ftext("Plan of action (one step per line)", 4)
+        # Batch 17 (#6): consolidated Compass fields live directly on Goals so
+        # Vision/Why/Methods/Obstacles are never asked twice.
+        if_then_t = _ftext(
+            "If-Then plan — “If <obstacle> happens, then I will …” (optional)", 2)
+        measurement_t = _ftext(
+            "Measurement — how will you know you've arrived? (optional)", 2)
 
         # 🎤 dictate + 🔊 read for the worksheet fields. Click into a field,
         # then 🎤 Voice to dictate into it or 🔊 Read to hear it back (proofread).
-        _goal_text_fields = [why_t, obstacles_t, skills_t, people_t, action_t]
+        _goal_text_fields = [
+            why_t, obstacles_t, skills_t, people_t, action_t,
+            if_then_t, measurement_t,
+        ]
         gfocus = {"w": why_t}
         for _w in [title_e, target_e] + _goal_text_fields:
             _w.bind("<FocusIn>",
@@ -31645,13 +32128,14 @@ class BookReader:
                 r = self._db_query(
                     "SELECT title,life_area,why,obstacles,skills_needed,"
                     "people_needed,action_plan,target_date,progress,status,"
-                    "baseline,target_level FROM goals WHERE id=?", (gid,))
+                    "baseline,target_level,if_then,measurement "
+                    "FROM goals WHERE id=?", (gid,))
             except Exception:
                 r = []
             if not r:
                 return
             (gtitle, area, why, obst, skills, people, action, target,
-             prog, status, baseline, target_level) = r[0]
+             prog, status, baseline, target_level, if_then, meas) = r[0]
             state["id"] = gid
             _set_mode()                 # GATE-32 P1: entering edit mode
             _set_title(gtitle or "")
@@ -31686,6 +32170,7 @@ class BookReader:
             _set_text(why_t, why); _set_text(obstacles_t, obst)
             _set_text(skills_t, skills); _set_text(people_t, people)
             _set_text(action_t, action)
+            _set_text(if_then_t, if_then); _set_text(measurement_t, meas)
             _draw_goal_graph()
             # W-11b: the form is now authoritative -- it holds exactly
             # what the database holds, so this is the reference every
@@ -31872,7 +32357,8 @@ class BookReader:
             status_var.set("active")
             progress_s.set(0)
             baseline_s.set(1); target_s.set(10); now_s.set(1)
-            for t in (why_t, obstacles_t, skills_t, people_t, action_t):
+            for t in (why_t, obstacles_t, skills_t, people_t, action_t,
+                      if_then_t, measurement_t):
                 t.delete("1.0", tk.END)
             # D-02a (2026-12-10): this function replaced every other
             # field and left day_e and its flag alone, so a "fresh" form
@@ -31956,22 +32442,24 @@ class BookReader:
                 status_var.get(),
                 int(baseline_s.get()),
                 int(target_s.get()),
+                if_then_t.get("1.0", tk.END).strip(),
+                measurement_t.get("1.0", tk.END).strip(),
             )
             try:
                 if state["id"] is None:
                     gid = self._db_exec(
                         "INSERT INTO goals (title,life_area,why,obstacles,"
                         "skills_needed,people_needed,action_plan,target_date,"
-                        "progress,status,baseline,target_level,"
-                        "created_at,updated_at) "
-                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", fields + (now, now))
+                        "progress,status,baseline,target_level,if_then,"
+                        "measurement,created_at,updated_at) "
+                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", fields + (now, now))
                     state["id"] = gid
                 else:
                     self._db_exec(
                         "UPDATE goals SET title=?,life_area=?,why=?,obstacles=?,"
                         "skills_needed=?,people_needed=?,action_plan=?,"
                         "target_date=?,progress=?,status=?,baseline=?,"
-                        "target_level=?,updated_at=? "
+                        "target_level=?,if_then=?,measurement=?,updated_at=? "
                         "WHERE id=?", fields + (now, state["id"]))
                 # Show the goal where it actually landed: saving into another
                 # area moves the view with it, rather than refreshing a list
@@ -32358,6 +32846,12 @@ class BookReader:
             state["view_area"] = None
             _refresh_list(select_id=state["id"])
 
+        def _open_goal_by_id(gid: int):
+            state["view_area"] = None
+            _refresh_list(select_id=gid)
+            _load(gid)
+        self._open_goals_on_id = _open_goal_by_id
+
         # Q61/Q62 (Batch 16): Pure Traffic Light home base — remove redundant
         # bottom-left +New / Save / Delete buttons and register explicit hooks
         # so Toolbar 🟢 Add, 🟡 Save, and 🔴 Delete drive Goals directly.
@@ -32735,7 +33229,8 @@ class BookReader:
             body = tk.Frame(d, bg=BG_DARK)
             body.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
 
-            bvar = tk.StringVar(value=starting_what(_primary))
+            _handoff = self._load_handoff_state() or {}
+            bvar = tk.StringVar(value=starting_what(loaded_primary_task(_handoff)))
             date_var = tk.StringVar(value=(day_var.get().strip()
                                            or date.today().strftime("%Y-%m-%d")))
             time_var = tk.StringVar(value=DEFAULT_TIME)
@@ -34035,7 +34530,7 @@ class BookReader:
         task_lbl.pack(pady=(8, 8), expand=True, fill=tk.X)
         center_f.bind("<Configure>", lambda e: task_lbl.configure(
             wraplength=max(240, e.width - 40)))
-        mantra = tk.Label(center_f, text="Do it now!", bg=FBG, fg=ACCENT_AMBER,
+        mantra = tk.Label(center_f, text="Ready when you are", bg=FBG, fg=ACCENT_AMBER,
                           font=("Segoe UI", 18, "italic"))
         mantra.pack(pady=(0, 6))
         timer_var = tk.StringVar(value="")

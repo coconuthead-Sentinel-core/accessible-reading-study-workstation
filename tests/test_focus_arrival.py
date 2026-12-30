@@ -26,7 +26,7 @@ class FocusArrivalTest(unittest.TestCase):
 
     def test_greeting_waits_until_the_clock_is_running(self):
         self.assertEqual(focus_greeting(False), "")
-        self.assertEqual(focus_greeting(True), "Do it now!")
+        self.assertEqual(focus_greeting(True), "Ready when you are")
 
     def test_default_minutes_say_minutes(self):
         self.assertEqual(default_focus_minutes(), "30 min")
