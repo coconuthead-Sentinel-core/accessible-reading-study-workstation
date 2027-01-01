@@ -24,6 +24,11 @@ send2trash>=1.8.0          # recoverable deletes from the Library
 pyspellchecker>=0.8.0      # offline spelling suggestions for the Voice Memory Spelling Helper
 fsrs                       # py-fsrs — MIT-licensed FSRS spaced-repetition scheduler (lyceum/srs.py)
 
+# --- Optional: cloud AI escalation (BYOK Gemini API — gemini-helium) -------
+# Strictly opt-in: Sentinel stays 100% offline-capable without it. Set
+# GEMINI_API_KEY as a Windows User Environment Variable (never in Git/OneDrive).
+# google-genai>=3.8.0      # Interactions API client (gemini_brain.py)
+
 # --- Optional: onboard-assistant voice & accessibility ---------------------
 # All guarded by try/except — the app runs fine without them; each only enables
 # its own feature. The local AI itself needs Ollama installed separately.

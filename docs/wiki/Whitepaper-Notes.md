@@ -837,3 +837,6 @@ the day was not a wrong value but an **empty** one — three tests reading
 every GUI variable as `""` because two interpreters disagreed about
 which was the default, with nothing raised anywhere. A test that
 compares against emptiness reports agreement.
+
+
+**2026-12-31 — optional cloud escalation without breaking local-first.** Stage 1 added an opt-in BYOK Gemini Interactions API client (`lyceum/gemini_client.py` + `gemini_brain.py`) and clipboard screenshot/PDF input in AI Chat while keeping local Ollama as the default and preserving 100% offline usability. During real-Tk verification, switching the Cloud worker callback from worker-thread `parent.after(0, ...)` to main-thread `parent.after(25, _poll_cloud)` eliminated a silent cross-thread Tcl delivery failure when `mainloop()` is not active, and isolating `study_db.STUDY_DIR` in the new UI test prevented test-time `init_study_db()` from reaching OneDrive's backup folder.

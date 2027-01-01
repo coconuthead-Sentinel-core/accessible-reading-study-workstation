@@ -684,3 +684,67 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
       persist active_goal_id in HANDOFF_STATE.json and render "🎯 Working on: <goal>" + Goal picker above the 10 steps
   ```
 
+
+---
+
+## Stage 1 — Optional BYOK Gemini API Client (`gemini-helium`) & Clipboard Screenshot Paste in AI Chat (2026-12-31)
+- **Area:** `lyceum/gemini_client.py`, `gemini_brain.py`, `sentinel_personal_development.py`, `docs/SCOPE.md` · **Branch:** `antigravity/gemini-api-client-2026-12-31` · **Guard:** `tests/test_gemini_client.py`, `tests/test_ai_chat_gemini_ui.py`, `tests/test_ai_chat_send_gate.py`, `tests/test_designlaws.py`, `tests/test_ip_terms_gate.py`
+- **Proof:** The onboard 3B Ollama specialist (`~1,000`-word budget, text-only) could not inspect screenshots, PDFs, or multi-step budget/insurance math, while cloud API wiring must never break Sentinel's offline-first contract or persist secrets into Git/OneDrive. Separating a stdlib-only payload/validation/error kernel (`lyceum/gemini_client.py`) from an optional `try/except ImportError` `google-genai` adapter (`gemini_brain.py`) enforces `store=False`, reads `GEMINI_API_KEY` live from OS environment variables without storing it, and rejects deprecated models in favor of `gemini-helium`. Wiring an opt-in Row-0 engine picker (default `💻 Local (Offline)`), `🖼 Paste img` + smart `Ctrl+V` clipboard screenshot capture (`PIL.ImageGrab`), image/PDF attachment encoding, and main-thread `after()` reply polling keeps all Batch 14/15 `32 pt OpenDyslexic` contracts intact while delivering multimodal cloud escalation. Verified by 14 new headless + real-Tk tests and full zero-skip `scripts/ci_test_gate.py` (`ran 1521 | failures 0 | errors 0 | skipped 0`); owner live-key walkthrough pending.
+- **Pseudocode:**
+  ```text
+  # Pure stdlib core (lyceum/gemini_client.py)
+  function check_status(api_key, sdk_installed, model="gemini-helium"):
+      validate model (reject deprecated 1.5/2.0/2.5/3.0/4-argon)
+      return GeminiStatus(ready=sdk_installed and bool(strip(api_key)), never store key)
+
+  function build_interaction_payload(prompt, system_text, context_text, history_turns, attachments, model, thinking_level):
+      assemble context + last N turns + user prompt (or DEFAULT_MEDIA_PROMPT when media-only)
+      input = [image/document base64 blocks..., {"type":"text","text": assembled}] if attachments else assembled
+      return {model, input, system_instruction, store: False, generation_config: {thinking_level}}
+
+  # Optional adapter (gemini_brain.py)
+  GeminiBrain.ask(...):
+      recheck() -> read GEMINI_API_KEY live from os.environ
+      client = genai.Client(api_key=key, http_options={"timeout": timeout_ms})
+      resp = client.interactions.create(**payload)
+      return extract_output_text(resp) or None (sanitized error in last_error)
+
+  # AI Chat shell wiring (sentinel_personal_development.py)
+  Row 0: [💻 Local (Offline) | ✦ Gemini Helium] (default Local) + live status
+  Row 3: [📎 Attach (docs/PDF/images)] [🖼 Paste img] + removable chip + mode-aware meter
+  Row 4: Ctrl+V pastes clipboard image only when no plain text is on clipboard
+  _send():
+      if local: refuse attached image loudly (keep draft+image); else run Local Specialist unchanged
+      if cloud: recheck() -> if unready, post setup guide & keep draft;
+                else run worker thread + main-thread parent.after(25, _poll_cloud) to render reply & clear media
+  ```
+
+---
+
+## Option A — Multi-Entry `🔑 Keys & Vault` in Track (Windows Credential Manager) & Auto Gemini Key Lookup (2027-01-01)
+- **Area:** `lyceum/secret_store.py`, `gemini_brain.py`, `lyceum/gemini_client.py`, `sentinel_personal_development.py` · **Branch:** `antigravity/gemini-api-client-2026-12-31` · **Guard:** `tests/test_secret_store.py`, `tests/test_keys_vault_ui.py`, `tests/test_gemini_client.py`, `tests/test_qa_batch16_campus_ux_2026_12_23.py`
+- **Proof:** Storing API keys or personal passwords in `study.db` or `HANDOFF_STATE.json` would expose secrets into OneDrive backups, while requiring PowerShell `setx` added friction for setting `GEMINI_API_KEY`. Building a pure stdlib Windows Credential Manager layer (`lyceum/secret_store.py` via `advapi32.dll` with `CRED_PERSIST_LOCAL_MACHINE` and `SentinelForge:` prefix plus `temp_vault()` test isolation) keeps every secret OS-encrypted on the local Windows profile with zero bytes touching SQLite, OneDrive, or Git. Wiring `resolve_gemini_api_key()` into `gemini_brain.py` and adding a dockable Master–Detail `🔑 Keys & Vault` room in **📊 Track** (1-click `✦ Gemini API Key` slot, multi-entry list, `👁 Show/Hide`, 30s auto-clearing Copy, `🔒 Password Strength` button, wipe on close) lets the owner enter their Gemini API key once and store additional local entries safely. Verified by 9 new headless + real-Tk tests and full zero-skip `scripts/ci_test_gate.py` (`ran 1530 | failures 0 | errors 0 | skipped 0`); owner live Windows walkthrough pending.
+- **Pseudocode:**
+  ```text
+  # lyceum/secret_store.py (stdlib + ctypes advapi32)
+  WindowsCredentialBackend(prefix="SentinelForge:"):
+      save(entry)       -> CredWriteW(CRED_TYPE_GENERIC, CRED_PERSIST_LOCAL_MACHINE, UTF-8 blob, UserName=account, Comment=note)
+      get(name)         -> CredReadW -> SecretEntry (CredFree in finally)
+      list_summaries()  -> CredEnumerateW("SentinelForge:*") -> SecretSummary without blobs (CredFree in finally)
+      delete(name)      -> CredDeleteW -> bool
+
+  resolve_gemini_api_key(env_value, vault):
+      if strip(env_value): return (strip(env_value), "env")
+      entry = vault.get("Gemini API Key")
+      if entry and strip(entry.secret): return (strip(entry.secret), "vault")
+      return ("", "none")
+
+  # sentinel_personal_development.py
+  open_track_hub(): add ("🔑 Keys & Vault", self.open_keys_vault, ACCENT_AMBER, ...)
+  open_keys_vault():
+      Master-Detail room registered with Follow-Me Toolbar ("keys_vault")
+      left:  [✦ Gemini API Key] quick slot + [+ New entry] + Listbox(exportselection=False, no secrets shown)
+      right: Name, Account, Secret(show="•") + [👁 Show/Hide], Note, [💾 Save], [📋 Copy (30s clear)], [🗑 Delete]
+      on save of Gemini API Key -> gbrain.recheck() + refresh live AI Chat status bar
+      on close -> wipe all StringVars
+  ```

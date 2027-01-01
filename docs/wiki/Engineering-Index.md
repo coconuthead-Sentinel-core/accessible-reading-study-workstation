@@ -70,6 +70,8 @@ start at the
 [Sentinel Running Fix Log](Sentinel-Fix-Log.md) (governed by
 [.claude/skills/sentinel-fix-log/SKILL.md](../../.claude/skills/sentinel-fix-log/SKILL.md)),
 [Modern Campus CS/HCI & Fluent 2 Skill](../../.claude/skills/modern-hci-ux/SKILL.md),
+[Stage 1 Optional BYOK Gemini API Client Work Order (2026-12-31)](../work-orders/WO-2026-12-31-gemini-api-client.md),
+[Option A Multi-Entry Keys & Vault (Windows Credential Manager) Work Order (2027-01-01)](../work-orders/WO-2027-01-01-keys-vault-credman.md),
 [Shop Foreman Handoff Log (2026-12-23)](../foreman/FOREMAN_LOG_2026-12-23.md),
 [Batch 16 Work Order & Nano Banana Diagram](../work-orders/QA-BATCH-2026-12-23-batch16-campus-ux-follow-me-toolbar.md),
 [Shop Foreman Handoff Log (2026-12-20)](../foreman/FOREMAN_LOG_2026-12-20.md),
