@@ -6649,24 +6649,88 @@ class BookReader:
             pass
 
     def _ai_chat_attach_file(self) -> None:
-        """📎 Attach a file to the chat: extract its text and hand it to the
-        assistant as context with the next message. Documents go through the
-        app's extractor (.txt/.md/.docx/.pdf/.html/.rtf); spreadsheets
-        (.xlsx/.xlsm/.csv) through the index extractor — read-only, rows
-        rendered as readable lines."""
+        """📎 Attach a document, spreadsheet, PDF, or image to AI Chat.
+
+        Text/office docs extract readable text for both Local and Cloud modes.
+        Images (.png/.jpg/.webp/.gif/.bmp) and inline-sized PDFs (<= 14 MB)
+        are also encoded as native multimodal attachments for optional
+        ✦ Gemini Helium analysis.
+        """
         from tkinter import filedialog
+        from lyceum import gemini_client as _gc
+
+        parent_win = getattr(self, "_study_win", None) or self.root
         path = filedialog.askopenfilename(
-            title="Attach a file for the assistant",
-            filetypes=[("Readable files",
-                        "*.txt *.md *.docx *.pdf *.html *.htm *.rtf "
-                        "*.xlsx *.xlsm *.csv"),
-                       ("Excel / CSV", "*.xlsx *.xlsm *.csv"),
-                       ("All files", "*.*")])
+            parent=parent_win,
+            title="Attach a file or image for the assistant",
+            filetypes=[
+                ("Docs, PDFs & Images",
+                 "*.txt *.md *.docx *.pdf *.html *.htm *.rtf "
+                 "*.xlsx *.xlsm *.csv *.png *.jpg *.jpeg *.webp *.gif *.bmp"),
+                ("Images (for Gemini Helium)",
+                 "*.png *.jpg *.jpeg *.webp *.gif *.bmp"),
+                ("PDF & Office files",
+                 "*.pdf *.docx *.xlsx *.xlsm *.csv *.txt *.md"),
+                ("All files", "*.*"),
+            ])
         if not path:
             return
         name = os.path.basename(path)
+        ext = os.path.splitext(path)[1].lower()
+
+        # Native image files -> attach for multimodal Gemini Helium vision
+        if ext in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"):
+            try:
+                width, height = 0, 0
+                if ext == ".bmp":
+                    import io
+                    from PIL import Image
+                    with Image.open(path) as im:
+                        width, height = im.size
+                        buf = io.BytesIO()
+                        im.convert("RGB").save(buf, format="PNG")
+                        raw = buf.getvalue()
+                    mime = "image/png"
+                    enc_name = os.path.splitext(name)[0] + ".png"
+                else:
+                    with open(path, "rb") as fh:
+                        raw = fh.read()
+                    mime = _gc.classify_file_mime(name) or "image/png"
+                    enc_name = name
+                    try:
+                        from PIL import Image
+                        with Image.open(path) as im:
+                            width, height = im.size
+                    except Exception:
+                        pass
+                att, err = _gc.encode_media_bytes(
+                    raw, name=enc_name, mime_type=mime,
+                    width=width, height=height, source="file",
+                )
+            except Exception as exc:
+                att, err = None, f"Couldn't read image {name}: {exc}"
+            if att is None:
+                _qlog(f"ai-attach-img: failed {name}: {err}")
+                self._set_attach_label(f"⚠ {err}", "#fca5a5")
+                return
+            self._ai_media_attachments = [att]
+            self._set_attach_label(_gc.format_attachment_chip(att), FG_TEXT)
+            self._ai_update_budget_meter()
+            mode_var = getattr(self, "_ai_mode_var", None)
+            mode_key = _gc.mode_key_for_label(mode_var.get()) if mode_var else "local"
+            try:
+                if mode_key == "local":
+                    self.set_status(
+                        f"🖼 {att.name} attached — switch to ✦ Gemini Helium at the top to analyze images."
+                    )
+                else:
+                    self.set_status(f"🖼 {att.name} attached for Gemini Helium.")
+            except Exception:
+                pass
+            return
+
+        # Text / Office / PDF files
         try:
-            ext = os.path.splitext(path)[1].lower()
             if ext in (".xlsx", ".xlsm", ".csv"):
                 from lyceum.doc_index import extract_text as _dx_extract
                 text = _dx_extract(path) or ""
@@ -6674,15 +6738,36 @@ class BookReader:
                 text = self._extract_text(path) or ""
         except Exception:
             text = ""
-        if not text.strip():
+
+        # For PDFs, also keep native bytes (<= 14 MB) so Gemini Helium can see
+        # visual tables, forms, and scanned pages directly.
+        pdf_media = None
+        if ext == ".pdf":
+            try:
+                with open(path, "rb") as fh:
+                    raw_pdf = fh.read()
+                pdf_media, _pdf_err = _gc.encode_media_bytes(
+                    raw_pdf, name=name, mime_type="application/pdf", source="file"
+                )
+            except Exception:
+                pdf_media = None
+
+        if not text.strip() and pdf_media is None:
             self._ai_attachment = None
             self._set_attach_label(f"⚠ couldn't read {name}", "#fca5a5")
             return
         CAP = 2_000_000   # keep the whole doc (capped); we retrieve from it per-question
-        self._ai_attachment = {"name": name, "text": text[:CAP]}
-        kb = max(1, len(text) // 1024)
-        hint = "relevant part trimmed to fit" if len(text) > 4000 else "fits cleanly"
-        self._set_attach_label(f"📎 {name} ({kb} KB — {hint})    ✕ remove", FG_TEXT)
+        self._ai_attachment = {
+            "name": name,
+            "text": text[:CAP],
+            "media": pdf_media,
+        }
+        if text.strip():
+            kb = max(1, len(text) // 1024)
+            hint = "relevant part trimmed to fit" if len(text) > 4000 else "fits cleanly"
+            self._set_attach_label(f"📎 {name} ({kb} KB — {hint})    ✕ remove", FG_TEXT)
+        else:
+            self._set_attach_label(_gc.format_attachment_chip(pdf_media), FG_TEXT)
         look_var = getattr(self, "_ai_look_in_var", None)
         if look_var is not None:
             try:
@@ -6690,10 +6775,111 @@ class BookReader:
                 look_var.set(_cs.source_label_for_key("file"))
             except Exception:
                 pass
+        self._ai_update_budget_meter()
+
+    def _ai_chat_paste_image(self, *, silent_if_empty: bool = False) -> bool:
+        """🖼 Paste a screenshot or copied image from the Windows clipboard into AI Chat."""
+        import io
+        from lyceum import gemini_client as _gc
+
+        try:
+            from PIL import Image, ImageGrab
+        except Exception as exc:
+            _qlog(f"ai-paste-img: Pillow unavailable: {exc!r}")
+            if not silent_if_empty:
+                self._set_attach_label("⚠ Pillow is required for clipboard images", "#fca5a5")
+                try:
+                    self.set_status("⚠ Clipboard image paste needs Pillow installed.")
+                except Exception:
+                    pass
+            return False
+
+        try:
+            clip = ImageGrab.grabclipboard()
+        except Exception as exc:
+            _qlog(f"ai-paste-img: grabclipboard failed: {exc!r}")
+            clip = None
+
+        att = None
+        err = ""
+        if isinstance(clip, Image.Image):
+            try:
+                width, height = clip.size
+                buf = io.BytesIO()
+                clip.save(buf, format="PNG")
+                att, err = _gc.encode_media_bytes(
+                    buf.getvalue(),
+                    name="Screenshot.png",
+                    mime_type="image/png",
+                    width=width,
+                    height=height,
+                    source="clipboard",
+                )
+            except Exception as exc:
+                att, err = None, f"Could not encode clipboard image: {exc}"
+        elif isinstance(clip, list) and clip:
+            # Windows Explorer Ctrl+C copies a list of file paths
+            for fpath in clip:
+                if not isinstance(fpath, str) or not os.path.isfile(fpath):
+                    continue
+                mime = _gc.classify_file_mime(fpath)
+                if not mime:
+                    continue
+                try:
+                    with open(fpath, "rb") as fh:
+                        raw = fh.read()
+                    width, height = 0, 0
+                    if mime.startswith("image/"):
+                        try:
+                            with Image.open(fpath) as im:
+                                width, height = im.size
+                        except Exception:
+                            pass
+                    att, err = _gc.encode_media_bytes(
+                        raw,
+                        name=os.path.basename(fpath),
+                        mime_type=mime,
+                        width=width,
+                        height=height,
+                        source="clipboard",
+                    )
+                    break
+                except Exception as exc:
+                    err = f"Could not read copied file: {exc}"
+
+        if att is None:
+            if not silent_if_empty:
+                reason = err or "No image on clipboard — press Win+Shift+S to snip one first."
+                _qlog(f"ai-paste-img: declined — {reason}")
+                if err:
+                    self._set_attach_label(f"⚠ {err}", "#fca5a5")
+                try:
+                    self.set_status(f"📋 {reason}")
+                except Exception:
+                    pass
+            return False
+
+        self._ai_media_attachments = [att]
+        self._set_attach_label(_gc.format_attachment_chip(att), FG_TEXT)
+        self._ai_update_budget_meter()
+        _qlog(f"ai-paste-img: attached {att!r}")
+        mode_var = getattr(self, "_ai_mode_var", None)
+        mode_key = _gc.mode_key_for_label(mode_var.get()) if mode_var else "local"
+        try:
+            if mode_key == "local":
+                self.set_status(
+                    f"🖼 {att.name} pasted — switch to ✦ Gemini Helium at the top to analyze it."
+                )
+            else:
+                self.set_status(f"🖼 {att.name} ready for Gemini Helium.")
+        except Exception:
+            pass
+        return True
 
     def _ai_chat_clear_attachment(self, _event=None) -> None:
-        """Remove the pending chat attachment (✕, or after it has been sent)."""
+        """Remove any pending text or image chat attachment (✕, or after send)."""
         self._ai_attachment = None
+        self._ai_media_attachments = []
         self._set_attach_label("", FG_MUTED)
         look_var = getattr(self, "_ai_look_in_var", None)
         if look_var is not None:
@@ -6703,6 +6889,7 @@ class BookReader:
                     look_var.set(_cs.source_label_for_key("none"))
             except Exception:
                 pass
+        self._ai_update_budget_meter()
 
     def _preindex_library(self) -> None:
         """Build the cached Library index (.docx/.pdf/.md/.txt/.html) in the
@@ -6783,9 +6970,9 @@ class BookReader:
         return _pb.budget(num_ctx, system)
 
     def _ai_update_budget_meter(self) -> None:
-        """Live word-budget meter under AI Chat (Batch 14 · Q54 Path 1).
-        Shows the real local model ceiling BEFORE sending so Ollama never
-        silently drops an oversized prompt."""
+        """Live word-budget meter under AI Chat (Batch 14 · Q54 Path 1 + Stage 1 Cloud).
+        Shows the real local model ceiling in Local mode, or word/attachment
+        summary in optional ✦ Gemini Helium mode."""
         var = getattr(self, "_ai_budget_var", None)
         lbl = getattr(self, "_ai_budget_lbl", None)
         inp = getattr(self, "_ai_chat_input", None)
@@ -6795,6 +6982,29 @@ class BookReader:
             text = inp.get("1.0", tk.END).strip()
         except tk.TclError:
             return
+        mode_var = getattr(self, "_ai_mode_var", None)
+        try:
+            from lyceum import gemini_client as _gc
+            mode_key = _gc.mode_key_for_label(mode_var.get()) if mode_var else "local"
+        except Exception:
+            mode_key = "local"
+            _gc = None
+
+        if mode_key == "cloud" and _gc is not None:
+            media = list(getattr(self, "_ai_media_attachments", None) or ())
+            att = getattr(self, "_ai_attachment", None)
+            if isinstance(att, dict) and att.get("media") is not None:
+                media.append(att["media"])
+            gbrain = getattr(self, "_gemini_brain", None)
+            ready = bool(getattr(gbrain, "available", False))
+            var.set(_gc.cloud_budget_label(text, media, ready=ready))
+            if lbl is not None:
+                try:
+                    lbl.configure(fg=(ACCENT_CYAN if ready else "#fbbf24"))
+                except tk.TclError:
+                    pass
+            return
+
         try:
             from lyceum import chat_specialist as _cs
             label, level = _cs.budget_meter_state(text, self._ai_prompt_budget())
@@ -7174,13 +7384,16 @@ class BookReader:
             return f"Web search failed: {type(e).__name__}: {e}"
 
     def _build_tab_ai_chat(self, parent: tk.Frame) -> None:
-        """Builds the Calm Local Specialist AI Chat panel (Batch 14/15 · Q54/Q55):
-        5-row grid layout guaranteeing roomy 12-32pt Chat History, unclipped
-        Quick jobs & Look in bars, and a right-locked Send button at every DPI
-        and OpenDyslexic zoom level."""
+        """Builds the Calm Local Specialist AI Chat panel (Batch 14/15 · Q54/Q55)
+        with optional BYOK ✦ Gemini Helium escalation & clipboard screenshot
+        paste (Stage 1, 2026-12-31): 5-row grid layout guaranteeing roomy
+        12-32pt Chat History, unclipped Quick jobs & Look in bars, and a
+        right-locked Send button at every DPI and OpenDyslexic zoom level."""
         from lyceum import chat_specialist as _cs
+        from lyceum import gemini_client as _gc
 
         self._ai_chat_turns: list[tuple[str, str]] = []
+        self._ai_media_attachments: list = []
 
         # Dedicated grid host below Study Workspace's outer room sign so pack
         # (room sign) and grid (5-row chat layout) never clash on parent.
@@ -7189,17 +7402,35 @@ class BookReader:
         layout.grid_columnconfigure(0, weight=1)
         layout.grid_rowconfigure(1, weight=1, minsize=140)
 
-        # Row 0: Slim utility strip (no duplicate 'AI Chat' title under Study's sign)
+        # Row 0: Slim utility strip (engine picker + status left; Auto-Read & Clear right)
         head = tk.Frame(layout, bg=BG_PANEL, padx=12, pady=4)
         head.grid(row=0, column=0, sticky="ew")
-        tk.Label(head, text="Local Specialist · private & offline on this laptop",
-                 bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 9)
-                 ).pack(side=tk.LEFT)
+
+        mode_labels = [label for _key, label in _gc.CHAT_MODES]
+        self._ai_mode_var = tk.StringVar(value=mode_labels[0])  # Local (Offline) default
+        mode_menu = tk.OptionMenu(head, self._ai_mode_var, *mode_labels)
+        mode_menu.configure(
+            bg=BG_DARK, fg=FG_TEXT, activebackground=ACCENT_SLATE,
+            activeforeground=_ink(ACCENT_SLATE), font=("Segoe UI", 9, "bold"),
+            relief=tk.FLAT, highlightthickness=1,
+            highlightbackground="#334155", cursor="hand2")
+        mode_menu["menu"].configure(
+            bg=BG_PANEL, fg=FG_TEXT, activebackground=ACCENT_CYAN,
+            activeforeground=_ink(ACCENT_CYAN), font=("Segoe UI", 9))
+        mode_menu.pack(side=tk.LEFT, padx=(0, 8))
+
+        mode_status_lbl = tk.Label(
+            head, text="private & offline on this laptop",
+            bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 9),
+        )
+        mode_status_lbl.pack(side=tk.LEFT)
+        self._ai_mode_status_lbl = mode_status_lbl
 
         def _clear_chat_screen(confirm: bool = True):
             if confirm and not tk.messagebox.askyesno(
                 "Clear Chat?",
-                "Clear the AI Chat screen and reset the 2-turn conversation memory?",
+                "Clear the AI Chat screen and reset conversation memory?",
+                parent=getattr(self, "_study_win", None) or self.root,
             ):
                 return
             self._ai_chat_turns = []
@@ -7207,7 +7438,7 @@ class BookReader:
             self._ai_chat_history.delete("1.0", tk.END)
             self._ai_chat_history.config(state=tk.DISABLED)
             try:
-                self.set_status("🤖 Chat cleared — 2-turn memory reset.")
+                self.set_status("🤖 Chat cleared — conversation memory reset.")
             except Exception:
                 pass
 
@@ -7265,7 +7496,7 @@ class BookReader:
         tk.Label(quick_bar, text="Quick jobs:", bg=BG_DARK, fg=FG_MUTED,
                  font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=(0, 6))
 
-        # Row 3: Single-focus "Look in:" picker + Attach + Live Word-Budget Meter
+        # Row 3: Single-focus "Look in:" picker + Attach + Paste img + Budget Meter
         context_bar = tk.Frame(layout, bg=BG_DARK)
         context_bar.grid(row=3, column=0, sticky="ew", padx=12, pady=(2, 2))
         tk.Label(context_bar, text="Look in:", bg=BG_DARK, fg=FG_MUTED,
@@ -7290,7 +7521,15 @@ class BookReader:
             fg=_ink(ACCENT_SLATE), activebackground=ACCENT_SLATE,
             font=("Segoe UI", 9, "bold"), relief=tk.FLAT, padx=10, pady=3,
             cursor="hand2", borderwidth=0, command=self._ai_chat_attach_file,
-        ).pack(side=tk.LEFT, padx=(0, 8))
+        ).pack(side=tk.LEFT, padx=(0, 6))
+
+        paste_img_btn = tk.Button(
+            context_bar, text="🖼 Paste img", bg=ACCENT_SLATE,
+            fg=_ink(ACCENT_SLATE), activebackground=ACCENT_SLATE,
+            font=("Segoe UI", 9, "bold"), relief=tk.FLAT, padx=10, pady=3,
+            cursor="hand2", borderwidth=0, command=self._ai_chat_paste_image,
+        )
+        paste_img_btn.pack(side=tk.LEFT, padx=(0, 8))
 
         self._ai_attach_label = tk.Label(
             context_bar, text="", bg=BG_DARK, fg=FG_MUTED,
@@ -7331,6 +7570,22 @@ class BookReader:
         self._attach_clipboard_menu(
             chat_input, clear_cmd=lambda: self._clear_input(chat_input),
             clear_label="Clear", track_for_mic=False)
+
+        def _on_ctrl_v(_e=None):
+            # Only intercept Ctrl+V when clipboard has an image and no plain text,
+            # leaving normal text paste completely untouched.
+            try:
+                txt = chat_input.clipboard_get()
+                if isinstance(txt, str) and txt:
+                    return None
+            except tk.TclError:
+                pass
+            if self._ai_chat_paste_image(silent_if_empty=True):
+                return "break"
+            return None
+
+        chat_input.bind("<Control-v>", _on_ctrl_v, add="+")
+        chat_input.bind("<Control-V>", _on_ctrl_v, add="+")
 
         def _apply_job(job_key: str):
             try:
@@ -7375,14 +7630,61 @@ class BookReader:
         chat_input.bind("<<Modified>>", _coach_on_modified, add="+")
         chat_input.focus_set()
 
-        def _append_msg(tag: str, text: str):
+        def _append_msg(tag: str, text: str, header: str | None = None):
             chat_history.config(state=tk.NORMAL)
-            chat_history.insert(tk.END, f"{tag}:\n", tag)
+            chat_history.insert(tk.END, f"{header or tag}:\n", tag)
             chat_history.insert(tk.END, f"{text}\n\n")
             chat_history.see(tk.END)
             chat_history.config(state=tk.DISABLED)
 
-        # 5. Connect to brain & post honest Local Specialist arrival card
+        # Optional Gemini brain (lazy-safe; never requires SDK or key at startup)
+        try:
+            import gemini_brain as _gb_mod
+            self._gemini_brain = _gb_mod.get_gemini_brain()
+        except Exception:
+            self._gemini_brain = None
+
+        def _sync_mode_ui(*_args):
+            mode_key = _gc.mode_key_for_label(self._ai_mode_var.get())
+            if mode_key == "local":
+                try:
+                    mode_status_lbl.configure(
+                        text="private & offline on this laptop", fg=FG_MUTED
+                    )
+                except tk.TclError:
+                    pass
+            else:
+                gbrain = getattr(self, "_gemini_brain", None)
+                if gbrain is None:
+                    try:
+                        import gemini_brain as _gb_mod
+                        gbrain = _gb_mod.get_gemini_brain()
+                        self._gemini_brain = gbrain
+                    except Exception:
+                        gbrain = None
+                if gbrain is not None:
+                    try:
+                        gbrain.recheck()
+                        st = gbrain.status()
+                        lbl_txt = (
+                            f"BYOK · {st.model} · store=off · ready"
+                            if st.ready else
+                            f"BYOK · {st.reason}"
+                        )
+                        lbl_fg = ACCENT_CYAN if st.ready else "#fbbf24"
+                    except Exception:
+                        lbl_txt, lbl_fg = "BYOK · setup needed", "#fbbf24"
+                else:
+                    lbl_txt, lbl_fg = "BYOK · setup needed", "#fbbf24"
+                try:
+                    mode_status_lbl.configure(text=lbl_txt, fg=lbl_fg)
+                except tk.TclError:
+                    pass
+            self._ai_update_budget_meter()
+
+        self._ai_mode_var.trace_add("write", _sync_mode_ui)
+
+        # 5. Connect to local brain & post honest Local Specialist arrival card
         try:
             import ai_brain
             brain = ai_brain.get_brain()
@@ -7407,6 +7709,202 @@ class BookReader:
 
         def _send(event=None):
             nonlocal brain
+            mode_key = _gc.mode_key_for_label(self._ai_mode_var.get())
+            source_key = _cs.source_key_for_label(self._ai_look_in_var.get())
+            att = getattr(self, "_ai_attachment", None)
+            media_list = list(getattr(self, "_ai_media_attachments", None) or ())
+
+            # ---- Cloud path: optional BYOK ✦ Gemini Helium ----
+            if mode_key == "cloud":
+                gbrain = getattr(self, "_gemini_brain", None)
+                if gbrain is None:
+                    try:
+                        import gemini_brain as _gb_mod
+                        gbrain = _gb_mod.get_gemini_brain()
+                        self._gemini_brain = gbrain
+                    except Exception as e:
+                        _qlog(f"ai-send: gemini_brain import failed: {e!r}")
+                        gbrain = None
+                if gbrain is not None:
+                    try:
+                        gbrain.recheck()
+                    except Exception as e:
+                        _qlog(f"ai-send: gemini recheck failed: {e!r}")
+                _sync_mode_ui()
+                if gbrain is None or not getattr(gbrain, "available", False):
+                    st = (
+                        gbrain.status()
+                        if gbrain is not None and hasattr(gbrain, "status")
+                        else _gc.check_status("", sdk_installed=False)
+                    )
+                    _qlog(f"ai-send: declined — gemini unavailable: {st.reason}")
+                    _append_msg("Error", _gc.setup_instructions(st))
+                    try:
+                        self.set_status(
+                            "⚠ Gemini Helium needs google-genai + GEMINI_API_KEY — draft kept in box."
+                        )
+                    except Exception:
+                        pass
+                    return "break"
+
+                content = chat_input.get("1.0", tk.END).strip()
+                pdf_media = (
+                    att.get("media")
+                    if (source_key == "file" and isinstance(att, dict))
+                    else None
+                )
+                send_media = list(media_list)
+                if pdf_media is not None and pdf_media not in send_media:
+                    send_media.append(pdf_media)
+
+                if not content and not send_media:
+                    return "break"
+                if source_key == "file" and not att and not send_media:
+                    _append_msg(
+                        "Error",
+                        "No file attached yet — click 📎 Attach or 🖼 Paste img first, "
+                        "or switch 'Look in:' to 💬 Just my message.",
+                    )
+                    return "break"
+
+                history_snapshot = list(self._ai_chat_turns[-6:])
+                chat_input.delete("1.0", tk.END)
+                self._ai_update_budget_meter()
+
+                display_you = content or _gc.DEFAULT_MEDIA_PROMPT
+                if send_media:
+                    badges = ", ".join(m.name for m in send_media)
+                    display_you = f"[{badges}]\n{display_you}"
+                _append_msg("You", display_you)
+
+                chat_history.config(state=tk.NORMAL)
+                thinking_idx = chat_history.index(tk.END)
+                cloud_hint = (
+                    "✦ Analyzing image/document with Gemini Helium...\n\n"
+                    if send_media else
+                    "✦ Asking Gemini Helium...\n\n"
+                )
+                chat_history.insert(
+                    tk.END, f"Sentinel (Gemini Helium):\n{cloud_hint}", "Sentinel"
+                )
+                chat_history.see(tk.END)
+                chat_history.config(state=tk.DISABLED)
+
+                done_box: list[str] = []
+
+                def _cloud_worker():
+                    reply = ""
+                    try:
+                        raw_ctx = ""
+                        if source_key == "cards":
+                            try:
+                                raw_ctx = grid_cards.context(
+                                    study_db.grid_cards_all(), content or "cards"
+                                )
+                            except Exception:
+                                raw_ctx = ""
+                        elif source_key == "library":
+                            raw_ctx = self._ai_library_context(content or "notes")
+                        elif source_key == "file" and isinstance(att, dict) and att.get("text"):
+                            from lyceum.local_context import retrieve_from_text
+                            body = retrieve_from_text(
+                                content or att.get("name", ""), att.get("text", "")
+                            )
+                            if body:
+                                raw_ctx = f"From attached file '{att['name']}':\n{body}"
+
+                        reply = gbrain.ask(
+                            content,
+                            system=_gc.CLOUD_SYSTEM_PROMPT,
+                            context=raw_ctx,
+                            history=history_snapshot,
+                            attachments=send_media,
+                        )
+                        if reply:
+                            turn_q = content or f"Analyzed {', '.join(m.name for m in send_media)}"
+                            self._ai_chat_turns = (
+                                self._ai_chat_turns + [(turn_q, reply)]
+                            )[-6:]
+                        else:
+                            err_txt = getattr(gbrain, "last_error", None) or "No reply received from Gemini."
+                            _qlog(f"ai-send: gemini error — {err_txt}")
+                            reply = f"⚠ {err_txt}"
+                    except Exception as ex:
+                        reply = f"⚠ {_gc.format_api_error(ex)}"
+                    done_box.append(reply)
+
+                def _replace_cloud_thinking(final_reply: str):
+                    try:
+                        if not chat_history.winfo_exists():
+                            return
+                    except tk.TclError:
+                        return
+                    if send_media or source_key == "file":
+                        self._ai_chat_clear_attachment()
+                    chat_history.config(state=tk.NORMAL)
+                    chat_history.delete(f"{thinking_idx}-1c", tk.END)
+                    chat_history.insert(tk.END, "\n")
+                    chat_history.insert(
+                        tk.END, "Sentinel (Gemini Helium):\n", "Sentinel"
+                    )
+                    read_start = chat_history.index("end-1c")
+                    chat_history.insert(tk.END, f"{final_reply.strip()}\n\n")
+                    chat_history.see(tk.END)
+                    chat_history.config(state=tk.DISABLED)
+
+                    try:
+                        chat_history.tag_remove(tk.SEL, "1.0", tk.END)
+                        chat_history.mark_set(tk.INSERT, read_start)
+                        self._mic_target = chat_history
+                        if bool(self._ai_auto_read_var.get()):
+                            if getattr(self, "_ftb_reading", False):
+                                self._ftb_read_toggle()
+                            chat_history.after(
+                                100,
+                                lambda: self._ftb_read_toggle()
+                                if not getattr(self, "_ftb_reading", False)
+                                else None,
+                            )
+                    except Exception:
+                        pass
+
+                def _poll_cloud():
+                    try:
+                        if not chat_history.winfo_exists():
+                            return
+                    except tk.TclError:
+                        return
+                    if not done_box:
+                        try:
+                            parent.after(25, _poll_cloud)
+                        except tk.TclError:
+                            pass
+                        return
+                    _replace_cloud_thinking(done_box[0])
+
+                import threading
+                threading.Thread(target=_cloud_worker, daemon=True).start()
+                try:
+                    parent.after(25, _poll_cloud)
+                except tk.TclError:
+                    pass
+                return "break"
+
+            # ---- Local path: Calm Local Specialist (offline Ollama default) ----
+            if media_list:
+                _qlog("ai-send: declined — image attached while in Local (Offline) mode")
+                _append_msg(
+                    "Error",
+                    "Your local offline model is text-only — switch to "
+                    "✦ Gemini Helium at the top to analyze attached images, "
+                    "or click ✕ remove on the image chip. Your draft is still in the box.",
+                )
+                try:
+                    self.set_status("⚠ Switch to ✦ Gemini Helium to send images, or remove the image.")
+                except Exception:
+                    pass
+                return "break"
+
             brain = getattr(self, "_ai_brain", brain)
             if brain is None or not brain.available:
                 # Availability was snapshotted when this tab was built —
@@ -7452,8 +7950,6 @@ class BookReader:
                     pass
                 return "break"
 
-            source_key = _cs.source_key_for_label(self._ai_look_in_var.get())
-            att = getattr(self, "_ai_attachment", None)
             if source_key == "file" and not att:
                 _append_msg(
                     "Error",
@@ -7582,6 +8078,11 @@ class BookReader:
             "budget_var": self._ai_budget_var,
             "look_in_var": self._ai_look_in_var,
             "auto_read_var": self._ai_auto_read_var,
+            "mode_var": self._ai_mode_var,
+            "mode_status_lbl": mode_status_lbl,
+            "paste_img": self._ai_chat_paste_image,
+            "paste_btn": paste_img_btn,
+            "clear_attach": self._ai_chat_clear_attachment,
             "head": head,
             "quick_bar": quick_bar,
             "context_bar": context_bar,

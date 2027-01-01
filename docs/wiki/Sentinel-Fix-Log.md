@@ -684,3 +684,37 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
       persist active_goal_id in HANDOFF_STATE.json and render "🎯 Working on: <goal>" + Goal picker above the 10 steps
   ```
 
+
+---
+
+## Stage 1 — Optional BYOK Gemini API Client (`gemini-helium`) & Clipboard Screenshot Paste in AI Chat (2026-12-31)
+- **Area:** `lyceum/gemini_client.py`, `gemini_brain.py`, `sentinel_personal_development.py`, `docs/SCOPE.md` · **Branch:** `antigravity/gemini-api-client-2026-12-31` · **Guard:** `tests/test_gemini_client.py`, `tests/test_ai_chat_gemini_ui.py`, `tests/test_ai_chat_send_gate.py`, `tests/test_designlaws.py`, `tests/test_ip_terms_gate.py`
+- **Proof:** The onboard 3B Ollama specialist (`~1,000`-word budget, text-only) could not inspect screenshots, PDFs, or multi-step budget/insurance math, while cloud API wiring must never break Sentinel's offline-first contract or persist secrets into Git/OneDrive. Separating a stdlib-only payload/validation/error kernel (`lyceum/gemini_client.py`) from an optional `try/except ImportError` `google-genai` adapter (`gemini_brain.py`) enforces `store=False`, reads `GEMINI_API_KEY` live from OS environment variables without storing it, and rejects deprecated models in favor of `gemini-helium`. Wiring an opt-in Row-0 engine picker (default `💻 Local (Offline)`), `🖼 Paste img` + smart `Ctrl+V` clipboard screenshot capture (`PIL.ImageGrab`), image/PDF attachment encoding, and main-thread `after()` reply polling keeps all Batch 14/15 `32 pt OpenDyslexic` contracts intact while delivering multimodal cloud escalation. Verified by 14 new headless + real-Tk tests and full zero-skip `scripts/ci_test_gate.py` (`ran 1521 | failures 0 | errors 0 | skipped 0`); owner live-key walkthrough pending.
+- **Pseudocode:**
+  ```text
+  # Pure stdlib core (lyceum/gemini_client.py)
+  function check_status(api_key, sdk_installed, model="gemini-helium"):
+      validate model (reject deprecated 1.5/2.0/2.5/3.0/4-argon)
+      return GeminiStatus(ready=sdk_installed and bool(strip(api_key)), never store key)
+
+  function build_interaction_payload(prompt, system_text, context_text, history_turns, attachments, model, thinking_level):
+      assemble context + last N turns + user prompt (or DEFAULT_MEDIA_PROMPT when media-only)
+      input = [image/document base64 blocks..., {"type":"text","text": assembled}] if attachments else assembled
+      return {model, input, system_instruction, store: False, generation_config: {thinking_level}}
+
+  # Optional adapter (gemini_brain.py)
+  GeminiBrain.ask(...):
+      recheck() -> read GEMINI_API_KEY live from os.environ
+      client = genai.Client(api_key=key, http_options={"timeout": timeout_ms})
+      resp = client.interactions.create(**payload)
+      return extract_output_text(resp) or None (sanitized error in last_error)
+
+  # AI Chat shell wiring (sentinel_personal_development.py)
+  Row 0: [💻 Local (Offline) | ✦ Gemini Helium] (default Local) + live status
+  Row 3: [📎 Attach (docs/PDF/images)] [🖼 Paste img] + removable chip + mode-aware meter
+  Row 4: Ctrl+V pastes clipboard image only when no plain text is on clipboard
+  _send():
+      if local: refuse attached image loudly (keep draft+image); else run Local Specialist unchanged
+      if cloud: recheck() -> if unready, post setup guide & keep draft;
+                else run worker thread + main-thread parent.after(25, _poll_cloud) to render reply & clear media
+  ```

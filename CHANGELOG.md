@@ -9,6 +9,13 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Stage 1: Optional BYOK Gemini API client (`gemini-helium`) & clipboard screenshot / image / PDF attachment in AI Chat (2026-12-31).**
+  - **Scope & Work Order (`docs/SCOPE.md`, `docs/work-orders/WO-2026-12-31-gemini-api-client.md`)**: logged an owner-authorized scope carve-out for opt-in BYOK Gemini Interactions API calls (`store=False`, `GEMINI_API_KEY` read strictly from Windows environment variables, 100% offline degradation to local Ollama).
+  - **Pure stdlib core & optional SDK adapter (`lyceum/gemini_client.py`, `gemini_brain.py`, `requirements.txt`)**: added zero-Tk, zero-SDK payload/status/validation/error kernel (`gemini-helium` default, deprecated-model rejection, `store=False` invariant, no deprecated `temperature`/`top_p`/`top_k`, inline image/PDF encoding, secret-scrubbed error formatting) plus optional `google-genai` adapter (`GeminiBrain` with `recheck()`, `status()`, `ask()`, `stream()`, `explain()`).
+  - **AI Chat engine selector & multimodal paste (`sentinel_personal_development.py`)**: added Row-0 engine picker (`💻 Local (Offline)` default | `✦ Gemini Helium`), `🖼 Paste img` button + smart `Ctrl+V` screenshot paste (`PIL.ImageGrab.grabclipboard()`), expanded `📎 Attach` to accept images (`.png/.jpg/.webp/.gif/.bmp`) and preserve native PDF bytes (≤ 14 MB) alongside extracted text, thread-safe main-thread `after()` reply polling, and explicit non-silent decline guidance when setup is pending or when an image is attached in text-only Local mode.
+  - Regression proof: `tests/test_gemini_client.py` (10 pure-core + mocked-SDK tests), `tests/test_ai_chat_gemini_ui.py` (4 real-Tk tests covering mode switching, clipboard screenshot paste, missing-key decline, Cloud send, and `32 pt OpenDyslexic` layout fit), and full zero-skip `scripts/ci_test_gate.py` (**`ran 1521 | failures 0 | errors 0 | skipped 0`**). Owner live-key walkthrough pending.
+
 ### Documentation
 - Added a shared engineering index and skill for storing pseudocode,
   commit evidence, and recurring defects. Updated the current repository

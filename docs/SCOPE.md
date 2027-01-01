@@ -37,15 +37,26 @@ _Baselined: 2026-07-13 · Owner: Shannon Brian Kelley · Maintainers: owner
   read a page, which it cannot do (measured 2026-12-01). If the lookup
   fails it says so out loud rather than answering from the model's
   training data.
+- **Optional BYOK Gemini API client (Stage 1)** (added by logged scope
+  change 2026-12-31, owner authorized): an opt-in cloud mode in AI Chat
+  calling Google's Interactions API (`gemini-helium`) via the optional
+  `google-genai` SDK using the owner's own `GEMINI_API_KEY` environment
+  variable, with clipboard screenshot paste and image/PDF attachment
+  support. Strictly bounded: **Local Ollama stays the default**, every
+  request passes `store=False`, the key is never written to Git,
+  OneDrive, `HANDOFF_STATE.json`, or `study.db`, core `lyceum/` stays
+  100% Python standard library, and the entire app remains 100% usable
+  offline when `google-genai` or `GEMINI_API_KEY` is absent.
 
 ## 2. Out of scope (explicit)
 
 - **Cloud services, accounts, telemetry, or any network dependency** for
   core function (the localhost platform link is optional and degrades
-  gracefully). Amended 2026-12-01 by logged decision (`Assistant-Notes.md`
-  §5) to carve out ONE optional outbound lookup: see §1, last bullet. The
-  bar is unchanged for everything else — no accounts, no telemetry, no
-  feature that stops working when the laptop is offline.
+  gracefully). Amended 2026-12-01 (DuckDuckGo lookup) and 2026-12-31
+  (optional BYOK Gemini API client in AI Chat, `Assistant-Notes.md` §5):
+  see §1, final two bullets. The bar is unchanged for everything else —
+  no mandatory accounts, no telemetry, no feature that stops working when
+  the laptop is offline.
 - **Multi-user, sync-server, or mobile** versions.
 - **macOS / Linux ports** (declared descope for v1.0; Tk keeps the door
   open, nothing is built for it).
