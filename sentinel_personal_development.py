@@ -7682,6 +7682,7 @@ class BookReader:
                     pass
             self._ai_update_budget_meter()
 
+        self._ai_sync_mode_ui = _sync_mode_ui
         self._ai_mode_var.trace_add("write", _sync_mode_ui)
 
         # 5. Connect to local brain & post honest Local Specialist arrival card
@@ -8088,6 +8089,509 @@ class BookReader:
             "context_bar": context_bar,
             "input_frame": input_frame,
             "send_btn": btn_send,
+        }
+
+    def open_keys_vault(self) -> None:
+        """🔑 Multi-entry Keys & Vault backed strictly by Windows Credential
+        Manager (lyceum/secret_store.py).
+
+        Privacy & security invariants:
+        - Every secret is encrypted by Windows for the active Windows login
+          under the ``SentinelForge:`` prefix; ZERO secrets ever touch
+          ``study.db``, ``HANDOFF_STATE.json``, OneDrive, or Git.
+        - Includes a 1-click ``✦ Gemini API Key`` slot read automatically by
+          AI Chat's optional ``✦ Gemini Helium`` mode so the key is entered once.
+        - Masked ``•`` entry by default, 30-second conditional clipboard clear,
+          parented delete confirmation, and variable wipe on close.
+        """
+        from lyceum import secret_store as _ss
+
+        existing = getattr(self, "_keys_vault_win", None)
+        if existing is not None:
+            try:
+                if existing.winfo_exists():
+                    existing.lift(); existing.focus_force(); return
+            except tk.TclError:
+                pass
+
+        vault = _ss.get_vault()
+        win = tk.Toplevel(self.root)
+        self._keys_vault_win = win
+        win.title("🔑 Keys & Vault")
+        self._docked_room_geometry(win, pref_w=1040, pref_h=640, min_w=680, min_h=460)
+        win.configure(bg=BG_DARK)
+
+        name_var = tk.StringVar()
+        acct_var = tk.StringVar()
+        secret_var = tk.StringVar()
+        note_var = tk.StringVar()
+        show_var = tk.BooleanVar(value=False)
+        status_var = tk.StringVar(
+            value=(
+                f"Storage: {vault.backend_name} (OS-encrypted · never in study.db or OneDrive)"
+                if vault.available else
+                "⚠ Windows Credential Manager is unavailable on this system."
+            )
+        )
+        entries_cache: list[_ss.SecretSummary] = []
+        selected_name = {"val": ""}
+
+        def _wipe_vars():
+            for v in (name_var, acct_var, secret_var, note_var):
+                try:
+                    v.set("")
+                except tk.TclError:
+                    pass
+            try:
+                show_var.set(False)
+            except tk.TclError:
+                pass
+
+        def _close():
+            _wipe_vars()
+            self._keys_vault_win = None
+            self._keys_vault_hooks = None
+            try:
+                win.destroy()
+            except tk.TclError:
+                pass
+
+        win.protocol("WM_DELETE_WINDOW", _close)
+        win.bind("<Escape>", lambda _e: _close())
+
+        # ---- Header ----
+        head = tk.Frame(win, bg=BG_PANEL, padx=14, pady=10)
+        head.pack(fill=tk.X)
+        tk.Label(
+            head, text="🔑 Keys & Vault", bg=BG_PANEL, fg=FG_TEXT,
+            font=("Segoe UI", 15, "bold"),
+        ).pack(side=tk.LEFT)
+        tk.Button(
+            head, text="✕ Close", command=_close,
+            font=("Segoe UI", 10, "bold"), bg=BG_PANEL, fg=FG_MUTED,
+            activebackground=ACCENT_RED, activeforeground=_ink(ACCENT_RED),
+            relief=tk.FLAT, padx=10, pady=3, cursor="hand2", borderwidth=0,
+        ).pack(side=tk.RIGHT)
+        pw_check_btn = tk.Button(
+            head, text="🔒 Password Strength",
+            command=self.open_password_strength,
+            font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE,
+            fg=_ink(ACCENT_SLATE), activebackground=ACCENT_SLATE,
+            relief=tk.FLAT, padx=10, pady=3, cursor="hand2", borderwidth=0,
+        )
+        pw_check_btn.pack(side=tk.RIGHT, padx=(0, 8))
+
+        # ---- Honest security notice ----
+        banner = tk.Label(
+            win,
+            text=(
+                "Encrypted locally by Windows Credential Manager for this Windows login — "
+                "never written to study.db, OneDrive, or Git. Save your Gemini API Key once "
+                "and AI Chat reads it automatically. For primary bank logins, keep a dedicated "
+                "audited password manager (such as Bitwarden) too."
+            ),
+            bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9),
+            anchor="w", justify=tk.LEFT, padx=14,
+        )
+        banner.pack(fill=tk.X, pady=(8, 6))
+        banner.bind(
+            "<Configure>",
+            lambda e: banner.configure(wraplength=max(240, e.width - 28)),
+        )
+
+        # ---- Master-Detail body ----
+        body = tk.Frame(win, bg=BG_DARK)
+        body.pack(fill=tk.BOTH, expand=True, padx=12, pady=(2, 10))
+        body.columnconfigure(0, weight=1, minsize=240)
+        body.columnconfigure(1, weight=2, minsize=360)
+        body.rowconfigure(0, weight=1)
+
+        # Left sidebar: saved entries list (never displays secrets)
+        left = tk.Frame(body, bg=BG_PANEL, padx=10, pady=10)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+
+        tk.Label(
+            left, text="Saved entries", bg=BG_PANEL, fg=FG_TEXT,
+            font=("Segoe UI", 11, "bold"), anchor="w",
+        ).pack(fill=tk.X, pady=(0, 6))
+
+        quick_row = tk.Frame(left, bg=BG_PANEL)
+        quick_row.pack(fill=tk.X, pady=(0, 8))
+
+        def _sync_gemini_chat():
+            try:
+                gbrain = getattr(self, "_gemini_brain", None)
+                if gbrain is not None:
+                    gbrain.recheck()
+            except Exception:
+                pass
+            sync_fn = getattr(self, "_ai_sync_mode_ui", None)
+            if callable(sync_fn):
+                try:
+                    sync_fn()
+                except Exception:
+                    pass
+
+        def _set_masked():
+            show_var.set(False)
+            try:
+                secret_ent.configure(show="•")
+                show_btn.configure(text="👁 Show")
+            except tk.TclError:
+                pass
+
+        def _start_new():
+            selected_name["val"] = ""
+            try:
+                entry_lb.selection_clear(0, tk.END)
+            except tk.TclError:
+                pass
+            _wipe_vars()
+            _set_masked()
+            status_var.set("Ready for a new entry — give it a name, paste the secret, and Save.")
+            try:
+                name_ent.focus_set()
+            except tk.TclError:
+                pass
+
+        def _load_entry(entry_name: str):
+            item = vault.get(entry_name)
+            _set_masked()
+            if item is None:
+                selected_name["val"] = ""
+                status_var.set(f"⚠ Could not read '{entry_name}' from Windows Vault.")
+                return
+            selected_name["val"] = item.name
+            name_var.set(item.name)
+            acct_var.set(item.account)
+            secret_var.set(item.secret)
+            note_var.set(item.note)
+            status_var.set(
+                f"Loaded '{item.name}' (hidden). Click Show to view or Copy to use."
+            )
+
+        def _open_gemini_slot():
+            existing_g = vault.get(_ss.GEMINI_KEY_NAME)
+            if existing_g is not None:
+                _load_entry(existing_g.name)
+                for idx, sm in enumerate(entries_cache):
+                    if sm.is_gemini_key:
+                        try:
+                            entry_lb.selection_clear(0, tk.END)
+                            entry_lb.selection_set(idx)
+                            entry_lb.see(idx)
+                        except tk.TclError:
+                            pass
+                        break
+            else:
+                _start_new()
+                name_var.set(_ss.GEMINI_KEY_NAME)
+                acct_var.set("Google AI Studio")
+                note_var.set("Used automatically by AI Chat -> ✦ Gemini Helium")
+                status_var.set(
+                    "Paste your Google AI Studio API key below and click Save — "
+                    "AI Chat will pick it up automatically."
+                )
+                try:
+                    secret_ent.focus_set()
+                except tk.TclError:
+                    pass
+
+        gemini_slot_btn = tk.Button(
+            quick_row, text="✦ Gemini API Key", command=_open_gemini_slot,
+            font=("Segoe UI", 9, "bold"), bg=ACCENT_CYAN,
+            fg=_ink(ACCENT_CYAN), activebackground=ACCENT_CYAN,
+            relief=tk.FLAT, padx=10, pady=4, cursor="hand2", borderwidth=0,
+        )
+        gemini_slot_btn.pack(side=tk.LEFT, padx=(0, 6))
+
+        new_btn = tk.Button(
+            quick_row, text="+ New entry", command=_start_new,
+            font=("Segoe UI", 9, "bold"), bg=ACCENT_GREEN,
+            fg=_ink(ACCENT_GREEN), activebackground=ACCENT_GREEN,
+            relief=tk.FLAT, padx=10, pady=4, cursor="hand2", borderwidth=0,
+        )
+        new_btn.pack(side=tk.LEFT)
+
+        lwrap = tk.Frame(left, bg=BG_PANEL)
+        lwrap.pack(fill=tk.BOTH, expand=True)
+        entry_lb = tk.Listbox(
+            lwrap, bg=BG_INPUT, fg=FG_TEXT, selectbackground=ACCENT_CYAN,
+            selectforeground=_ink(ACCENT_CYAN), font=("Segoe UI", 10),
+            relief=tk.FLAT, borderwidth=0, highlightthickness=1,
+            highlightbackground="#334155", exportselection=False,
+        )
+        lsb = tk.Scrollbar(lwrap, command=entry_lb.yview, width=16)
+        entry_lb.configure(yscrollcommand=lsb.set)
+        lsb.pack(side=tk.RIGHT, fill=tk.Y)
+        entry_lb.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        entry_lb.bind(
+            "<MouseWheel>",
+            lambda e: (entry_lb.yview_scroll(-int(e.delta / 120), "units"), "break")[1],
+            add="+",
+        )
+
+        def _refresh_list(select_target: str = ""):
+            entries_cache.clear()
+            entries_cache.extend(vault.list_entries())
+            entry_lb.delete(0, tk.END)
+            target_idx = None
+            for idx, sm in enumerate(entries_cache):
+                entry_lb.insert(tk.END, _ss.format_list_label(sm))
+                if select_target and sm.name.lower() == select_target.lower():
+                    target_idx = idx
+            if target_idx is not None:
+                entry_lb.selection_set(target_idx)
+                entry_lb.see(target_idx)
+
+        def _on_select(_event=None):
+            sel = entry_lb.curselection()
+            if not sel:
+                return
+            idx = int(sel[0])
+            if 0 <= idx < len(entries_cache):
+                _load_entry(entries_cache[idx].name)
+
+        entry_lb.bind("<<ListboxSelect>>", _on_select)
+
+        # Right pane: detail editor
+        right = tk.Frame(body, bg=BG_PANEL, padx=14, pady=12)
+        right.grid(row=0, column=1, sticky="nsew")
+
+        def _field_label(text: str):
+            tk.Label(
+                right, text=text, bg=BG_PANEL, fg=FG_TEXT,
+                font=("Segoe UI", 10, "bold"), anchor="w",
+            ).pack(fill=tk.X, pady=(6, 2))
+
+        _field_label("Entry name (e.g. Gemini API Key, Checking Bank, Auto Insurance)")
+        name_ent = tk.Entry(
+            right, textvariable=name_var, bg=BG_INPUT, fg=FG_TEXT,
+            insertbackground=FG_TEXT, font=("Segoe UI", 11), relief=tk.FLAT,
+            highlightthickness=1, highlightbackground="#334155",
+        )
+        name_ent.pack(fill=tk.X, ipady=4)
+        self._attach_clipboard_menu(name_ent, track_for_mic=False)
+
+        _field_label("Account / Username (optional)")
+        acct_ent = tk.Entry(
+            right, textvariable=acct_var, bg=BG_INPUT, fg=FG_TEXT,
+            insertbackground=FG_TEXT, font=("Segoe UI", 11), relief=tk.FLAT,
+            highlightthickness=1, highlightbackground="#334155",
+        )
+        acct_ent.pack(fill=tk.X, ipady=4)
+        self._attach_clipboard_menu(acct_ent, track_for_mic=False)
+
+        _field_label("Secret / Password / API Key (encrypted by Windows)")
+        srow = tk.Frame(right, bg=BG_PANEL)
+        srow.pack(fill=tk.X)
+
+        def _toggle_show():
+            now_show = not show_var.get()
+            show_var.set(now_show)
+            secret_ent.configure(show="" if now_show else "•")
+            show_btn.configure(text="🙈 Hide" if now_show else "👁 Show")
+
+        show_btn = tk.Button(
+            srow, text="👁 Show", command=_toggle_show,
+            font=("Segoe UI", 9, "bold"), bg=ACCENT_SLATE,
+            fg=_ink(ACCENT_SLATE), activebackground=ACCENT_SLATE,
+            relief=tk.FLAT, padx=10, pady=4, cursor="hand2", borderwidth=0,
+        )
+        show_btn.pack(side=tk.RIGHT, padx=(6, 0))
+
+        secret_ent = tk.Entry(
+            srow, textvariable=secret_var, show="•", bg=BG_INPUT, fg=FG_TEXT,
+            insertbackground=FG_TEXT, font=("Consolas", 11), relief=tk.FLAT,
+            highlightthickness=1, highlightbackground="#334155",
+        )
+        secret_ent.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=4)
+        self._attach_clipboard_menu(secret_ent, track_for_mic=False)
+
+        _field_label("Note (optional — e.g. login URL or reminder)")
+        note_ent = tk.Entry(
+            right, textvariable=note_var, bg=BG_INPUT, fg=FG_TEXT,
+            insertbackground=FG_TEXT, font=("Segoe UI", 10), relief=tk.FLAT,
+            highlightthickness=1, highlightbackground="#334155",
+        )
+        note_ent.pack(fill=tk.X, ipady=4)
+        self._attach_clipboard_menu(note_ent, track_for_mic=False)
+
+        def _save():
+            nm = name_var.get()
+            sec = secret_var.get()
+            acct = acct_var.get()
+            note = note_var.get()
+            ok, err = vault.save(nm, sec, acct, note)
+            if not ok:
+                _qlog(f"keys-vault: save declined — {err}")
+                status_var.set(f"⚠ {err}")
+                try:
+                    self.set_status(f"⚠ {err}")
+                except Exception:
+                    pass
+                return
+            saved_clean = (
+                _ss.GEMINI_KEY_NAME
+                if _ss.is_gemini_key_entry(nm)
+                else _ss.normalize_entry_name(nm)
+            )
+            # If the user renamed an existing entry, remove the old target cleanly
+            old_nm = selected_name["val"]
+            if old_nm and old_nm.lower() != saved_clean.lower():
+                vault.delete(old_nm)
+            selected_name["val"] = saved_clean
+            name_var.set(saved_clean)
+            _set_masked()
+            _refresh_list(select_target=saved_clean)
+            if _ss.is_gemini_key_entry(saved_clean):
+                _sync_gemini_chat()
+                msg = (
+                    f"✓ Saved '{saved_clean}' in {vault.backend_name} — "
+                    "AI Chat ✦ Gemini Helium can use it automatically now."
+                )
+            else:
+                msg = f"✓ Saved '{saved_clean}' encrypted in {vault.backend_name}."
+            status_var.set(msg)
+            _qlog(f"keys-vault: saved entry {saved_clean!r}")
+            try:
+                self.set_status(msg)
+            except Exception:
+                pass
+
+        def _copy_secret():
+            sec = secret_var.get().strip()
+            if not sec and selected_name["val"]:
+                item = vault.get(selected_name["val"])
+                sec = item.secret if item else ""
+            if not sec:
+                _qlog("keys-vault: copy declined — no secret loaded")
+                status_var.set("⚠ Select or enter a secret first before copying.")
+                return
+            try:
+                self.root.clipboard_clear()
+                self.root.clipboard_append(sec)
+                self.root.update_idletasks()
+            except tk.TclError as exc:
+                status_var.set(f"⚠ Could not copy to clipboard: {exc}")
+                return
+
+            def _clear_if_unchanged(expected=sec):
+                try:
+                    cur = self.root.clipboard_get()
+                    if cur == expected:
+                        self.root.clipboard_clear()
+                except tk.TclError:
+                    pass
+
+            try:
+                self.root.after(_ss.CLIPBOARD_CLEAR_MS, _clear_if_unchanged)
+            except tk.TclError:
+                pass
+            secs = _ss.CLIPBOARD_CLEAR_MS // 1000
+            status_var.set(f"📋 Secret copied — clipboard auto-clears in {secs} seconds.")
+            try:
+                self.set_status(f"📋 Secret copied (clears in {secs}s).")
+            except Exception:
+                pass
+
+        def _delete_selected():
+            target = selected_name["val"] or _ss.normalize_entry_name(name_var.get())
+            if not target:
+                _qlog("keys-vault: delete declined — nothing selected")
+                status_var.set("⚠ Select a saved entry on the left to delete it.")
+                return
+            if not messagebox.askyesno(
+                "Delete from Windows Vault?",
+                f"Remove '{target}' permanently from {vault.backend_name}?",
+                parent=win,
+            ):
+                return
+            ok, err = vault.delete(target)
+            if not ok:
+                status_var.set(f"⚠ {err}")
+                return
+            was_gemini = _ss.is_gemini_key_entry(target)
+            _start_new()
+            _refresh_list()
+            if was_gemini:
+                _sync_gemini_chat()
+            msg = f"🗑 Removed '{target}' from {vault.backend_name}."
+            status_var.set(msg)
+            _qlog(f"keys-vault: deleted entry {target!r}")
+            try:
+                self.set_status(msg)
+            except Exception:
+                pass
+
+        # Action row
+        arow = tk.Frame(right, bg=BG_PANEL)
+        arow.pack(fill=tk.X, pady=(14, 8))
+
+        save_btn = tk.Button(
+            arow, text="💾 Save to Windows Vault", command=_save,
+            font=("Segoe UI", 10, "bold"), bg=ACCENT_GREEN,
+            fg=_ink(ACCENT_GREEN), activebackground=ACCENT_GREEN,
+            relief=tk.FLAT, padx=14, pady=6, cursor="hand2", borderwidth=0,
+        )
+        save_btn.pack(side=tk.LEFT, padx=(0, 8))
+
+        copy_btn = tk.Button(
+            arow, text="📋 Copy secret (30s clear)", command=_copy_secret,
+            font=("Segoe UI", 10, "bold"), bg=ACCENT_CYAN,
+            fg=_ink(ACCENT_CYAN), activebackground=ACCENT_CYAN,
+            relief=tk.FLAT, padx=12, pady=6, cursor="hand2", borderwidth=0,
+        )
+        copy_btn.pack(side=tk.LEFT, padx=(0, 8))
+
+        del_btn = tk.Button(
+            arow, text="🗑 Delete", command=_delete_selected,
+            font=("Segoe UI", 10, "bold"), bg=ACCENT_RED,
+            fg=_ink(ACCENT_RED), activebackground=ACCENT_RED,
+            relief=tk.FLAT, padx=12, pady=6, cursor="hand2", borderwidth=0,
+        )
+        del_btn.pack(side=tk.RIGHT)
+
+        status_lbl = tk.Label(
+            right, textvariable=status_var, bg=BG_PANEL, fg=ACCENT_CYAN,
+            font=("Segoe UI", 9, "bold"), anchor="w", justify=tk.LEFT,
+        )
+        status_lbl.pack(fill=tk.X, pady=(6, 0))
+        status_lbl.bind(
+            "<Configure>",
+            lambda e: status_lbl.configure(wraplength=max(200, e.width - 8)),
+        )
+
+        self._register_dockable_room(
+            "keys_vault", win,
+            actions={
+                "add": _start_new,
+                "save": _save,
+                "delete": _delete_selected,
+                "label": "Keys & Vault",
+            },
+        )
+        _refresh_list()
+
+        self._keys_vault_hooks = {
+            "name_var": name_var,
+            "acct_var": acct_var,
+            "secret_var": secret_var,
+            "note_var": note_var,
+            "show_var": show_var,
+            "status_var": status_var,
+            "listbox": entry_lb,
+            "secret_ent": secret_ent,
+            "gemini_slot_btn": gemini_slot_btn,
+            "new_btn": new_btn,
+            "save_btn": save_btn,
+            "copy_btn": copy_btn,
+            "del_btn": del_btn,
+            "show_btn": show_btn,
+            "pw_check_btn": pw_check_btn,
+            "load_entry": _load_entry,
+            "refresh": _refresh_list,
+            "close": _close,
         }
 
     def open_password_strength(self) -> None:
@@ -17435,9 +17939,9 @@ class BookReader:
         sub.pack(fill=tk.X, pady=(8, 4))
         sub.bind("<Configure>", lambda e: sub.configure(wraplength=max(120, e.width - 28)))
 
-        # Q77 (Batch 16): 4 focused, Store-safe Time-Management & Self-Monitoring
-        # pillars (open_lead_lag & open_password_strength stay callable in code
-        # for backward compatibility while keeping Track uncluttered).
+        # Q77 (Batch 16) + Option A (2027-01-01): Store-safe Track pillars plus
+        # Windows Credential Manager Keys & Vault (open_password_strength is
+        # reachable inside Keys & Vault as well as directly).
         tools = [
             ("⏱ Time Log", self.open_time_log, ACCENT_CYAN,
              "See where your hours went (sorted horizontal bars)"),
@@ -17447,6 +17951,8 @@ class BookReader:
              "Habit consistency & recovery calendar"),
             ("🚫 Focus Boundaries", self.open_not_to_do, ACCENT_RED,
              "Stop-doing list & optional distraction boundaries"),
+            ("🔑 Keys & Vault", self.open_keys_vault, ACCENT_AMBER,
+             "Windows-encrypted API keys & saved passwords (never in OneDrive)"),
         ]
 
         form_host = tk.Frame(win, bg=BG_DARK)

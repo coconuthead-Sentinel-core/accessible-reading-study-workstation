@@ -255,5 +255,32 @@ class GeminiBrainAdapterTest(unittest.TestCase):
             self.assertIn("timed out", brain2.last_error.lower())
 
 
+    def test_recheck_picks_up_key_from_windows_vault_without_env_var(self):
+        from lyceum import secret_store as ss
+
+        fake_ix = _FakeInteractions(reply_text="Vault key worked!")
+        seen_keys = []
+
+        def factory(key, timeout_ms):
+            seen_keys.append(key)
+            return _FakeClient(fake_ix)
+
+        with ss.temp_vault() as vault, mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GEMINI_API_KEY", None)
+            brain = gemini_brain.GeminiBrain(client_factory=factory)
+            self.assertFalse(brain.available)
+
+            # Saving Gemini API Key in Keys & Vault unlocks GeminiBrain immediately!
+            ok, err = vault.save(ss.GEMINI_KEY_NAME, "vault-saved-key-777", "Google AI Studio")
+            self.assertTrue(ok, err)
+            self.assertTrue(brain.recheck())
+            self.assertTrue(brain.available)
+
+            reply = brain.ask("Verify 1 + 1")
+            self.assertEqual(reply, "Vault key worked!")
+            self.assertEqual(seen_keys, ["vault-saved-key-777"])
+            self.assertNotIn("vault-saved-key-777", repr(brain.__dict__))
+
+
 if __name__ == "__main__":
     unittest.main()

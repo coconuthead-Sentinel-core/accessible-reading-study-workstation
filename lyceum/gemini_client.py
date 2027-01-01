@@ -479,18 +479,16 @@ def setup_instructions(status: GeminiStatus) -> str:
     if not status.has_key:
         n = len(steps) + 1
         steps.append(
-            f"{n}. Get a key at https://aistudio.google.com/apikey and set a "
-            f"Windows User Environment Variable named {ENV_API_KEY} "
-            "(never paste your key into Git or OneDrive)."
-        )
-        steps.append(
-            f"{n + 1}. Restart Sentinel after setting {ENV_API_KEY} so Windows "
-            "passes it into the app."
+            f"{n}. Get a key at https://aistudio.google.com/apikey, then open "
+            "📊 Track → 🔑 Keys & Vault and save it in the 'Gemini API Key' slot "
+            f"(encrypted in Windows Credential Manager) — or set {ENV_API_KEY} "
+            "in Windows Environment Variables."
         )
     body = "\n".join(steps) if steps else status.reason
     return (
         f"✦ Gemini Helium isn't ready yet ({status.reason}).\n\n"
         f"{body}\n\n"
+        "Once saved, Sentinel reads your key automatically every time. "
         "Your draft is still safely in the box — or switch back to "
         "💻 Local (Offline) anytime."
     )

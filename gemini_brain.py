@@ -59,16 +59,28 @@ class GeminiBrain:
         self.recheck()
 
     @staticmethod
-    def _env_key() -> str:
-        return (os.environ.get(_gc.ENV_API_KEY) or "").strip()
+    def _resolve_key() -> tuple[str, str]:
+        """Resolve API key live: OS env var first, then Windows Credential Manager Vault."""
+        env_key = (os.environ.get(_gc.ENV_API_KEY) or "").strip()
+        try:
+            from lyceum import secret_store as _ss
+            return _ss.resolve_gemini_api_key(env_key)
+        except Exception:
+            return (env_key, "env") if env_key else ("", "none")
+
+    @classmethod
+    def _env_key(cls) -> str:
+        key, _src = cls._resolve_key()
+        return key
 
     def _sdk_ready(self) -> bool:
         return bool(_GENAI_IMPORTED or self._client_factory is not None)
 
     def status(self) -> _gc.GeminiStatus:
-        """Live readiness status (re-reads environment; never exposes the key)."""
+        """Live readiness status (re-reads env & Windows Vault; never exposes the key)."""
+        key, _src = self._resolve_key()
         return _gc.check_status(
-            self._env_key(),
+            key,
             sdk_installed=self._sdk_ready(),
             model=self.model,
         )

@@ -718,3 +718,33 @@ Permanent GitHub-tracked log strictly for **Sentinel Forge — Personal Developm
       if cloud: recheck() -> if unready, post setup guide & keep draft;
                 else run worker thread + main-thread parent.after(25, _poll_cloud) to render reply & clear media
   ```
+
+---
+
+## Option A — Multi-Entry `🔑 Keys & Vault` in Track (Windows Credential Manager) & Auto Gemini Key Lookup (2027-01-01)
+- **Area:** `lyceum/secret_store.py`, `gemini_brain.py`, `lyceum/gemini_client.py`, `sentinel_personal_development.py` · **Branch:** `antigravity/gemini-api-client-2026-12-31` · **Guard:** `tests/test_secret_store.py`, `tests/test_keys_vault_ui.py`, `tests/test_gemini_client.py`, `tests/test_qa_batch16_campus_ux_2026_12_23.py`
+- **Proof:** Storing API keys or personal passwords in `study.db` or `HANDOFF_STATE.json` would expose secrets into OneDrive backups, while requiring PowerShell `setx` added friction for setting `GEMINI_API_KEY`. Building a pure stdlib Windows Credential Manager layer (`lyceum/secret_store.py` via `advapi32.dll` with `CRED_PERSIST_LOCAL_MACHINE` and `SentinelForge:` prefix plus `temp_vault()` test isolation) keeps every secret OS-encrypted on the local Windows profile with zero bytes touching SQLite, OneDrive, or Git. Wiring `resolve_gemini_api_key()` into `gemini_brain.py` and adding a dockable Master–Detail `🔑 Keys & Vault` room in **📊 Track** (1-click `✦ Gemini API Key` slot, multi-entry list, `👁 Show/Hide`, 30s auto-clearing Copy, `🔒 Password Strength` button, wipe on close) lets the owner enter their Gemini API key once and store additional local entries safely. Verified by 9 new headless + real-Tk tests and full zero-skip `scripts/ci_test_gate.py` (`ran 1530 | failures 0 | errors 0 | skipped 0`); owner live Windows walkthrough pending.
+- **Pseudocode:**
+  ```text
+  # lyceum/secret_store.py (stdlib + ctypes advapi32)
+  WindowsCredentialBackend(prefix="SentinelForge:"):
+      save(entry)       -> CredWriteW(CRED_TYPE_GENERIC, CRED_PERSIST_LOCAL_MACHINE, UTF-8 blob, UserName=account, Comment=note)
+      get(name)         -> CredReadW -> SecretEntry (CredFree in finally)
+      list_summaries()  -> CredEnumerateW("SentinelForge:*") -> SecretSummary without blobs (CredFree in finally)
+      delete(name)      -> CredDeleteW -> bool
+
+  resolve_gemini_api_key(env_value, vault):
+      if strip(env_value): return (strip(env_value), "env")
+      entry = vault.get("Gemini API Key")
+      if entry and strip(entry.secret): return (strip(entry.secret), "vault")
+      return ("", "none")
+
+  # sentinel_personal_development.py
+  open_track_hub(): add ("🔑 Keys & Vault", self.open_keys_vault, ACCENT_AMBER, ...)
+  open_keys_vault():
+      Master-Detail room registered with Follow-Me Toolbar ("keys_vault")
+      left:  [✦ Gemini API Key] quick slot + [+ New entry] + Listbox(exportselection=False, no secrets shown)
+      right: Name, Account, Secret(show="•") + [👁 Show/Hide], Note, [💾 Save], [📋 Copy (30s clear)], [🗑 Delete]
+      on save of Gemini API Key -> gbrain.recheck() + refresh live AI Chat status bar
+      on close -> wipe all StringVars
+  ```

@@ -409,7 +409,13 @@ class Batch16RealTkIntegrationTest(unittest.TestCase):
                   and w.cget("text") != "✕ Close"]
         self.assertEqual(
             t_btns,
-            ["⏱ Time Log", "🪞 Evening Check-In", "📅 Daily Streaks", "🚫 Focus Boundaries"],
+            [
+                "⏱ Time Log",
+                "🪞 Evening Check-In",
+                "📅 Daily Streaks",
+                "🚫 Focus Boundaries",
+                "🔑 Keys & Vault",
+            ],
         )
         self.app._track_win.destroy()
 

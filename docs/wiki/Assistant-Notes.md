@@ -542,6 +542,11 @@ for work that still needs attention.
   with clipboard screenshot paste and image/PDF attachment in AI Chat.
   Local offline Ollama stays the default, `lyceum/gemini_client.py` stays
   stdlib-only, and 100% of Sentinel stays usable offline.
+- 2027-01-01 — Owner chose Option A: added multi-entry `🔑 Keys & Vault`
+  inside **📊 Track** backed strictly by Windows Credential Manager
+  (`lyceum/secret_store.py`, `SentinelForge:` namespace, never written to
+  `study.db` or OneDrive), wired `gemini_brain.py` to auto-read the
+  `Gemini API Key` vault slot, and exposed a shortcut to `🔒 Password Strength`.
 - (empty — Shannon or the assistant may append instructions here; the
   next README check executes them)
 
